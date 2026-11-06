@@ -37,6 +37,15 @@
         defaultSizeKm: 1,
       },
     },
+    'tab-tiles': {
+      div: 'tiles-map-picker',
+      fields: { minLon: 'tiles-min-lon', minLat: 'tiles-min-lat', maxLon: 'tiles-max-lon', maxLat: 'tiles-max-lat' },
+      toggles: {
+        draw: 'tiles-map-draw', pan: 'tiles-map-pan', mapView: 'tiles-map-osm', satView: 'tiles-map-sat',
+        rotation: 'tiles-map-rotation', rotationOut: 'tiles-map-rotation-out', rotationReset: 'tiles-map-rotation-reset',
+        defaultSizeKm: 1,
+      },
+    },
   };
   $$('.tab-btn').forEach((btn) => {
     btn.addEventListener('click', () => {
@@ -176,9 +185,14 @@
       if (fd.has('date_from')) payload.date_from = fd.get('date_from');
       if (fd.has('date_to')) payload.date_to = fd.get('date_to');
       if (fd.has('max_cloud_coverage')) payload.max_cloud_coverage = fd.get('max_cloud_coverage');
+      if (fd.has('tile_source_id')) {
+        payload.tile_source_id = fd.get('tile_source_id');
+        payload.zoom = fd.get('zoom');
+        payload.capture_date = fd.get('capture_date');
+      }
     }
     Object.assign(payload, extra || {});
-    payload.label = { sentinelhub: 'Scaricamento Sentinel-2', sentinel1: 'Scaricamento Sentinel-1', esri: payload.wayback_release ? 'Scaricamento Esri (archivio)' : 'Scaricamento Esri' }[payload.source] || 'Scaricamento';
+    payload.label = { sentinelhub: 'Scaricamento Sentinel-2', sentinel1: 'Scaricamento Sentinel-1', esri: payload.wayback_release ? 'Scaricamento Esri (archivio)' : 'Scaricamento Esri', tiles: 'Scaricamento da fonte personale' }[payload.source] || 'Scaricamento';
     try {
       // Lavoro in background: la pagina mostra l'avanzamento (vedi Job.php).
       await runJob('fetch', payload, status);
@@ -210,6 +224,118 @@
     const data = await res.json();
     if (!res.ok) throw new Error(data.error || 'Errore');
     return data;
+  }
+
+  // ---------- Fonte personale a tasselli ----------
+  // Stime e tetti di tiles_client.py (MAX_TILES, MAX_SIDE, MAX_IMAGE_PIXELS):
+  // il servizio ricontrolla comunque, qui serve a sapere prima cosa si chiede.
+  (function setupTileEstimate() {
+    const form = $('#tiles-form');
+    if (!form) return;
+    const sourceEl = $('#tiles-source');
+    const zoomEl = $('#tiles-zoom');
+    const out = $('#tiles-estimate');
+    const MAX_TILES = 600;
+    const MAX_SIDE = 8000;
+    const MAX_PIXELS = 25000000;
+    const lonToX = (lon, z) => ((lon + 180) / 360) * 2 ** z;
+    const latToY = (lat, z) => {
+      const r = (Math.max(-85.05112878, Math.min(85.05112878, lat)) * Math.PI) / 180;
+      return ((1 - Math.log(Math.tan(r) + 1 / Math.cos(r)) / Math.PI) / 2) * 2 ** z;
+    };
+    function measure(b, z) {
+      const tiles = (Math.floor(lonToX(b[2], z)) - Math.floor(lonToX(b[0], z)) + 1)
+        * (Math.floor(latToY(b[1], z)) - Math.floor(latToY(b[3], z)) + 1);
+      const lat = (((b[1] + b[3]) / 2) * Math.PI) / 180;
+      const w = ((b[2] - b[0]) / 360) * 256 * 2 ** z;
+      const h = (w * (b[3] - b[1])) / (b[2] - b[0]) / Math.cos(lat);
+      const fits = tiles <= MAX_TILES && w * h <= MAX_PIXELS && Math.max(w, h) <= MAX_SIDE;
+      return { tiles, w, h, fits, mpp: (40075016.686 * Math.cos(lat)) / (256 * 2 ** z) };
+    }
+    function maxZoom() {
+      const opt = sourceEl.options[sourceEl.selectedIndex];
+      return opt ? parseInt(opt.dataset.maxZoom, 10) || 19 : 19;
+    }
+    function fillZooms() {
+      const keep = zoomEl.value;
+      const max = maxZoom();
+      zoomEl.innerHTML = '<option value="">Automatico</option>';
+      for (let z = max; z >= 1; z--) zoomEl.add(new Option(String(z), String(z)));
+      if (keep && parseInt(keep, 10) <= max) zoomEl.value = keep;
+    }
+    function update() {
+      const b = ['min_lon', 'min_lat', 'max_lon', 'max_lat'].map((n) => parseFloat(String(form.elements[n].value).replace(',', '.')));
+      if (b.some((v) => !Number.isFinite(v)) || b[0] >= b[2] || b[1] >= b[3]) {
+        out.textContent = '';
+        return;
+      }
+      const num = (v) => Math.round(v).toLocaleString('it-IT');
+      let z = parseInt(zoomEl.value, 10);
+      if (!z) {
+        for (z = maxZoom(); z > 1 && !measure(b, z).fits; z--);
+      }
+      const m = measure(b, z);
+      if (m.fits) {
+        out.textContent = `Zoom ${z}: ${num(m.tiles)} tasselli, circa ${num(m.w)} × ${num(m.h)} px, ${m.mpp.toLocaleString('it-IT', { maximumFractionDigits: 2 })} m/pixel.`;
+      } else {
+        let best = z;
+        while (best > 1 && !measure(b, best).fits) best--;
+        out.textContent = `Zoom ${z}: troppo per una ripresa (${num(m.tiles)} tasselli). Per quest'area il massimo è ${best}.`;
+      }
+    }
+    fillZooms();
+    sourceEl.addEventListener('change', () => { fillZooms(); update(); });
+    zoomEl.addEventListener('change', update);
+    // La mappa scrive i campi senza generare eventi.
+    setInterval(() => { if (form.offsetParent !== null) update(); }, 700);
+    update();
+  })();
+
+  // Archivio di tasselli: a pezzi, per non dipendere dal limite di caricamento
+  // di PHP, poi l'import come lavoro in background (vedi TileImporter).
+  const tilesImportForm = $('#tiles-import-form');
+  if (tilesImportForm) {
+    const CHUNK_BYTES = 1500000;
+    tilesImportForm.addEventListener('submit', async (e) => {
+      e.preventDefault();
+      if (tilesImportForm.dataset.busy === '1') return;
+      const status = $('#tiles-import-status');
+      const submitBtn = tilesImportForm.querySelector('button[type="submit"]');
+      const fd = new FormData(tilesImportForm);
+      const file = fd.get('archive');
+      tilesImportForm.dataset.busy = '1';
+      submitBtn.disabled = true;
+      try {
+        let uploadId = null;
+        for (let offset = 0; offset < file.size; offset += CHUNK_BYTES) {
+          status.textContent = `Invio dell'archivio: ${Math.floor((offset / file.size) * 100)}%`;
+          const part = new FormData();
+          part.append('chunk', file.slice(offset, offset + CHUNK_BYTES), 'chunk');
+          part.append('offset', String(offset));
+          if (uploadId) part.append('upload_id', uploadId);
+          const res = await fetch('api/import_tiles.php', { method: 'POST', body: part });
+          let data;
+          try { data = await res.json(); } catch (err) { throw new Error('il server non ha accettato il file (HTTP ' + res.status + ')'); }
+          if (!res.ok) throw new Error(data.error || 'Errore');
+          uploadId = data.upload_id;
+        }
+        await runJob('import_tiles', {
+          study_id: parseInt(fd.get('study_id'), 10),
+          upload_id: uploadId,
+          filename: file.name,
+          label: fd.get('label'),
+          capture_date: fd.get('capture_date'),
+          zoom: fd.get('zoom'),
+          attribution: fd.get('attribution'),
+        }, status);
+        status.textContent = 'Ripresa importata. Ricarico la pagina...';
+        setTimeout(() => window.location.reload(), 400);
+      } catch (err) {
+        status.textContent = 'Errore: ' + err.message;
+        tilesImportForm.dataset.busy = '';
+        submitBtn.disabled = false;
+      }
+    });
   }
 
   // ---------- Copernicus: Sentinel-2 / Sentinel-1 e passaggi ----------

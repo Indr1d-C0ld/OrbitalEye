@@ -149,15 +149,26 @@ def fetch_wayback(release: int, bbox: list, width: int = 1024, height: int = 102
         oy, ox = (y - y0) * TILE_SIZE, (x - x0) * TILE_SIZE
         mosaic[oy:oy + TILE_SIZE, ox:ox + TILE_SIZE] = tile
 
-    # Ricampionamento dalla proiezione dei tasselli (Web Mercator) alla
-    # griglia lon/lat lineare delle riprese: colonna -> longitudine,
-    # riga -> latitudine (centri dei pixel).
+    out = resample_mercator(mosaic, bbox, width, height, z, x0, y0)
+    ok, buf = cv2.imencode(".jpg", out, [cv2.IMWRITE_JPEG_QUALITY, 92])
+    if not ok:
+        raise WaybackError("Codifica dell'immagine non riuscita")
+    return buf.tobytes(), bbox, (width, height), z
+
+
+def resample_mercator(mosaic: np.ndarray, bbox: list, width: int, height: int, z: int, x0: int, y0: int,
+                      tile_px: int = TILE_SIZE) -> np.ndarray:
+    """Ricampionamento dalla proiezione dei tasselli (Web Mercator) alla
+    griglia lon/lat lineare delle riprese: colonna -> longitudine,
+    riga -> latitudine (centri dei pixel). `x0`, `y0` è il tassello in alto a
+    sinistra del mosaico, `tile_px` il lato di un tassello nel mosaico."""
+    min_lon, min_lat, max_lon, max_lat = bbox
     lons = min_lon + (np.arange(width) + 0.5) / width * (max_lon - min_lon)
     lats = max_lat - (np.arange(height) + 0.5) / height * (max_lat - min_lat)
-    map_x = ((lons + 180.0) / 360.0 * (2 ** z) - x0) * TILE_SIZE - 0.5
+    map_x = ((lons + 180.0) / 360.0 * (2 ** z) - x0) * tile_px - 0.5
     lat_r = np.radians(np.clip(lats, -85.05112878, 85.05112878))
     my = (1.0 - np.log(np.tan(lat_r) + 1.0 / np.cos(lat_r)) / np.pi) / 2.0 * (2 ** z)
-    map_y = (my - y0) * TILE_SIZE - 0.5
+    map_y = (my - y0) * tile_px - 0.5
     grid_x, grid_y = np.meshgrid(map_x.astype(np.float32), map_y.astype(np.float32))
     # Riduzione forte (zoom più fine del necessario non capita, ma un
     # livello sceso per mancanza di dati sì, in senso opposto): AREA solo
@@ -168,8 +179,4 @@ def fetch_wayback(release: int, bbox: list, width: int = 1024, height: int = 102
         mosaic = cv2.resize(mosaic, None, fx=f, fy=f, interpolation=cv2.INTER_AREA)
         grid_x *= f
         grid_y *= f
-    out = cv2.remap(mosaic, grid_x, grid_y, interpolation=cv2.INTER_LINEAR, borderMode=cv2.BORDER_REPLICATE)
-    ok, buf = cv2.imencode(".jpg", out, [cv2.IMWRITE_JPEG_QUALITY, 92])
-    if not ok:
-        raise WaybackError("Codifica dell'immagine non riuscita")
-    return buf.tobytes(), bbox, (width, height), z
+    return cv2.remap(mosaic, grid_x, grid_y, interpolation=cv2.INTER_LINEAR, borderMode=cv2.BORDER_REPLICATE)

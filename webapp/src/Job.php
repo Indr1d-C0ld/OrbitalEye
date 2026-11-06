@@ -25,6 +25,7 @@ final class Job
             'compare' => fn(array $p, callable $progress) => ComparisonRunner::run($p, $progress),
             'detect' => fn(array $p, callable $progress) => ['detection' => Detection::forClient(DetectionRunner::run($p, $progress))],
             'detail' => fn(array $p, callable $progress) => DetailFetcher::run($p, $progress),
+            'import_tiles' => fn(array $p, callable $progress) => TileImporter::run($p, $progress),
         ];
     }
 

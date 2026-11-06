@@ -105,6 +105,7 @@ require __DIR__ . '/partials/nav.php';
       <button type="button" class="tab-btn active" data-tab="tab-upload">Carica manualmente</button>
       <button type="button" class="tab-btn" data-tab="tab-sentinelhub">Copernicus (Sentinel)</button>
       <button type="button" class="tab-btn" data-tab="tab-esri">Esri World Imagery</button>
+      <button type="button" class="tab-btn" data-tab="tab-tiles">Fonte personale</button>
     </div>
 
     <div id="tab-upload" class="tab-pane">
@@ -287,6 +288,97 @@ require __DIR__ . '/partials/nav.php';
         </div>
       </form>
       <div class="hint" style="margin-top:10px;">Esri World Imagery: risoluzione spesso sub-metrica, ma un mosaico aggiornato di rado — la data reale dell'immagine viene letta dai metadati Esri e mostrata sulla ripresa. Le versioni storiche vengono dall'archivio Wayback di Esri (dal 2014). Funziona anche senza API key per uso leggero (impostabile in <a href="settings.php">Impostazioni</a> per uso sostenuto).</div>
+    </div>
+
+    <div id="tab-tiles" class="tab-pane" style="display:none;">
+      <?php $tileSources = TileSources::forClient(); ?>
+      <?php if (!$tileSources): ?>
+        <div class="hint" style="margin-bottom:12px;">Nessuna fonte a tasselli: aggiungine una in <a href="settings.php">Impostazioni</a>, con un modello URL come <code class="k">https://…/{z}/{x}/{y}.png</code>.</div>
+      <?php else: ?>
+      <form id="tiles-form" class="fetch-form" data-source="tiles">
+        <input type="hidden" name="study_id" value="<?= (int)$studyId ?>">
+        <input type="hidden" name="source" value="tiles">
+        <div class="field">
+          <label>Area di interesse <span class="info-tip" tabindex="0" data-tip="Disegna un rettangolo trascinando sulla mappa (o scrivi le coordinate a mano nei campi sotto). La mappa di base serve solo a riconoscere l'area: i tasselli arrivano dalla fonte scelta qui sotto.">?</span></label>
+          <div class="stage-toolbar">
+            <div class="mode-toggle">
+              <button type="button" class="mode-btn" id="tiles-map-draw" title="Trascina per disegnare l'area">✎ Disegna area</button>
+              <button type="button" class="mode-btn active" id="tiles-map-pan" title="Trascina per spostare la mappa">✋ Sposta mappa</button>
+            </div>
+            <div class="mode-toggle" style="gap:6px; align-items:center;">
+              <span class="hint" title="Ruota l'area da scaricare: il servizio scarica automaticamente una zona di raccolta più ampia e ritaglia poi la ripresa già ruotata come mostrato in anteprima sulla mappa.">↻ Rotazione</span>
+              <input type="range" id="tiles-map-rotation" name="rotation" min="-180" max="180" value="0" step="1" style="width:100px;">
+              <span class="hint" id="tiles-map-rotation-out">0°</span>
+              <button type="button" class="btn btn-sm" id="tiles-map-rotation-reset" title="Azzera la rotazione">↺</button>
+            </div>
+            <div class="mode-toggle">
+              <button type="button" class="mode-btn active" id="tiles-map-osm" title="Mappa stradale (Esri World Street Map)">🗺 Mappa</button>
+              <button type="button" class="mode-btn" id="tiles-map-sat" title="Vista satellitare (solo per riconoscimento visivo)">🛰 Satellite</button>
+            </div>
+          </div>
+          <div id="tiles-map-picker" style="height:320px; border:1px solid var(--line-bright); border-radius:3px; margin-bottom:14px;"></div>
+        </div>
+
+        <div class="grid grid-4">
+          <div class="field"><label>Min Lon</label><input type="text" id="tiles-min-lon" name="min_lon" value="<?= $study['bbox_json'] ? e((string)json_decode($study['bbox_json'],true)[0]) : '' ?>" required></div>
+          <div class="field"><label>Min Lat</label><input type="text" id="tiles-min-lat" name="min_lat" value="<?= $study['bbox_json'] ? e((string)json_decode($study['bbox_json'],true)[1]) : '' ?>" required></div>
+          <div class="field"><label>Max Lon</label><input type="text" id="tiles-max-lon" name="max_lon" value="<?= $study['bbox_json'] ? e((string)json_decode($study['bbox_json'],true)[2]) : '' ?>" required></div>
+          <div class="field"><label>Max Lat</label><input type="text" id="tiles-max-lat" name="max_lat" value="<?= $study['bbox_json'] ? e((string)json_decode($study['bbox_json'],true)[3]) : '' ?>" required></div>
+        </div>
+        <div class="field">
+          <label>Fonte</label>
+          <select name="tile_source_id" id="tiles-source">
+            <?php foreach ($tileSources as $ts): ?>
+              <option value="<?= e($ts['id']) ?>" data-max-zoom="<?= (int) $ts['max_zoom'] ?>"><?= e($ts['name']) ?></option>
+            <?php endforeach; ?>
+          </select>
+        </div>
+        <div class="grid grid-2">
+          <div class="field">
+            <label>Zoom <span class="info-tip" tabindex="0" data-tip="Automatico: il livello più dettagliato che sta nei limiti di una ripresa (25 megapixel, 600 tasselli). Se la fonte a quel livello non ha immagini si scende da soli, e la ripresa indica lo zoom ottenuto.">?</span></label>
+            <select name="zoom" id="tiles-zoom"><option value="">Automatico</option></select>
+          </div>
+          <div class="field">
+            <label>Data dell'immagine <span class="info-tip" tabindex="0" data-tip="Le fonti a tasselli non dichiarano quando è stata scattata la foto, e il mosaico può mescolare epoche diverse. Se la conosci indicala: serve a ordinare le riprese e a dire il vero nelle pubblicazioni. Altrimenti la ripresa resta con data non nota.">?</span></label>
+            <input type="date" name="capture_date">
+          </div>
+        </div>
+        <div class="hint" id="tiles-estimate" style="margin-bottom:10px;"></div>
+        <div class="tag-row">
+          <button class="btn btn-primary" type="submit">Scarica la ripresa</button>
+        </div>
+        <span class="hint fetch-status"></span>
+      </form>
+      <div class="hint" style="margin-top:10px;">Fonti aggiunte da te in <a href="settings.php">Impostazioni</a>. Verifica che i loro termini permettano lo scarico: la responsabilità è di chi aggiunge la fonte.</div>
+      <?php endif; ?>
+
+      <form id="tiles-import-form" style="margin-top:16px; padding-top:16px; border-top:1px solid var(--line);">
+        <input type="hidden" name="study_id" value="<?= (int)$studyId ?>">
+        <div class="field">
+          <label>Importa un archivio di tasselli (MBTiles, o ZIP con cartelle z/x/y) <span class="info-tip" tabindex="0" data-tip="Il risultato di MapTilesDownloader (o di Sestante): nel formato MBTiles o repo, oppure la cartella output compressa in ZIP. Diventa una ripresa georiferita con tutta l'area dell'archivio. Fino a 2 GB.">?</span></label>
+          <input type="file" name="archive" accept=".mbtiles,.sqlite,.db,.zip" required>
+        </div>
+        <div class="grid grid-2">
+          <div class="field">
+            <label>Etichetta</label>
+            <input type="text" name="label" maxlength="200" placeholder="dal nome del file">
+          </div>
+          <div class="field">
+            <label>Data dell'immagine</label>
+            <input type="date" name="capture_date">
+          </div>
+          <div class="field">
+            <label>Zoom <span class="info-tip" tabindex="0" data-tip="Il livello da usare, se l'archivio ne ha diversi. Vuoto: il più dettagliato.">?</span></label>
+            <input type="number" name="zoom" min="0" max="<?= TileSources::MAX_ZOOM ?>" placeholder="auto">
+          </div>
+          <div class="field">
+            <label>Fonte / attribuzione</label>
+            <input type="text" name="attribution" maxlength="200" placeholder="dai metadati, se ci sono">
+          </div>
+        </div>
+        <button class="btn btn-primary" type="submit">Importa</button>
+        <span class="hint" id="tiles-import-status"></span>
+      </form>
     </div>
   </div>
 

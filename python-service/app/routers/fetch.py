@@ -14,8 +14,9 @@ from ..core.sentinelhub_client import (
     search_sentinel1,
     search_sentinel2,
 )
+from ..core.tiles_client import MAX_ZOOM, TilesError, fetch_tiles, import_archive
 from ..core.wayback_client import WaybackError, fetch_wayback
-from ..core.utils import new_id
+from ..core.utils import new_id, safe_storage_path
 from ..deps import require_service_key
 
 router = APIRouter(prefix="/fetch", tags=["fetch"], dependencies=[Depends(require_service_key)])
@@ -193,6 +194,50 @@ def fetch_esri_wayback(req: WaybackFetchRequest):
         "width": w,
         "height": h,
     }
+
+
+class TilesFetchRequest(BaseModel):
+    template: str = Field(..., max_length=2000)
+    bbox: list[float] = Field(..., min_length=4, max_length=4)
+    # Senza zoom: il più dettagliato che sta nei tetti, entro max_zoom.
+    zoom: int | None = Field(None, ge=1, le=MAX_ZOOM)
+    max_zoom: int = Field(19, ge=1, le=MAX_ZOOM)
+
+
+def _store_tile_image(result: dict) -> dict:
+    """Salva l'immagine di una fonte a tasselli; il modello URL, che può
+    contenere una chiave, non torna mai indietro."""
+    file_id = new_id()
+    filename = f"{file_id}.{result.pop('ext')}"
+    (settings.raw_dir / filename).write_bytes(result.pop("bytes"))
+    return {"id": file_id, "filename": filename, "relative_path": f"raw/{filename}",
+            "fetched_at": datetime.utcnow().isoformat() + "Z", **result}
+
+
+@router.post("/tiles")
+def fetch_tile_source(req: TilesFetchRequest):
+    try:
+        result = fetch_tiles(req.template, req.bbox, req.zoom, req.max_zoom)
+    except TilesError as e:
+        raise HTTPException(status_code=502, detail=str(e))
+    return _store_tile_image(result)
+
+
+class TilesImportRequest(BaseModel):
+    relative_path: str
+    zoom: int | None = Field(None, ge=0, le=MAX_ZOOM)
+
+
+@router.post("/tiles/import")
+def import_tile_archive(req: TilesImportRequest):
+    if not req.relative_path.startswith("imports/"):
+        raise HTTPException(status_code=400, detail="Percorso non consentito")
+    try:
+        path = safe_storage_path(req.relative_path)
+        result = import_archive(path, req.zoom)
+    except (TilesError, ValueError, OSError) as e:
+        raise HTTPException(status_code=400, detail=str(e))
+    return _store_tile_image(result)
 
 
 class CatalogRequest(BaseModel):

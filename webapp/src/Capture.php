@@ -18,10 +18,14 @@ final class Capture
         if (!empty($meta['wayback'])) {
             return 'Esri Wayback';
         }
+        if (!empty($meta['tile_source']['name'])) {
+            return (string) $meta['tile_source']['name'];
+        }
         return [
             'esri' => 'Esri',
             'sentinelhub' => 'Sentinel-2',
             'sentinel1' => 'Sentinel-1 SAR',
+            'tiles' => 'archivio di tasselli',
             'upload' => 'caricata',
             'processed' => 'elaborata',
         ][$capture['source'] ?? ''] ?? (string) ($capture['source'] ?? '');

@@ -14,7 +14,7 @@ final class CaptureFetchException extends RuntimeException
 
 /**
  * Logica di scaricamento di una ripresa (Sentinel-2, Sentinel-1, Esri
- * attuale o storico), condivisa
+ * attuale o storico, fonte a tasselli personale), condivisa
  * tra api/fetch_capture.php (richiesta interattiva dall'utente) e
  * cli/run_scheduled_downloads.php (eseguito da cron per gli scaricamenti
  * pianificati — vedi ScheduledDownload.php): stesso identico comportamento
@@ -30,6 +30,9 @@ final class CaptureFetcher
      * poteva rinunciare mentre il servizio stava ancora scrivendo i file,
      * che restavano orfani. */
     private const FETCH_TIMEOUT = 180;
+    /** Una fonte a tasselli può richiedere centinaia di tasselli, senza fretta
+     * (vedi MAX_TILES e MAX_WORKERS in tiles_client.py). */
+    private const TILES_TIMEOUT = 600;
 
     /** Allinea larghezza/altezza al file realmente salvato. Il file è la
      * fonte di verità: dopo un tentativo a risoluzione ridotta di Esri le
@@ -62,7 +65,8 @@ final class CaptureFetcher
      *   preciso) oppure date_from/date_to (il migliore del periodo, con
      *   max_cloud_coverage sull'area per Sentinel-2 e relative_orbit
      *   facoltativa per Sentinel-1); per Esri wayback_release facoltativo
-     *   (una versione storica dell'archivio Wayback).
+     *   (una versione storica dell'archivio Wayback); per 'tiles'
+     *   tile_source_id (vedi TileSources) e, facoltativi, zoom e capture_date.
      * @param array|null $knownPass Passaggio già letto dal catalogo (dal cron):
      *   evita una seconda ricerca, che se fallisse per un momento lascerebbe
      *   la ripresa senza orbita/nuvole — e il cron perderebbe il filtro
@@ -94,7 +98,7 @@ final class CaptureFetcher
         }
 
         $source = $params['source'] ?? 'sentinelhub';
-        if (!in_array($source, ['sentinelhub', 'sentinel1', 'esri'], true)) {
+        if (!in_array($source, ['sentinelhub', 'sentinel1', 'esri', 'tiles'], true)) {
             throw new CaptureFetchException('Fonte non valida');
         }
         // Limiti coerenti con quelli delle fonti (Sentinel Hub rifiuta oltre
@@ -208,6 +212,75 @@ final class CaptureFetcher
                     // Guadagno della coppia Rosso+NIR (vedi sentinelhub_client.py):
                     // serve a NDWI/falso colore per combinarla col vero colore.
                     'nir_gain' => !empty($result['nir_relative_path']) ? ($result['nir_gain'] ?? null) : null,
+                    'rotation' => abs($rotation) >= 0.01 ? $rotation : null,
+                    'rotation_model' => abs($rotation) >= 0.01 ? ImageRotateCrop::ROTATION_MODEL : null,
+                    'fetch_aabb' => abs($rotation) >= 0.01 ? $fetchBbox : null,
+                ], fn($v) => $v !== null)
+            );
+        } elseif ($source === 'tiles') {
+            $tileSource = TileSources::find((string) ($params['tile_source_id'] ?? ''));
+            if (!$tileSource) {
+                throw new CaptureFetchException('Fonte personale non trovata: aggiungila in Impostazioni.', 404);
+            }
+            try {
+                $captureDate = TileSources::captureDate($params['capture_date'] ?? null);
+            } catch (InvalidArgumentException $e) {
+                throw new CaptureFetchException($e->getMessage());
+            }
+            $zoom = isset($params['zoom']) && $params['zoom'] !== '' ? (int) $params['zoom'] : null;
+            if ($zoom !== null) {
+                $zoom = max(1, min($zoom, (int) $tileSource['max_zoom']));
+            }
+
+            $progress(10, 'Scaricamento dei tasselli da ' . $tileSource['name'] . '…');
+            try {
+                $result = $client->post('/fetch/tiles', array_filter([
+                    'template' => $tileSource['template'],
+                    'bbox' => array_map('floatval', $fetchBbox),
+                    'zoom' => $zoom,
+                    'max_zoom' => (int) $tileSource['max_zoom'],
+                ], fn($v) => $v !== null), self::TILES_TIMEOUT);
+            } catch (PythonServiceException $e) {
+                throw new CaptureFetchException($e->getMessage(), 502, $e);
+            }
+
+            if (abs($rotation) >= 0.01) {
+                try {
+                    $cropped = self::applyRotationToStoredImage($result['relative_path'], $fetchBbox, $rect, $rotation);
+                    $result['relative_path'] = $cropped['relative_path'];
+                    $result['width'] = $cropped['width'];
+                    $result['height'] = $cropped['height'];
+                } catch (Throwable $e) {
+                    self::discardFiles([$result['relative_path'] ?? null]);
+                    throw new CaptureFetchException('Ripresa scaricata ma ritaglio ruotato fallito: ' . $e->getMessage(), 500, $e);
+                }
+            }
+            self::syncRealSize($result);
+
+            $captureId = Capture::create(
+                $studyId,
+                ImageryAttribution::tileCaptureLabel($tileSource['name'], $captureDate, (int) $result['zoom']),
+                'tiles',
+                $captureDate,
+                $result['relative_path'],
+                $result['width'],
+                $result['height'],
+                array_filter([
+                    'bbox' => $rect,
+                    // Citata nelle pubblicazioni (vedi ImageryAttribution). Del
+                    // modello si salva solo l'host: può contenere una chiave.
+                    'attribution' => $tileSource['attribution'],
+                    'source' => 'tile-source',
+                    'tile_source' => [
+                        'id' => $tileSource['id'],
+                        'name' => $tileSource['name'],
+                        'host' => TileSources::host($tileSource['template']),
+                        'zoom' => (int) $result['zoom'],
+                        'requested_zoom' => (int) $result['requested_zoom'],
+                        'tiles' => (int) $result['tiles'],
+                        'missing' => (int) $result['missing'],
+                    ],
+                    'fetched_at' => date('c'),
                     'rotation' => abs($rotation) >= 0.01 ? $rotation : null,
                     'rotation_model' => abs($rotation) >= 0.01 ? ImageRotateCrop::ROTATION_MODEL : null,
                     'fetch_aabb' => abs($rotation) >= 0.01 ? $fetchBbox : null,

@@ -6,8 +6,9 @@ session_write_close();
 /**
  * Lavori in background (vedi Job):
  *  POST {type, params}      avvia un lavoro ('fetch' | 'compare' | 'detect' |
- *                           'detail'), con gli stessi parametri delle API
- *                           dirette (fetch_capture.php, compare.php,
+ *                           'detail' | 'import_tiles'), con gli stessi
+ *                           parametri delle API dirette (fetch_capture.php,
+ *                           compare.php,
  *                           detect.php; per 'detail' vedi DetailFetcher)
  *  GET  ?id=N               stato, avanzamento, messaggio, risultato o errore
  *  GET  ?study_id=N         lavori ancora in corso di uno studio

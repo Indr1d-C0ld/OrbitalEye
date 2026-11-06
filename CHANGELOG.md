@@ -4,6 +4,45 @@ Registro delle modifiche sincronizzate dal deployment live a questo repo.
 Ogni voce elenca i file toccati e cosa/perché è cambiato — stesso dettaglio
 riportato nel messaggio del commit corrispondente.
 
+## 2026-11-06 — Fonti a tasselli personali e import degli archivi di MapTilesDownloader
+
+Una nuova sezione **Fonte personale** nello studio: qualunque servizio a
+tasselli con un modello URL, come in MapTilesDownloader e in Sestante, e
+l'import degli archivi prodotti da quello script. Le sue funzioni sono
+riscritte, non eseguite: il suo server non ha autenticazione, ascolta su tutte
+le interfacce e disattiva la verifica TLS. Nessuna fonte è preimpostata.
+
+- **python-service/app/core/tiles_client.py** (nuovo): modelli `{x} {y} {z}`,
+  `{quad}`/`{q}`, `{-y}`, `{s}`, `{switch:...}`; scelta dello zoom entro i
+  tetti (600 tasselli, 25 megapixel, 8000 px per lato); discesa di livello se
+  la fonte non ha immagini o restituisce lo stesso tassello per tutta l'area;
+  rifiuto degli indirizzi locali e riservati, anche dopo un redirect; errori
+  senza il modello, che può contenere una chiave; buchi trasparenti, esclusi
+  dal confronto. Lettura di MBTiles (TMS/XYZ, formato "repo") e ZIP `z/x/y`.
+- **python-service/app/core/wayback_client.py**: `resample_mercator` estratta
+  da `fetch_wayback` e riusata, stesso comportamento.
+- **python-service/app/routers/fetch.py**: `/fetch/tiles`, `/fetch/tiles/import`.
+- **python-service/app/config.py**, **python-service/.env.example**:
+  `TILES_ALLOW_PRIVATE_HOSTS` per un proprio server di tasselli in rete locale.
+- **webapp/src/TileSources.php** (nuovo): elenco delle fonti nelle impostazioni;
+  al browser e ai metadati arrivano solo nome e host.
+- **webapp/src/TileImporter.php**, **webapp/public/api/import_tiles.php**
+  (nuovi): caricamento a pezzi fino a 2 GB in `storage/imports/`, non servita da
+  `media.php`, e lavoro in background `import_tiles`; il file si elimina dopo.
+- **webapp/src/CaptureFetcher.php**: fonte `tiles`, con rotazione e zoom.
+- **webapp/src/Job.php**, **webapp/public/api/jobs.php**: nuovo tipo di lavoro.
+- **webapp/src/Capture.php**, **webapp/src/ImageryAttribution.php**,
+  **webapp/src/AppSettings.php**: nome della fonte nelle miniature, etichetta
+  che dichiara la data non nota, impostazione `tile_sources`.
+- **webapp/public/settings.php**: pannello delle fonti, con l'avviso sui termini.
+- **webapp/public/study.php**, **webapp/public/assets/js/study.js**: sezione
+  Fonte personale con mappa, zoom e stima di tasselli e metri/pixel, e import.
+- **fix_permissions.sh**: permessi anche per `storage/imports`.
+- **python-service/tests/test_tiles.py**, **webapp/tests/TileSourcesTest.php**
+  (nuovi), **webapp/tests/JobTest.php**: test relativi.
+- **README.md**: sezione Fonti a tasselli personali, fonti preimpostate
+  distinte da quelle aggiunte dall'analista, crediti.
+
 ## 2026-10-17 (2) — Test JavaScript: comando compatibile con Node 22
 
 Il job JavaScript della CI falliva: con Node 22 `node --test webapp/tests/`

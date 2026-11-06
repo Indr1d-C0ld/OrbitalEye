@@ -39,6 +39,7 @@ Il confronto non è una semplice sovrapposizione: le due immagini vengono prima 
 - Caricamento manuale di immagini da qualunque fonte tu sia autorizzato a usare offline
 - Fetch automatico da **Copernicus** — **Sentinel-2** ottico (~10 m/pixel, con coppia Rosso+NIR scaricata a parte per gli indici spettrali) e **Sentinel-1** radar SAR (vede di notte e attraverso le nuvole) — e da **Esri World Imagery** (risoluzione spesso sub-metrica; retry automatico a risoluzione ridotta contro il limite di complessità del servizio) tramite le rispettive API ufficiali
 - **Ogni ripresa Copernicus è un singolo passaggio con data e ora certe**: "Cerca passaggi" elenca tutti i passaggi del periodo sull'area con satellite e orbita e, per Sentinel-2, la **nuvolosità sulla sola area di interesse** (non sull'intero tassello di 110 km, che può dire 60% con l'area sgombra o 5% con l'area coperta) e la quota di area coperta. Senza scelta, si scarica il passaggio più recente entro la soglia di nuvole
+- **Fonti a tasselli personali**: qualunque servizio di mappe a tasselli, aggiunto in Impostazioni con un modello URL (`{x} {y} {z}` o `{quad}`). Riquadro, rotazione e zoom come per le altre fonti, con la stima di tasselli e metri/pixel prima di scaricare: il risultato è una ripresa georiferita, allineata alle altre. Si importano anche gli **archivi di [MapTilesDownloader](https://github.com/AliFlux/MapTilesDownloader)** (MBTiles, formato repo, cartella `z/x/y` in ZIP). Vedi [Fonti a tasselli personali](#fonti-a-tasselli-personali)
 - **Archivio storico Esri (Wayback)**: le versioni del mosaico World Imagery pubblicate dal 2014 in cui l'immagine dell'area è davvero diversa, raggruppate per acquisizione e ciascuna con la data reale dello scatto — su una base aerea tipica una decina di immagini sub-metriche dal 2011 a oggi, già allineate pixel per pixel con le riprese Esri correnti della stessa area
 - **Data reale delle immagini Esri**: il mosaico World Imagery è composto da acquisizioni di epoche diverse e aggiornato di rado, quindi la data del download non dice nulla su quando è stata scattata la foto. Per ogni ripresa vengono letti dai metadati ufficiali Esri data, sensore (WorldView-2/3, Legion…), risoluzione nativa e fornitore di ogni acquisizione che copre l'area, con la quota di area di ciascuna; la data prevalente diventa la data della ripresa. Le riprese più vecchie si datano com'erano il giorno del download grazie all'archivio storico Wayback
 - Selettore d'area interattivo su mappa (Leaflet, incluso nel progetto) con mappa stradale Esri World Street Map, basemap satellitare opzionale e **ricerca luogo** per nome (Nominatim/OpenStreetMap, solo su richiesta esplicita)
@@ -151,7 +152,7 @@ Il webapp PHP e il servizio Python girano sulla stessa macchina e comunicano in 
 
 ## Fonti immagini e note legali
 
-Le tile satellitari di **Google Maps/Earth non sono scaricabili in blocco** per analisi offline: i relativi Termini di Servizio vietano l'estrazione e l'archiviazione massiva delle tile al di fuori del visualizzatore ufficiale (lo stesso vale, in generale, per lo scraping di tile XYZ grezze da qualunque provider di basemap tramite strumenti di terze parti pensati per aggirare questi limiti). Per questo il fetch automatico di OrbitalEye usa esclusivamente fonti che espongono un **punto di integrazione ufficiale** pensato per richieste programmatiche:
+Le tile satellitari di **Google Maps/Earth non sono scaricabili in blocco** per analisi offline: i relativi Termini di Servizio vietano l'estrazione e l'archiviazione massiva delle tile al di fuori del visualizzatore ufficiale (lo stesso vale, in generale, per lo scraping di tile XYZ grezze da qualunque provider di basemap tramite strumenti di terze parti pensati per aggirare questi limiti). Per questo le fonti **preimpostate** di OrbitalEye sono solo quelle che espongono un **punto di integrazione ufficiale** pensato per richieste programmatiche (per aggiungerne altre sotto la propria responsabilità, vedi [Fonti a tasselli personali](#fonti-a-tasselli-personali)):
 
 - **[Copernicus Data Space Ecosystem](https://dataspace.copernicus.eu)** (ESA/UE) — gratuito, richiede un client OAuth gratuito. **Sentinel-2** L2A (ottico, ~10 m/pixel, un passaggio ogni 2–5 giorni, archivio dal 2015) e **Sentinel-1** GRD (radar, ~10 m/pixel, calibrato, ortorettificato sul DEM Copernicus, filtro anti-speckle; archivio dal 2014). Si usano le API Catalog (elenco dei passaggi), Statistical (nuvole sull'area) e Process (scaricamento), tutte con lo stesso client; le ricerche consumano poche unità di elaborazione del piano gratuito.
 - **[Esri World Imagery](https://developers.arcgis.com)** — immagine attuale tramite l'operazione REST ufficiale `/export` del MapServer pubblico, risoluzione spesso sub-metrica (varia per zona). Funziona anche senza API key per uso leggero; per un uso sostenuto è consigliato un account ArcGIS Developer gratuito.
@@ -159,11 +160,26 @@ Le tile satellitari di **Google Maps/Earth non sono scaricabili in blocco** per 
 
 Per immagini a risoluzione ancora più alta puoi sempre usare il **caricamento manuale**, con qualunque fonte tu sia legalmente autorizzato a usare offline (dataset pubblici come USGS/NAIP per gli USA, riprese aeree proprie, immagini acquistate da provider commerciali con licenza per uso offline, ecc.).
 
+### Fonti a tasselli personali
+
+La sezione **Fonte personale** dello studio riprende le funzioni di [MapTilesDownloader](https://github.com/AliFlux/MapTilesDownloader) (MIT), riscritte nel servizio di analisi anziché eseguite: il server originale ascolta su tutte le interfacce senza autenticazione, scrive in percorsi scelti dalla richiesta e disattiva la verifica TLS.
+
+- **Fonti**: in Impostazioni, con nome, modello URL, attribuzione e zoom massimo. Segnaposto: `{x} {y} {z}` oppure `{quad}`, come in MapTilesDownloader, più `{-y}` per i server TMS e `{s}` o `{switch:0,1,2}` per la rotazione degli host.
+- **Responsabilità**: non è preimpostata alcuna fonte e il campo accetta qualunque modello; rispettare i termini del servizio spetta a chi lo aggiunge. Google e Bing, ad esempio, non consentono lo scarico fuori dalle loro API. OrbitalEye si presenta con il proprio User-Agent e non aggira i limiti: una fonte che rifiuta le richieste resta rifiutata.
+- **Limiti di una ripresa**: 600 tasselli, 25 megapixel, 8000 px per lato, 4 richieste alla volta. In automatico si usa lo zoom più dettagliato che ci sta; se a quel livello la fonte non ha immagini (404, o lo stesso tassello "dati non disponibili" per tutta l'area) si scende da soli.
+- **Data**: le fonti a tasselli non dichiarano quando è stata scattata la foto e possono mescolare epoche diverse. La data è solo quella che indichi tu; altrimenti la ripresa resta con data non nota. Per questa ragione servono prudenza nel leggere un confronto nel tempo e, dove possibile, una fonte datata.
+- **Chiavi**: il modello può contenere una chiave. Resta nelle impostazioni, sul server: al browser, ai metadati delle riprese e ai messaggi d'errore arrivano al più nome e host.
+- **Rete locale**: gli indirizzi locali e riservati sono rifiutati, anche dopo un redirect, perché il modello lo scarica il server. Per un proprio server di tasselli in LAN: `TILES_ALLOW_PRIVATE_HOSTS=true` in `python-service/.env`.
+- **Archivi**: un file MBTiles (anche nel formato "repo" di MapTilesDownloader) o uno ZIP con cartelle `z/x/y`, fino a 2 GB, inviato a pezzi per non dipendere dal limite di caricamento di PHP. Diventa una ripresa con tutta l'area dell'archivio al livello più dettagliato o a quello indicato, ridotta entro i 25 megapixel; i tasselli mancanti restano trasparenti e fuori dal confronto. Il file si elimina a import concluso.
+
+Non è prevista la pianificazione: una fonte qualunque non dice quando le sue immagini cambiano.
+
 ### Pubblicare le immagini: termini d'uso e attribuzione
 
 - **Copernicus Sentinel**: dati liberi e aperti per qualunque uso lecito, compresa la pubblicazione; richiesta la dicitura *"Contains modified Copernicus Sentinel data [anno]"* per immagini elaborate ([Sentinel Data Legal Notice](https://sentinels.copernicus.eu/documents/247904/690755/Sentinel_Data_Legal_Notice)). OrbitalEye la inserisce automaticamente.
 - **Esri World Imagery**: i [termini d'uso delle immagini statiche](https://doc.arcgis.com/en/arcgis-online/reference/static-maps.htm) consentono uso personale o interno, rapporti per clienti, materiale promozionale proprio, pubblicazioni accademiche e opere governative; per ogni altro uso — come la pubblicazione su canali pubblici — chiedono un permesso preventivo ([richiesta](https://www.esri.com/en-us/legal/copyright-inquiry)). OrbitalEye inserisce l'attribuzione richiesta e mostra questo avviso prima di ogni pubblicazione, ma la valutazione resta a chi pubblica.
 - **Immagini caricate a mano**: il campo "Fonte / attribuzione" del caricamento viene riportato nelle didascalie e sull'immagine.
+- **Fonti a tasselli personali e archivi importati**: come sopra, con l'attribuzione indicata per la fonte o per l'archivio. La licenza va verificata da chi pubblica.
 
 Il selettore mappa integrato usa tile **Esri World Street Map** per la navigazione (i tile OSM anonimi vengono spesso limitati per uso non banale) e, opzionalmente, tile **Esri World Imagery** come basemap satellitare per il solo riconoscimento visivo dell'area — in entrambi i casi solo visualizzazione interattiva, senza alcun download/archiviazione delle tile. La **ricerca luogo** interroga [Nominatim](https://nominatim.org/) (OpenStreetMap) solo quando l'analista preme Invio o la lente, mai mentre digita, nel rispetto della sua policy d'uso. La libreria Leaflet è inclusa nel progetto e servita localmente: aprire una mappa non comunica nulla a CDN di terze parti.
 
@@ -363,6 +379,7 @@ Nella vista di analisi ripresa singola sono disponibili anche **misurazioni** di
 
 Dalla pagina **Impostazioni** puoi modificare in qualunque momento, senza toccare file:
 - Credenziali Copernicus (Sentinel Hub) e token Esri (sincronizzate automaticamente col servizio Python)
+- Fonti a tasselli personali (nome, modello URL, attribuzione, zoom massimo)
 - Bot Telegram per la condivisione (token + chat id; restano nel DB, mai in un file versionato), chat di revisione facoltativa e indirizzo pubblico della piattaforma (per il link "approva" nei messaggi di revisione)
 - Parametri di analisi predefiniti (metodo diff, soglia, area minima blob, kernel morfologico, opacità overlay)
 - Password dell'account
@@ -432,6 +449,7 @@ cd python-service && venv/bin/python -m unittest discover -s tests -t .
 - [Nominatim](https://nominatim.org/) / [OpenStreetMap](https://www.openstreetmap.org/) — ricerca luogo
 - [Copernicus Data Space Ecosystem](https://dataspace.copernicus.eu/) — imagery Sentinel-2 e Sentinel-1
 - [Esri World Imagery](https://www.esri.com/) e [World Imagery Wayback](https://livingatlas.arcgis.com/wayback/) — imagery satellitare ad alta risoluzione, attuale e storica
+- [MapTilesDownloader](https://github.com/AliFlux/MapTilesDownloader) di Ali Ashraf (MIT) — modello delle fonti a tasselli personali e formati degli archivi importati; funzioni riscritte, nessun suo file incluso
 - [Ultralytics YOLO11](https://docs.ultralytics.com/) — modello di rilevamento orientato (YOLO11s-OBB), licenza AGPL-3.0; non incluso, si installa con `python-service/tools/fetch_detector_model.sh`
 - [DOTA](https://captain-whu.github.io/DOTA/) — dataset di immagini aeree su cui è addestrato il modello: i pesi sono destinati a uso di ricerca, non commerciale
 - [DINOv2](https://github.com/facebookresearch/dinov2) di Meta — vettori della libreria visiva (DINOv2-small, Apache-2.0); non incluso, si installa con `python-service/tools/fetch_embedding_model.sh`

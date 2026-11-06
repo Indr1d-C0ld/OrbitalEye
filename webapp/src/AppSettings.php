@@ -21,6 +21,8 @@ final class AppSettings
         // per il link "approva" nei messaggi. Entrambi facoltativi.
         'telegram_review_chat_id' => '',
         'public_base_url' => '',
+        // Fonti a tasselli personali, in JSON (vedi TileSources).
+        'tile_sources' => '[]',
     ];
 
     public static function all(): array

@@ -39,6 +39,25 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         $message = 'Impostazioni Esri World Imagery salvate e sincronizzate con il servizio di analisi.';
     }
 
+    if ($action === 'add_tile_source') {
+        try {
+            $source = TileSources::add(
+                $_POST['tile_name'] ?? '',
+                $_POST['tile_template'] ?? '',
+                $_POST['tile_attribution'] ?? '',
+                (int) ($_POST['tile_max_zoom'] ?? 19)
+            );
+            $message = 'Fonte "' . $source['name'] . '" aggiunta: la trovi nella sezione Fonte personale di ogni studio.';
+        } catch (InvalidArgumentException $e) {
+            $error = $e->getMessage();
+        }
+    }
+
+    if ($action === 'remove_tile_source') {
+        TileSources::remove((string) ($_POST['tile_source_id'] ?? ''));
+        $message = 'Fonte rimossa. Le riprese già scaricate restano.';
+    }
+
     if ($action === 'save_telegram') {
         AppSettings::setMany([
             'telegram_bot_token' => trim($_POST['telegram_bot_token'] ?? ''),
@@ -125,6 +144,41 @@ require __DIR__ . '/partials/nav.php';
         <input type="password" name="esri_api_key" value="<?= e($settings['esri_api_key']) ?>">
       </div>
       <button class="btn btn-primary" type="submit">Salva</button>
+    </form>
+  </div>
+
+  <div class="panel">
+    <h2>Fonti a tasselli personali</h2>
+    <p class="hint">Qualunque servizio di mappe a tasselli, con un modello URL come in <a href="https://github.com/AliFlux/MapTilesDownloader" target="_blank" rel="noopener">MapTilesDownloader</a>: <code class="k">{x} {y} {z}</code> oppure <code class="k">{quad}</code>, più <code class="k">{-y}</code> per i server TMS e <code class="k">{s}</code> o <code class="k">{switch:0,1,2}</code> per la rotazione degli host. Si usa nella sezione <strong>Fonte personale</strong> di ogni studio.</p>
+    <p class="hint">Verifica che i termini del servizio permettano lo scarico: Google e Bing, ad esempio, non lo consentono fuori dalle loro API. La responsabilità di rispettarli è di chi aggiunge la fonte.</p>
+    <?php $tileSources = TileSources::forClient(); ?>
+    <?php foreach ($tileSources as $ts): ?>
+      <form method="post" class="tag-row" style="justify-content:space-between; margin-bottom:6px;">
+        <input type="hidden" name="action" value="remove_tile_source">
+        <input type="hidden" name="tile_source_id" value="<?= e($ts['id']) ?>">
+        <span title="<?= e($ts['attribution']) ?>"><?= e($ts['name']) ?> <span class="hint"><?= e($ts['host']) ?> · zoom max <?= (int) $ts['max_zoom'] ?></span></span>
+        <button class="btn btn-sm" type="submit" title="Rimuovi la fonte (le riprese già scaricate restano)">✕</button>
+      </form>
+    <?php endforeach; ?>
+    <form method="post"<?= $tileSources ? ' style="margin-top:12px;"' : '' ?>>
+      <input type="hidden" name="action" value="add_tile_source">
+      <div class="field">
+        <label>Nome</label>
+        <input type="text" name="tile_name" maxlength="60" placeholder="es. Ortofoto regionale">
+      </div>
+      <div class="field">
+        <label>Modello URL <span class="info-tip" tabindex="0" data-tip="Può contenere una chiave: resta sul server e non compare nei metadati delle riprese né nelle pubblicazioni, dove va solo l'host.">?</span></label>
+        <input type="text" name="tile_template" maxlength="2000" required placeholder="https://…/{z}/{x}/{y}.png" spellcheck="false" autocomplete="off">
+      </div>
+      <div class="field">
+        <label>Fonte / attribuzione <span class="info-tip" tabindex="0" data-tip="Citata nelle didascalie e sull'immagine quando condividi una ripresa di questa fonte. Se vuota si usa il nome.">?</span></label>
+        <input type="text" name="tile_attribution" maxlength="200" placeholder="es. Regione Toscana — ortofoto 2024 (CC BY 4.0)">
+      </div>
+      <div class="field">
+        <label>Zoom massimo della fonte</label>
+        <input type="number" name="tile_max_zoom" value="19" min="1" max="<?= TileSources::MAX_ZOOM ?>">
+      </div>
+      <button class="btn btn-primary" type="submit">Aggiungi fonte</button>
     </form>
   </div>
 

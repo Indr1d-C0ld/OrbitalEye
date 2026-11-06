@@ -19,6 +19,10 @@ class Settings(BaseSettings):
     # Imagery. Il servizio pubblico funziona anche senza per uso leggero.
     esri_api_key: str = ""
 
+    # Fonti a tasselli personali: di norma il servizio rifiuta gli indirizzi
+    # locali e riservati. Da attivare per un proprio server di tasselli in LAN.
+    tiles_allow_private_hosts: bool = False
+
     host: str = "127.0.0.1"
     port: int = 8077
 

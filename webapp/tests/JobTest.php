@@ -72,5 +72,5 @@ test('un lavoro finito mentre lo si controlla resta finito', function () {
 });
 
 test('tipi di lavoro previsti', function () {
-    assert_same(['fetch', 'compare', 'detect', 'detail'], Job::types());
+    assert_same(['fetch', 'compare', 'detect', 'detail', 'import_tiles'], Job::types());
 });

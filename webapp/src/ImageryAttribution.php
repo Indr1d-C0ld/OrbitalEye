@@ -231,6 +231,13 @@ final class ImageryAttribution
             : $prefix . ' — immagini dal ' . self::it($min) . ' al ' . self::it($max);
     }
 
+    /** Etichetta predefinita di una ripresa da fonte o archivio di tasselli:
+     * la data è solo quella indicata dall'analista, le fonti non la dichiarano. */
+    public static function tileCaptureLabel(string $name, ?string $date, int $zoom): string
+    {
+        return $name . ' — ' . ($date ? 'immagine del ' . self::it($date) : 'data immagine non nota') . ' (zoom ' . $zoom . ')';
+    }
+
     /** Font per la striscia scritta lato server (pacchetto fonts-dejavu). */
     private const STRIP_FONTS = [
         '/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf',
