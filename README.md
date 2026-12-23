@@ -499,7 +499,7 @@ dell'immagine; quelle scritte a mano non vengono toccate.
 Vedi [Architettura](#architettura) sopra per l'albero delle cartelle principali. In più:
 
 - `webapp/migrations/` — migrazioni del database (`NNN_descrizione.sql`), applicate una volta sola, in ordine, al primo accesso dopo un aggiornamento e registrate in `schema_migrations`. `schema.sql` resta lo schema di base, idempotente; le migrazioni servono a ciò che lo schema da solo non può fare (aggiungere colonne, trasformare dati)
-- `webapp/cli/run_job.php` — esecutore dei lavori in background, avviato dal webserver uno per lavoro (nessun demone da installare; se `exec` è disabilitato il lavoro gira dentro la richiesta, come prima)
+- `webapp/cli/run_job.php` — esecutore dei lavori in background, avviato dal webserver uno per lavoro (nessun demone da installare; se `exec` è disabilitato il lavoro gira dentro la richiesta). Gli errori d'avvio finiscono in `webapp/data/jobs.log`, che il webserver deve poter scrivere (ci pensa `fix_permissions.sh`)
 - `webapp/tests/`, `python-service/tests/` — test automatici, su database e storage temporanei, senza contattare servizi esterni:
 
 ```bash

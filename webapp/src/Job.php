@@ -66,7 +66,7 @@ final class Job
         if (!function_exists('exec') || !is_executable($php) || !$script) {
             return false;
         }
-        $log = dirname(Config::get()['db_path']) . '/jobs.log';
+        $log = self::logFile();
         $cmd = sprintf('%s %s %d < /dev/null >> %s 2>&1 & echo $!',
             is_executable('/usr/bin/setsid') ? '/usr/bin/setsid ' . escapeshellarg($php) : escapeshellarg($php),
             escapeshellarg($script), $id, escapeshellarg($log));
@@ -96,6 +96,25 @@ final class Job
             }
         }
         return (self::row($id)['status'] ?? 'queued') !== 'queued';
+    }
+
+    /**
+     * Dove va l'uscita d'errore dei processi. Se il webserver non può scrivere
+     * in jobs.log la shell non avvia nemmeno il comando: il lavoro finiva
+     * dentro la richiesta, senza che niente lo dicesse. Meglio rinunciare al
+     * registro che al processo.
+     */
+    private static function logFile(): string
+    {
+        $log = dirname(Config::get()['db_path']) . '/jobs.log';
+        if (!file_exists($log) && @touch($log)) {
+            @chmod($log, 0660);
+        }
+        if (is_writable($log)) {
+            return $log;
+        }
+        error_log("OrbitalEye: $log non è scrivibile dal webserver, gli errori dei lavori in background vanno persi (vedi fix_permissions.sh)");
+        return '/dev/null';
     }
 
     /** Esegue un lavoro in coda (dal processo di cli/run_job.php). */

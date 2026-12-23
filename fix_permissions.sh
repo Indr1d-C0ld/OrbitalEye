@@ -86,7 +86,8 @@ done
 find "$STORAGE_DIR" -mindepth 2 -type d -exec chmod 2770 {} \; 2>/dev/null || true
 find "$STORAGE_DIR" -type f -exec chmod 660 {} \; 2>/dev/null || true
 find "$STORAGE_DIR/config" -type f -exec chmod 640 {} \; 2>/dev/null || true
-for f in "$WEBAPP_DATA_DIR"/*.sqlite*; do
+# jobs.log lo scrive il webserver quando avvia un lavoro in background.
+for f in "$WEBAPP_DATA_DIR"/*.sqlite* "$WEBAPP_DATA_DIR/jobs.log"; do
     [ -f "$f" ] && chmod 660 "$f" || true
 done
 # Codice per creare l'account (vedi webapp/src/FirstRun.php), finché serve.

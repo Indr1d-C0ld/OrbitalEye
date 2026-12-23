@@ -74,3 +74,20 @@ test('un lavoro finito mentre lo si controlla resta finito', function () {
 test('tipi di lavoro previsti', function () {
     assert_same(['fetch', 'compare', 'detect', 'detail', 'import_tiles'], Job::types());
 });
+
+test('lavori: un registro non scrivibile non impedisce di avviare il processo', function () {
+    if (function_exists('posix_geteuid') && posix_geteuid() === 0) {
+        return; // root scrive ovunque
+    }
+    $target = new ReflectionMethod(Job::class, 'logFile');
+    $log = dirname(Config::get()['db_path']) . '/jobs.log';
+    @unlink($log);
+    assert_same($log, $target->invoke(null));
+    assert_same('0660', substr(sprintf('%o', fileperms($log)), -4), 'il cron e il webserver sono utenti diversi');
+    chmod($log, 0444);
+    clearstatcache();
+    $old = ini_set('error_log', '/dev/null');
+    assert_same('/dev/null', $target->invoke(null));
+    ini_set('error_log', (string) $old);
+    @unlink($log);
+});

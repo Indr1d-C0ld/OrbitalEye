@@ -4,6 +4,16 @@ Registro delle modifiche sincronizzate dal deployment live a questo repo.
 Ogni voce elenca i file toccati e cosa/perché è cambiato — stesso dettaglio
 riportato nel messaggio del commit corrispondente.
 
+## 2026-12-23 (4) — Lavori in background
+
+- **webapp/src/Job.php**: se il webserver non poteva scrivere in
+  `webapp/data/jobs.log`, la shell non avviava il processo e scaricamenti,
+  confronti e rilevamenti giravano dentro la richiesta della pagina, senza alcun
+  avviso. Ora il processo parte comunque e il problema finisce nel log di PHP.
+- **fix_permissions.sh**: `jobs.log` scrivibile dal webserver.
+- **webapp/tests/JobTest.php**: test sul registro non scrivibile.
+- **README.md**: dove finiscono gli errori d'avvio dei lavori.
+
 ## 2026-12-23 (3) — Sicurezza e sorveglianza
 
 Dopo l'aggiornamento bisogna accedere di nuovo una volta: cambia il cookie.
