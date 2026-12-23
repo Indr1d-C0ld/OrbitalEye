@@ -99,7 +99,7 @@ function initMapPicker(mapDivId, fields, toggles) {
         if (!q) return;
         showMessage('Ricerca in corso…');
         try {
-          const res = await fetch('https://nominatim.openstreetmap.org/search?format=json&limit=6&q=' + encodeURIComponent(q));
+          const res = await fetch('https://nominatim.openstreetmap.org/search?format=json&limit=6&q=' + encodeURIComponent(q), { referrerPolicy: 'strict-origin' });
           const data = await res.json();
           if (!Array.isArray(data) || !data.length) { showMessage('Nessun risultato.'); return; }
           results.innerHTML = '';

@@ -76,6 +76,7 @@ Uno studio dimostrativo su Roswell Air Center (Nuovo Messico, USA), uno scalo ci
 - **Proporzioni reali**: ogni ripresa ha pixel quadrati in metri, a qualunque latitudine, e copre esattamente l'area chiesta. Quelle scaricate da versioni precedenti, stirate in orizzontale, sono mostrate, pubblicate ed esportate nelle proporzioni vere senza toccare i file
 - Possibilità di **ruotare l'area** prima dello scaricamento: la rotazione avviene nelle proporzioni reali del terreno, quindi la ripresa salvata coincide esattamente con il poligono mostrato sulla mappa, a qualunque latitudine
 - **Scaricamento pianificato guidato dai nuovi dati**: si scarica solo quando la fonte ha qualcosa di nuovo — un passaggio Sentinel-2 successivo all'ultimo con nuvole sull'area entro la soglia, un passaggio Sentinel-1 della stessa orbita, oppure un aggiornamento delle immagini Esri dell'area (riconosciuto dai metadati, senza scaricare) — con **alert** che riporta le date e la variazione rispetto alla ripresa precedente; pagina di gestione centralizzata di tutte le pianificazioni con badge d'errore nel menu
+- **Sorveglianza che non si ferma in silenzio**: dopo un errore il controllo riprova da solo entro poche ore, un'area che non si riesce a controllare genera un alert, e l'interfaccia avvisa se il controllo automatico non gira più. Gli alert arrivano anche su una **chat Telegram privata**, se indicata
 
 **Analisi e change detection**
 - **Allineamento dalle coordinate**: se entrambe le riprese sono georiferite (scaricate da Copernicus o Esri, o derivate da queste) vengono allineate dalle coordinate geografiche — che non dipendono dal trovare dettagli in comune, utile fra fonti, sensori ed epoche diverse — e poi rifinite confrontando le immagini (ECC), solo se la rifinitura migliora davvero. Se le coordinate non bastano (sovrapposizione minima) o dopo l'allineamento le immagini restano poco correlate (coordinate salvate imprecise), si prova anche l'allineamento dalle immagini e si tiene il migliore; altrimenti allineamento dalle immagini (feature matching ORB/RANSAC + rifinitura sub-pixel ECC), o **manuale** tramite editor di punti di controllo. Il metodo usato è mostrato fra i risultati. Quando l'allineamento non è affidabile il motore lo dichiara (metodo "none") invece di forzare un risultato, e punti di controllo coincidenti o allineati vengono rifiutati con una spiegazione
@@ -155,7 +156,7 @@ Uno studio dimostrativo su Roswell Air Center (Nuovo Messico, USA), uno scalo ci
 - **Lavori in background**: scaricamenti, confronti, rilevamenti e dettagli girano sul server in un processo separato, con barra di avanzamento e fase in corso; cambiando pagina il lavoro continua e, riaprendo lo studio, si ritrovano i lavori ancora in corso
 - **Migrazioni del database** numerate e applicate da sole all'avvio; **test automatici** del webapp e del servizio di analisi, eseguiti a ogni push dalla CI del repository
 - Responsive: utilizzabile da desktop, tablet e smartphone (menu a scomparsa, target touch dedicati)
-- Tema scuro in stile console di analisi, con font monospace/display dedicati
+- Tema scuro in stile console di analisi, con font monospace/display dedicati, inclusi nel progetto
 
 ## Architettura
 
@@ -319,7 +320,13 @@ Uno script `deploy_apache.sh` è incluso come riferimento per inserire automatic
 
 ## Primo avvio
 
-Apri il sito: verrai reindirizzato a `setup.php` per creare l'account operatore (username + password, uno solo — OrbitalEye è pensato per uso mono-utente/personale). Da lì:
+Apri il sito: verrai reindirizzato a `setup.php` per creare l'account operatore (username + password, uno solo — OrbitalEye è pensato per uso mono-utente/personale). La pagina chiede il **codice di installazione**, che dimostra che sei tu ad avere accesso al server: si legge con
+
+```bash
+sudo cat webapp/data/setup-code.txt
+```
+
+Il file nasce alla prima apertura della pagina e sparisce una volta creato l'account. Da lì:
 
 1. **Impostazioni** → inserisci le credenziali Sentinel Hub/Esri (opzionali) e i parametri di analisi predefiniti.
 2. **Nuovo Studio** → crea uno studio per un'area di interesse, disegnandola sulla mappa integrata, scrivendone le coordinate o indicandone solo il centro.
@@ -417,7 +424,10 @@ Dalla pagina **Impostazioni** puoi modificare in qualunque momento, senza toccar
 - Fonti a tasselli personali (nome, modello URL, attribuzione, zoom massimo)
 - Bot Telegram per la condivisione (token + chat id; restano nel DB, mai in un file versionato), chat di revisione facoltativa e indirizzo pubblico della piattaforma (per il link "approva" nei messaggi di revisione)
 - Parametri di analisi predefiniti (metodo diff, soglia, area minima blob, kernel morfologico, opacità overlay)
-- Password dell'account
+- **Avvisi degli alert**: la chat Telegram che li riceve e quanto dicono (vedi sotto)
+- Password dell'account; il pannello **Accessi** elenca gli ultimi accessi e i tentativi falliti
+
+I segreti salvati (Client Secret, chiave Esri, token del bot) non vengono più mostrati: un campo lasciato vuoto non li cambia, la casella accanto li rimuove.
 
 Per inviare file più grandi dei limiti dell'API pubblica di Telegram si può
 usare un [server Bot API locale](https://github.com/tdlib/telegram-bot-api):
@@ -431,10 +441,27 @@ scaricamento di uno studio e pagina **Pianificazioni**). Ogni controllo
 verifica prima se la fonte ha qualcosa di nuovo (catalogo Copernicus,
 metadati Esri) e scarica solo in quel caso: un controllo senza novità costa
 una richiesta leggera e ha esito "niente di nuovo". Lo stesso cron esegue
-anche la **manutenzione dello storage**: anteprime e confronti mai salvati
-vengono rimossi dopo 48 ore. Un'esecuzione alla volta (lock), e le
+anche la **manutenzione dello storage**: le anteprime mai salvate e i resti dei
+confronti interrotti vengono rimossi dopo 48 ore; i confronti riusciti restano
+nella cronologia dello studio finché non li elimini. Un'esecuzione alla volta (lock), e le
 pianificazioni rispettano la cadenza impostata anche se il giro precedente è
 terminato qualche secondo dopo l'orario del cron.
+
+- **Errori**: un controllo non riuscito si ripete al giro del cron successivo,
+  poi a distanze crescenti fino a un giorno, senza aspettare l'intervallo intero. Al
+  terzo errore di fila parte un alert, e un altro quando torna a funzionare.
+- **Aggiornamenti Esri**: una data nuova va letta uguale in due giri distinti
+  prima di scaricare. Il servizio dei metadati a volte risponde male per
+  qualche minuto, e un solo giro bastava a dare un falso aggiornamento.
+- **Cron fermo**: se il controllo non gira da più di un giorno, la pagina
+  **Pianificazioni** e il menu lo dicono.
+- **Avvisi su Telegram** (facoltativi): in **Impostazioni** indica una chat
+  privata con il bot, o un gruppo ristretto, diversa dal canale delle
+  condivisioni, perché gli avvisi dicono quali luoghi sorvegli. Partono solo
+  testi, mai immagini; con il contenuto *Minimo* il messaggio dice soltanto
+  quanti alert ci sono. Se Telegram non risponde restano in coda e ripartono al
+  giro dopo, per tre giorni. Il pulsante che apre la piattaforma richiede un
+  indirizzo pubblico con un dominio; altrimenti l'indirizzo compare nel testo.
 
 Per le riprese Esri archiviate prima che la data reale venisse letta al
 download (o se il servizio metadati non aveva risposto):
@@ -450,14 +477,22 @@ dell'immagine; quelle scritte a mano non vengono toccate.
 
 ## Sicurezza
 
-- Autenticazione a sessione singola, password con hashing nativo PHP (`password_hash`); blocco temporaneo dopo ripetuti tentativi falliti; tempi di risposta uguali per utenti esistenti e inesistenti
-- Cookie di sessione dedicato, `HttpOnly`, `SameSite=Lax`, `Secure` quando il sito è servito in HTTPS; le azioni che modificano dati (incluso "segna tutti come letti" e il logout) sono solo POST
+- Un solo account, password con hashing nativo PHP (`password_hash`), tempi di risposta uguali per utenti esistenti e inesistenti
+- **Tentativi di accesso** contati nel database per indirizzo di provenienza, non nel cookie: dopo 8 errori si aspettano 5 minuti, poi sempre di più fino a un'ora. Se gli errori arrivano da molti indirizzi si fermano quelli mai visti, non quello da cui accedi di solito. Ogni rifiuto finisce nel log di PHP come `OrbitalEye: accesso rifiutato da …`, leggibile da fail2ban
+- **Primo account** protetto dal codice di installazione. Se il database sparisce ma ci sono già riprese, OrbitalEye si ferma con un errore invece di ripartire vuoto e aperto a chiunque
+- Cookie di sessione dedicato e limitato al percorso dell'installazione, `HttpOnly`, `SameSite=Lax`, `Secure` in HTTPS. Vale solo una sessione aperta da OrbitalEye: quelle create da altre applicazioni PHP dello stesso server, che condividono la cartella delle sessioni, sono rifiutate. Cambiare password chiude tutte le altre sessioni
+- Ogni azione che modifica dati è una richiesta POST, PUT o DELETE con il **token anti-CSRF** della sessione
+- **Content Security Policy**: girano solo gli script della piattaforma, marcati a ogni pagina con un codice monouso; niente incorniciamento in altri siti. Font, mappa e script sono inclusi: il browser contatta solo Esri (tasselli della mappa) e, quando cerchi un luogo, Nominatim
 - File con segreti (`config.php`, `.env`, credenziali dinamiche) a permessi `640`; database e storage non leggibili da altri utenti della macchina (`fix_permissions.sh`), mai serviti via HTTP
 - Le immagini arrivano al browser solo tramite `media.php`, limitato alle cartelle delle riprese e ai formati immagine: file di configurazione e credenziali non sono raggiungibili nemmeno da una sessione autenticata
 - Protezione da path traversal su tutti gli endpoint che accettano percorsi file; testo inserito dall'analista (etichette, note, colori, titoli) sempre inserito come testo, mai come HTML
 - `storage/` e le altre cartelle sensibili sono protette da `.htaccess` (`Require all denied`) indipendentemente da come è configurato il document root
 - Il servizio Python richiede una chiave condivisa (`X-OrbitalEye-Key`, confrontata a tempo costante; il valore segnaposto dell'esempio viene rifiutato), non espone CORS ed è pensato per restare su `127.0.0.1`, mai esposto direttamente; parametri e dimensioni delle immagini sono limitati prima di arrivare a OpenCV
 - Le API rispondono sempre in JSON, anche in caso di sessione scaduta (401) o errore interno, e l'interfaccia segnala ogni salvataggio non riuscito invece di perderlo in silenzio
+
+**Che cosa resta a chi installa**
+- **Altre applicazioni sullo stesso dominio**: se OrbitalEye sta in un sottopercorso (opzione B), una falla XSS in un'altra applicazione dello stesso dominio può agire con la tua sessione. Nessun controllo interno lo impedisce: per separarle serve un dominio o sottodominio dedicato (opzione A).
+- **Dietro un proxy**: i tentativi si contano sull'indirizzo che vede Apache. Se davanti c'è un reverse proxy, attiva `mod_remoteip` indicando solo quel proxy, altrimenti tutti i visitatori sembrano uno solo.
 
 ## Struttura del progetto
 
@@ -480,6 +515,7 @@ cd python-service && venv/bin/python -m unittest discover -s tests -t .
 - [FastAPI](https://fastapi.tiangolo.com/) / [Uvicorn](https://www.uvicorn.org/) — servizio di analisi
 - [OpenCV](https://opencv.org/) / [NumPy](https://numpy.org/) — elaborazione immagini
 - [Leaflet](https://leafletjs.com/) — selettore mappa interattivo (incluso in `webapp/public/assets/leaflet/`)
+- [Orbitron](https://fonts.google.com/specimen/Orbitron) e [Share Tech Mono](https://fonts.google.com/specimen/Share+Tech+Mono) — caratteri dell'interfaccia, licenza SIL Open Font 1.1 (inclusi in `webapp/public/assets/fonts/` con le licenze)
 - [Esri World Street Map](https://www.esri.com/) — tile di navigazione della mappa
 - [Nominatim](https://nominatim.org/) / [OpenStreetMap](https://www.openstreetmap.org/) — ricerca luogo
 - [Copernicus Data Space Ecosystem](https://dataspace.copernicus.eu/) — imagery Sentinel-2 e Sentinel-1

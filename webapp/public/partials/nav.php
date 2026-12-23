@@ -5,6 +5,7 @@ $appName = Config::get()['app_name'] ?? 'ORBITALEYE';
 $serviceOk = (new PythonServiceClient())->health();
 $unreadAlerts = Alert::unreadCount();
 $scheduleErrors = ScheduledDownload::errorCount();
+$schedulesStalled = ScheduledDownload::stalledSince() !== null;
 $pendingPublications = Publication::pendingCount();
 ?>
 <div class="mobile-topbar">
@@ -29,6 +30,7 @@ $pendingPublications = Publication::pendingCount();
       <a href="schedules.php" class="<?= $activeNav === 'schedules' ? 'active' : '' ?>">
         <span class="icon">⏱</span> Pianificazioni
         <?php if ($scheduleErrors > 0): ?><span class="badge" style="margin-left:6px; color:var(--danger);" title="Pianificazioni attive con l'ultimo controllo in errore"><?= $scheduleErrors ?></span><?php endif; ?>
+        <?php if ($schedulesStalled): ?><span class="badge" style="margin-left:6px; color:var(--danger);" title="Il controllo automatico non gira da più di un giorno">fermo</span><?php endif; ?>
       </a>
       <a href="publications.php" class="<?= $activeNav === 'publications' ? 'active' : '' ?>">
         <span class="icon">📤</span> Pubblicazioni
@@ -39,7 +41,7 @@ $pendingPublications = Publication::pendingCount();
     </nav>
     <div class="sidebar-footer">
       <div><span class="status-dot <?= $serviceOk ? 'ok' : 'bad' ?>"></span>Analysis Engine <?= $serviceOk ? 'ONLINE' : 'OFFLINE' ?></div>
-      <div style="margin-top:8px;"><?= e($_SESSION['username'] ?? '') ?> · <form method="post" action="logout.php" style="display:inline; margin:0;"><button type="submit" class="link-btn">esci</button></form></div>
+      <div style="margin-top:8px;"><?= e($_SESSION['username'] ?? '') ?> · <form method="post" action="logout.php" style="display:inline; margin:0;"><?= Security::csrfField() ?><button type="submit" class="link-btn">esci</button></form></div>
     </div>
   </aside>
   <main class="main">

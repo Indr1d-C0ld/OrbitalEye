@@ -1,7 +1,6 @@
 <?php
 require __DIR__ . '/../../src/bootstrap.php';
 Auth::requireLogin();
-session_write_close();
 
 /**
  * Lavori in background (vedi Job):

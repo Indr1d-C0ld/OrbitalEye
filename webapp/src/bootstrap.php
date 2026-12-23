@@ -10,30 +10,22 @@ ini_set('display_errors', '0');
 // PHP — ma l'interfaccia deve mostrare sempre l'ora italiana).
 date_default_timezone_set('Europe/Rome');
 
-session_start([
-    // Nome di sessione dedicato: con il PHPSESSID di default e path '/', le app
-    // che convivono su questo host condividono un unico cookie. Poiché ognuna
-    // rigenera l'id al login, accedere a una disconnetteva le altre.
-    'name' => 'ORBITALEYESESSID',
-    'cookie_httponly' => true,
-    'cookie_samesite' => 'Lax',
-    // Su HTTPS il cookie di sessione non deve poter viaggiare in chiaro.
-    // Impostato in base alla connessione in corso, non a un valore fisso:
-    // l'app resta raggiungibile anche via HTTP semplice (accesso per IP,
-    // dove il redirect a HTTPS del vhost non scatta) e lì un flag Secure
-    // fisso impedirebbe del tutto l'accesso.
-    'cookie_secure' => (
-        (($_SERVER['HTTPS'] ?? '') !== '' && ($_SERVER['HTTPS'] ?? '') !== 'off')
-        || (int) ($_SERVER['SERVER_PORT'] ?? 0) === 443
-    ),
-]);
-
 spl_autoload_register(function (string $class) {
     $path = __DIR__ . '/' . $class . '.php';
     if (file_exists($path)) {
         require $path;
     }
 });
+
+// Sessione solo per le richieste web: cron, lavori in background e test non ne
+// hanno bisogno.
+if (PHP_SAPI !== 'cli') {
+    Auth::startSession();
+    Security::csrfToken();
+    Security::sendHeaders();
+} else {
+    $_SESSION = [];
+}
 
 function e(?string $value): string
 {
@@ -53,6 +45,12 @@ function respond_json(array $data, int $status = 200): void
     header('Content-Type: application/json');
     echo json_encode($data);
     exit;
+}
+
+/** Miniatura di un'immagine dello storage: le griglie non scaricano gli originali (vedi Thumbnail). */
+function thumb_url(string $relativePath): string
+{
+    return storage_url($relativePath) . '&thumb=1';
 }
 
 function storage_url(string $relativePath): string
@@ -102,6 +100,18 @@ if (str_contains($_SERVER['REQUEST_URI'] ?? '', '/api/')) {
             header('Content-Type: application/json');
         }
         echo json_encode(['error' => 'Errore interno del server: operazione non completata.']);
+    });
+}
+
+// Nelle pagine un errore imprevisto va nel log; a chi guarda si dice solo che
+// qualcosa non va, senza percorsi del server.
+elseif (PHP_SAPI !== 'cli') {
+    set_exception_handler(function (Throwable $e): void {
+        error_log('OrbitalEye: ' . $e::class . ': ' . $e->getMessage() . ' @ ' . $e->getFile() . ':' . $e->getLine());
+        if (!headers_sent()) {
+            http_response_code(500);
+        }
+        echo '<p>La piattaforma non è disponibile. Il motivo è nel log degli errori del server web.</p>';
     });
 }
 

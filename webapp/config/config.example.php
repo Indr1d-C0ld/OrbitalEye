@@ -28,4 +28,8 @@ return [
     // (https://github.com/tdlib/telegram-bot-api), che accetta file fino a
     // 2 GB. Senza, si usa l'API pubblica https://api.telegram.org.
     // 'telegram_api_base' => 'http://127.0.0.1:8081',
+
+    // Facoltativo: percorso del cookie di sessione. Di norma si ricava da solo
+    // dall'indirizzo ('/orbitaleye/'); serve solo se un proxy lo cambia.
+    // 'cookie_path' => '/orbitaleye/',
 ];

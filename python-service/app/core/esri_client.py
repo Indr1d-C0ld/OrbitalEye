@@ -144,7 +144,8 @@ def fetch_world_imagery(bbox: list, width: int = 1024, height: int = 1024) -> tu
         try:
             resp = requests.get(EXPORT_URL, params={**params_base, **request}, timeout=(10, 40))
         except requests.RequestException as e:
-            last_status, last_body = "errore di rete", str(e)[:300]
+            # Solo il tipo: il testo dell'eccezione contiene l'indirizzo, con la chiave.
+            last_status, last_body = "errore di rete", type(e).__name__
             continue
         if resp.status_code == 200 and resp.headers.get("content-type", "").startswith("image"):
             # Dimensioni lette dall'immagine stessa, non da ciò che si è
@@ -162,5 +163,7 @@ def fetch_world_imagery(bbox: list, width: int = 1024, height: int = 1024) -> tu
             real_h, real_w = decoded.shape[:2]
             return content, adjusted_bbox, (int(real_w), int(real_h))
         last_status, last_body = resp.status_code, resp.text[:300]
+        if api_key:
+            last_body = last_body.replace(api_key, "***")
 
     raise EsriError(f"Richiesta a Esri World Imagery fallita anche a risoluzione ridotta: {last_status} {last_body}")

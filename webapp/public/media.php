@@ -55,8 +55,16 @@ if ($full === false || $root === false || strncmp($full, $root . '/', strlen($ro
     exit('File non trovato');
 }
 
+// Versione ridotta per le griglie (vedi Thumbnail); se non si può, l'originale.
+$thumb = ($_GET['thumb'] ?? '') === '1' ? Thumbnail::for($full) : null;
+if ($thumb !== null) {
+    $full = $thumb;
+    $ext = 'jpg';
+}
+
 header('Content-Type: ' . MEDIA_ALLOWED_TYPES[$ext]);
-header('X-Content-Type-Options: nosniff');
+// Un'immagine non ha niente da eseguire, neanche se aperta da sola.
+header("Content-Security-Policy: default-src 'none'; style-src 'unsafe-inline'; img-src 'self'; frame-ancestors 'none'");
 header('Cache-Control: private, max-age=86400');
 header('Content-Length: ' . filesize($full));
 readfile($full);

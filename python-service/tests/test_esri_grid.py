@@ -55,6 +55,23 @@ class GridTest(unittest.TestCase):
                 mock.patch.object(esri_client, "_get_api_key", lambda: None):
             return calls, esri_client.fetch_world_imagery(self.HELSINKI, *size)
 
+    def test_errore_senza_chiave_ne_indirizzo(self):
+        def broken(url, params, timeout):
+            raise esri_client.requests.ConnectionError(f"Max retries exceeded with url: /export?token={params['token']}")
+
+        def refused(url, params, timeout):
+            r = Response(400)
+            r.text = f"Invalid token {params['token']}"
+            return r
+
+        for get in (broken, refused):
+            with mock.patch.object(esri_client.requests, "get", get), \
+                    mock.patch.object(esri_client, "_get_api_key", lambda: "SEGRETA"):
+                with self.assertRaises(esri_client.EsriError) as ctx:
+                    esri_client.fetch_world_imagery(self.HELSINKI, 500, 500)
+            self.assertNotIn("SEGRETA", str(ctx.exception))
+            self.assertNotIn("export?", str(ctx.exception))
+
     def test_proiezione_metrica_centrata_sull_area(self):
         calls, (_, bbox, real) = self.fetch([200])
         wkt = json.loads(calls[0]["imageSR"])["wkt"]

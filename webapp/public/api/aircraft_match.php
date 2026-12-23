@@ -1,7 +1,6 @@
 <?php
 require __DIR__ . '/../../src/bootstrap.php';
 Auth::requireLogin();
-session_write_close();
 
 /**
  * Tipi di velivolo compatibili con le misure fatte a mano (vedi

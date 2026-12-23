@@ -95,6 +95,15 @@ async function deleteEntity(type, id, redirectTo, confirmMessage) {
     }
 }
 
+// Pulsanti "Elimina": <button data-delete="capture" data-id="12">, con
+// data-redirect e data-confirm facoltativi. Niente onclick nelle pagine: la
+// Content-Security-Policy ferma gli script inline (vedi Security.php).
+document.querySelectorAll('[data-delete]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+        deleteEntity(btn.dataset.delete, parseInt(btn.dataset.id, 10), btn.dataset.redirect || null, btn.dataset.confirm);
+    });
+});
+
 // Conferma prima di PUBBLICARE (Telegram, X) un'immagine Esri: i termini
 // d'uso Esri chiedono un permesso preventivo per gli usi diversi da quelli
 // elencati, e la pubblicazione su canali pubblici non vi rientra

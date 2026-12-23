@@ -32,8 +32,17 @@ echo "=== Configurazione permessi per $PROJECT_DIR ==="
 #    di diventare di proprietà di www-data come accade se è Apache a
 #    crearlo per primo (caso che il punto 1 tollera comunque, ma è meglio
 #    evitarlo per le installazioni pulite).
+#    Se però ci sono già riprese, il database non manca perché l'installazione
+#    è nuova: si è perso, e va ripristinato da un backup.
 mkdir -p "$WEBAPP_DATA_DIR"
-[ -f "$WEBAPP_DATA_DIR/orbitaleye.sqlite" ] || touch "$WEBAPP_DATA_DIR/orbitaleye.sqlite"
+if [ ! -s "$WEBAPP_DATA_DIR/orbitaleye.sqlite" ]; then
+    if [ -n "$(find "$STORAGE_DIR/raw" "$STORAGE_DIR/results" -mindepth 1 ! -name '.*' -print -quit 2>/dev/null)" ]; then
+        echo "ATTENZIONE: ci sono riprese in $STORAGE_DIR ma manca il database:"
+        echo "ripristina $WEBAPP_DATA_DIR/orbitaleye.sqlite da un backup."
+    else
+        touch "$WEBAPP_DATA_DIR/orbitaleye.sqlite"
+    fi
+fi
 
 # 1. Proprietario e gruppo di base per tutto il progetto.
 #    NOTA: alcuni file (webapp/data/*.sqlite, storage/raw/*, storage/config/*)
@@ -70,7 +79,7 @@ chmod +x "$PROJECT_DIR/fix_permissions.sh"
 #    servizi vi accedono come proprietario o tramite il gruppo condiviso;
 #    prima (775/664) erano leggibili da qualunque utente della macchina.
 chmod 2770 "$STORAGE_DIR" 2>/dev/null || true
-for d in "$STORAGE_DIR/raw" "$STORAGE_DIR/processed" "$STORAGE_DIR/results" "$STORAGE_DIR/config" "$STORAGE_DIR/publications" "$STORAGE_DIR/imports" "$WEBAPP_DATA_DIR"; do
+for d in "$STORAGE_DIR/raw" "$STORAGE_DIR/processed" "$STORAGE_DIR/results" "$STORAGE_DIR/config" "$STORAGE_DIR/publications" "$STORAGE_DIR/imports" "$STORAGE_DIR/thumbs" "$WEBAPP_DATA_DIR"; do
     mkdir -p "$d"
     chmod 2770 "$d"
 done
@@ -80,6 +89,8 @@ find "$STORAGE_DIR/config" -type f -exec chmod 640 {} \; 2>/dev/null || true
 for f in "$WEBAPP_DATA_DIR"/*.sqlite*; do
     [ -f "$f" ] && chmod 660 "$f" || true
 done
+# Codice per creare l'account (vedi webapp/src/FirstRun.php), finché serve.
+[ -f "$WEBAPP_DATA_DIR/setup-code.txt" ] && { chmod 640 "$WEBAPP_DATA_DIR/setup-code.txt" || true; }
 
 # 5. File con segreti (chiave condivisa PHP<->Python, credenziali): niente
 #    accesso per "altri", solo owner ($USER) e gruppo ($GROUP, che deve

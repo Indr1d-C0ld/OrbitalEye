@@ -59,6 +59,29 @@ final class CaptureFetcher
     }
 
     /**
+     * I metadati Esri che la pianificazione ha già letto uguali due volte, se
+     * riguardano la stessa area alla stessa scala. Una terza lettura, sbagliata
+     * o non riuscita, diventerebbe la base dei controlli successivi e darebbe
+     * lo stesso aggiornamento un'altra volta.
+     *
+     * @param array{imagery:array, bbox:array, mpp:float}|null $known
+     */
+    public static function confirmedImagery(?array $known, array $bbox, float $mpp): ?array
+    {
+        if (!$known || abs($known['mpp'] - $mpp) > 0.02 * max($mpp, 1e-9)) {
+            return null;
+        }
+        // Un centesimo del lato: Esri ritocca di poco l'area ai pixel interi.
+        $tolerance = 0.01 * min(abs($bbox[2] - $bbox[0]), abs($bbox[3] - $bbox[1]));
+        foreach ($bbox as $i => $v) {
+            if (abs($known['bbox'][$i] - $v) > $tolerance) {
+                return null;
+            }
+        }
+        return $known['imagery'];
+    }
+
+    /**
      * @param array $params Body JSON di api/fetch_capture.php: study_id,
      *   source ('sentinelhub' = Sentinel-2, 'sentinel1', 'esri'), bbox, width,
      *   height (pixel sul lato corto) o resolution_m (metri per pixel), rotation; per le fonti Copernicus pass_datetime (un passaggio
@@ -75,7 +98,7 @@ final class CaptureFetcher
      * @return array{capture_id:int, relative_path:string, width:int, height:int}
      * @throws CaptureFetchException Messaggio già pronto per l'utente/il log.
      */
-    public static function fetchAndSave(array $params, ?array $knownPass = null, ?callable $progress = null): array
+    public static function fetchAndSave(array $params, ?array $knownPass = null, ?callable $progress = null, ?array $knownImagery = null): array
     {
         // Avanzamento per i lavori in background (vedi Job): fn(percento, messaggio).
         $progress = $progress ?? fn() => null;
@@ -350,9 +373,10 @@ final class CaptureFetcher
                     'meta_json' => json_encode(['bbox' => $metaBbox]),
                     'width' => $result['width'], 'height' => $result['height'],
                 ]);
+                $mppX = (float) ($mpp['mpp_x'] ?? 0);
                 $imagery = $wayback
-                    ? EsriWayback::imageryFor($wayback['release'], $areaBbox, (float) ($mpp['mpp_x'] ?? 0))
-                    : EsriImageryMetadata::query($areaBbox, (float) ($mpp['mpp_x'] ?? 0));
+                    ? EsriWayback::imageryFor($wayback['release'], $areaBbox, $mppX)
+                    : (self::confirmedImagery($knownImagery, $areaBbox, $mppX) ?? EsriImageryMetadata::query($areaBbox, $mppX));
             } catch (Throwable $e) {
                 // Non deve far fallire il download: la data si può recuperare
                 // in seguito (cli/refresh_esri_metadata.php o dalla vista di analisi).

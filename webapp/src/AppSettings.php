@@ -21,6 +21,10 @@ final class AppSettings
         // per il link "approva" nei messaggi. Entrambi facoltativi.
         'telegram_review_chat_id' => '',
         'public_base_url' => '',
+        // Avvisi degli alert (vedi AlertNotifier): vuoto = spenti. Dettaglio
+        // 'full' o 'minimal' (senza nomi degli studi).
+        'telegram_alert_chat_id' => '',
+        'telegram_alert_detail' => 'full',
         // Fonti a tasselli personali, in JSON (vedi TileSources).
         'tile_sources' => '[]',
     ];
@@ -54,6 +58,36 @@ final class AppSettings
         foreach ($values as $k => $v) {
             self::set($k, (string) $v);
         }
+    }
+
+    /**
+     * Toglie da un messaggio d'errore ciò che non deve finire nel registro né
+     * in un avviso Telegram: i segreti salvati e i parametri degli indirizzi,
+     * che contengono chiavi e coordinate.
+     */
+    public static function redact(string $text): string
+    {
+        $s = self::all();
+        foreach (['sentinelhub_client_secret', 'esri_api_key', 'telegram_bot_token'] as $key) {
+            if ($s[$key] !== '') {
+                $text = str_replace([$s[$key], rawurlencode($s[$key]), urlencode($s[$key])], '***', $text);
+            }
+        }
+        return (string) preg_replace('/\?[^\s?]*=[^\s)]*/', '?…', $text);
+    }
+
+    /**
+     * Segreto da un modulo di Impostazioni. Il valore salvato non si riscrive
+     * mai nella pagina, quindi un campo vuoto vuol dire "non cambiarlo"; per
+     * toglierlo c'è la casella <nome>_remove.
+     */
+    public static function secretFromForm(string $key, array $post): string
+    {
+        if (($post[$key . '_remove'] ?? '') === '1') {
+            return '';
+        }
+        $sent = trim((string) ($post[$key] ?? ''));
+        return $sent !== '' ? $sent : (string) self::get($key);
     }
 
     /** Scrive le credenziali Sentinel Hub nel file letto dal servizio Python. */

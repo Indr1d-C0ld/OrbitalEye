@@ -56,7 +56,7 @@ require __DIR__ . '/partials/nav.php';
 
 <div class="panel" style="max-width:640px;">
   <?php if ($error): ?><div class="alert alert-error"><?= e($error) ?></div><?php endif; ?>
-  <form method="post">
+  <form method="post"><?= Security::csrfField() ?>
     <div class="field">
       <label>Titolo studio *</label>
       <input type="text" name="title" value="<?= e($_POST['title'] ?? '') ?>" placeholder="es. Sito industriale — Settore 7" required autofocus>
@@ -102,10 +102,10 @@ require __DIR__ . '/partials/nav.php';
      irraggiungibile. I file sono identici a quelli ufficiali: hash
      SHA-256 verificati contro gli attributi integrity usati prima. -->
 <link rel="stylesheet" href="assets/leaflet/leaflet.css">
-<script src="assets/leaflet/leaflet.js"></script>
-<script src="assets/js/coords.js?v=<?= @filemtime(__DIR__ . '/assets/js/coords.js') ?: time() ?>"></script>
-<script src="assets/js/map-picker.js?v=<?= @filemtime(__DIR__ . '/assets/js/map-picker.js') ?: time() ?>"></script>
-<script>
+<script nonce="<?= Security::nonce() ?>" src="assets/leaflet/leaflet.js"></script>
+<script nonce="<?= Security::nonce() ?>" src="assets/js/coords.js?v=<?= @filemtime(__DIR__ . '/assets/js/coords.js') ?: time() ?>"></script>
+<script nonce="<?= Security::nonce() ?>" src="assets/js/map-picker.js?v=<?= @filemtime(__DIR__ . '/assets/js/map-picker.js') ?: time() ?>"></script>
+<script nonce="<?= Security::nonce() ?>">
 initMapPicker(
   'ns-map-picker',
   { minLon: 'ns-min-lon', minLat: 'ns-min-lat', maxLon: 'ns-max-lon', maxLat: 'ns-max-lat' },

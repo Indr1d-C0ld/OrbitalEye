@@ -1,9 +1,6 @@
 <?php
 require __DIR__ . '/../../src/bootstrap.php';
 Auth::requireLogin();
-// Composizione e invio possono durare decine di secondi (album, file a
-// piena risoluzione): la sessione si chiude subito.
-session_write_close();
 
 if ($_SERVER['REQUEST_METHOD'] !== 'POST') {
     respond_json(['error' => 'Metodo non consentito'], 405);

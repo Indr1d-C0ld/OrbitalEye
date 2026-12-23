@@ -8,9 +8,9 @@ $appName = Config::get()['app_name'] ?? 'ORBITALEYE';
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title><?= e($pageTitle ?? 'Dashboard') ?> · <?= e($appName) ?></title>
-<link rel="preconnect" href="https://fonts.googleapis.com">
-<link href="https://fonts.googleapis.com/css2?family=Orbitron:wght@500;700&family=Share+Tech+Mono&display=swap" rel="stylesheet">
+<meta name="csrf-token" content="<?= e(Security::csrfToken()) ?>">
 <link rel="stylesheet" href="assets/css/style.css?v=<?= @filemtime(__DIR__ . '/../assets/css/style.css') ?: time() ?>">
+<script nonce="<?= Security::nonce() ?>" src="assets/js/security.js?v=<?= @filemtime(__DIR__ . '/../assets/js/security.js') ?: time() ?>"></script>
 </head>
 <body>
 <div class="scanline-overlay"></div>

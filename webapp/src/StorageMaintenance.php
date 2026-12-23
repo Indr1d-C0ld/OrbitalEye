@@ -11,7 +11,10 @@
  *    l'analista preme "Salva come nuova ripresa" (vedi
  *    api/enhance_capture.php, api/save_enhanced_capture.php);
  *  - lo stesso vale per gli indici spettrali (NDVI/NDWI/falso colore IR);
- *  - un confronto eseguito e non salvato lascia la sua cartella results/.
+ *  - un confronto interrotto a metà lascia la sua cartella results/.
+ *
+ * I confronti riusciti invece hanno una riga nel database anche se non sono in
+ * libreria: restano nella cronologia dello studio finché non li si elimina.
  *
  * Senza una pulizia periodica questi file restano per sempre, invisibili
  * all'applicazione: su questo deployment erano arrivati a costituire la
@@ -60,7 +63,7 @@ final class StorageMaintenance
             }
         }
 
-        // --- results/ : confronti eseguiti e mai salvati ---
+        // --- results/ : cartelle senza un confronto nel database ---
         $usedResultDirs = [];
         foreach (Database::get()->query('SELECT result_paths_json FROM comparisons')->fetchAll() as $row) {
             $paths = json_decode($row['result_paths_json'] ?? '', true);
@@ -93,6 +96,13 @@ final class StorageMaintenance
             $removed['results']++;
             if (!$dryRun) {
                 @rmdir($dir);
+            }
+        }
+
+        // --- thumbs/ : miniature, si rifanno da sole (vedi Thumbnail) ---
+        foreach (glob($root . '/thumbs/*.jpg*') ?: [] as $file) {
+            if (!$dryRun && filemtime($file) < time() - 30 * 86400) {
+                @unlink($file);
             }
         }
 

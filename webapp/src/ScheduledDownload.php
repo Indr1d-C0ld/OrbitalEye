@@ -55,14 +55,14 @@ final class ScheduledDownload
         return (int) $stmt->fetchColumn();
     }
 
-    /** Tutte le pianificazioni attive la cui prossima esecuzione è dovuta
-     * (mai eseguite, oppure last_run_at + interval_days <= adesso). Usata
-     * dal cron: interroga una volta sola, invece di ricalcolare "è dovuta?"
-     * riga per riga in PHP, per restare corretta anche con last_run_at in
-     * fusi orari/formati leggermente diversi (tutto in SQLite, stesso motore
-     * di confronto date usato per created_at/last_run_at). */
+    /** Errori di fila dopo i quali si genera un alert. */
+    public const ALERT_AFTER_FAILURES = 3;
+
     /**
-     * Pianificazioni da eseguire adesso.
+     * Pianificazioni da eseguire adesso: mai eseguite, con l'intervallo
+     * trascorso, o con un nuovo tentativo in programma (retry_at) dopo un
+     * errore o per confermare un aggiornamento. Tutto in SQLite, lo stesso
+     * motore che scrive le date.
      *
      * Tolleranza di 30 minuti: last_run_at viene scritto a FINE esecuzione,
      * qualche secondo dopo l'orario del cron. Senza margine, il giro del
@@ -78,7 +78,8 @@ final class ScheduledDownload
             "SELECT * FROM scheduled_downloads
              WHERE is_active = 1
                AND (last_run_at IS NULL
-                    OR datetime(last_run_at, '+' || interval_days || ' days', '-30 minutes') <= datetime('now'))
+                    OR datetime(last_run_at, '+' || interval_days || ' days', '-30 minutes') <= datetime('now')
+                    OR datetime(retry_at, '-30 minutes') <= datetime('now'))
              ORDER BY id ASC"
         );
         return $stmt->fetchAll();
@@ -124,17 +125,98 @@ final class ScheduledDownload
      */
     public static function recordRun(int $id, string $result, ?int $captureId, ?string $error = null): void
     {
+        $before = self::find($id);
+        if (!$before) {
+            return;
+        }
+        $error = $error === null ? null : AppSettings::redact($error);
+        $failures = $result === 'error' ? (int) $before['fail_count'] + 1 : 0;
+        // 'pending' (aggiornamento da confermare): si ricontrolla al giro dopo.
+        $retryHours = match ($result) {
+            'error' => self::retryHours($failures, (int) $before['interval_days']),
+            'pending' => 1,
+            default => null,
+        };
         $stmt = Database::get()->prepare(
-            'UPDATE scheduled_downloads
-             SET last_run_at = datetime(\'now\'), last_result = :result,
-                 last_capture_id = COALESCE(:cap, last_capture_id), last_error = :err
-             WHERE id = :id'
+            "UPDATE scheduled_downloads
+             SET last_run_at = datetime('now'), last_result = :result,
+                 last_capture_id = COALESCE(:cap, last_capture_id), last_error = :err,
+                 fail_count = :fails,
+                 retry_at = CASE WHEN :hours IS NULL THEN NULL ELSE datetime('now', '+' || :hours || ' hours') END,
+                 last_ok_at = CASE WHEN :result = 'error' THEN last_ok_at ELSE datetime('now') END,
+                 pending_change = CASE WHEN :result IN ('pending', 'error') THEN pending_change ELSE NULL END
+             WHERE id = :id"
         );
         $stmt->execute([
             ':result' => $result,
             ':cap' => $captureId,
             ':err' => $error,
+            ':fails' => $failures,
+            ':hours' => $retryHours,
             ':id' => $id,
         ]);
+
+        // Un controllo che fallisce in silenzio sembra "niente di nuovo".
+        if ($failures === self::ALERT_AFTER_FAILURES) {
+            Alert::create((int) $before['study_id'], null, $id, 'Controllo automatico ' . self::sourceName($before['source'])
+                . " non riuscito per $failures volte di fila: $error. Finché non torna a funzionare quest'area non è sorvegliata.");
+        } elseif ($result !== 'error' && (int) $before['fail_count'] >= self::ALERT_AFTER_FAILURES) {
+            Alert::create((int) $before['study_id'], null, $id, 'Controllo automatico ' . self::sourceName($before['source'])
+                . ' di nuovo riuscito, dopo ' . (int) $before['fail_count'] . ' tentativi falliti.');
+        }
+    }
+
+    /**
+     * Ore prima di riprovare dopo $failures errori di fila: 1, 2, 4… fino a un
+     * giorno. Prima un solo errore di rete rimandava il controllo di un intero
+     * intervallo, anche di settimane. In pratica decide il giro del cron.
+     */
+    public static function retryHours(int $failures, int $intervalDays): int
+    {
+        return (int) min(24, $intervalDays * 24, 2 ** min(5, max(0, $failures - 1)));
+    }
+
+    public static function sourceName(string $source): string
+    {
+        return ['sentinelhub' => 'Sentinel-2', 'sentinel1' => 'Sentinel-1', 'esri' => 'Esri'][$source] ?? $source;
+    }
+
+    /**
+     * Un aggiornamento delle immagini Esri vale solo se lo si legge uguale in
+     * due controlli distinti: il servizio a volte risponde con dati incompleti,
+     * e la data di un'altra immagine diventava un falso "immagini aggiornate".
+     * Il mosaico cambia a distanza di mesi: qualche ora in più non toglie nulla.
+     *
+     * @return bool true se confermato, false se è la prima volta che si vede
+     */
+    public static function confirmChange(array $schedule, string $signature): bool
+    {
+        if ($signature !== '' && ($schedule['pending_change'] ?? null) === $signature) {
+            return true;
+        }
+        Database::get()->prepare('UPDATE scheduled_downloads SET pending_change = :p WHERE id = :id')
+            ->execute([':p' => $signature, ':id' => (int) $schedule['id']]);
+        return false;
+    }
+
+    private const HEARTBEAT = '_cron_last_run';
+
+    public static function heartbeat(): void
+    {
+        AppSettings::set(self::HEARTBEAT, gmdate('Y-m-d H:i:s'));
+    }
+
+    /**
+     * Ultimo giro del cron (UTC), se ci sono pianificazioni attive e non passa
+     * da più di 26 ore: senza cron la sorveglianza è ferma e niente lo diceva.
+     */
+    public static function stalledSince(): ?string
+    {
+        $row = Database::get()->query('SELECT COUNT(*) AS n, MAX(COALESCE(last_run_at, created_at)) AS last FROM scheduled_downloads WHERE is_active = 1')->fetch();
+        if (!(int) $row['n']) {
+            return null;
+        }
+        $last = max((string) AppSettings::get(self::HEARTBEAT), (string) $row['last']);
+        return $last < gmdate('Y-m-d H:i:s', time() - 26 * 3600) ? $last : null;
     }
 }

@@ -25,7 +25,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     if ($action === 'save_sentinelhub') {
         AppSettings::setMany([
             'sentinelhub_client_id' => trim($_POST['sentinelhub_client_id'] ?? ''),
-            'sentinelhub_client_secret' => trim($_POST['sentinelhub_client_secret'] ?? ''),
+            'sentinelhub_client_secret' => AppSettings::secretFromForm('sentinelhub_client_secret', $_POST),
         ]);
         AppSettings::syncSentinelHubCredentialsFile();
         $message = 'Credenziali Sentinel Hub salvate e sincronizzate con il servizio di analisi.';
@@ -33,7 +33,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
 
     if ($action === 'save_esri') {
         AppSettings::setMany([
-            'esri_api_key' => trim($_POST['esri_api_key'] ?? ''),
+            'esri_api_key' => AppSettings::secretFromForm('esri_api_key', $_POST),
         ]);
         AppSettings::syncEsriCredentialsFile();
         $message = 'Impostazioni Esri World Imagery salvate e sincronizzate con il servizio di analisi.';
@@ -60,12 +60,18 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
 
     if ($action === 'save_telegram') {
         AppSettings::setMany([
-            'telegram_bot_token' => trim($_POST['telegram_bot_token'] ?? ''),
+            'telegram_bot_token' => AppSettings::secretFromForm('telegram_bot_token', $_POST),
             'telegram_chat_id' => trim($_POST['telegram_chat_id'] ?? ''),
             'telegram_review_chat_id' => trim($_POST['telegram_review_chat_id'] ?? ''),
+            'telegram_alert_chat_id' => trim($_POST['telegram_alert_chat_id'] ?? ''),
+            'telegram_alert_detail' => ($_POST['telegram_alert_detail'] ?? '') === 'minimal' ? 'minimal' : 'full',
             'public_base_url' => preg_match('#^https?://#i', trim($_POST['public_base_url'] ?? '')) ? rtrim(trim($_POST['public_base_url']), '/') : '',
         ]);
         $message = 'Impostazioni Telegram salvate.';
+        $chat = trim($_POST['telegram_alert_chat_id'] ?? '');
+        if ($chat !== '' && $chat === trim($_POST['telegram_chat_id'] ?? '')) {
+            $error = 'Attenzione: gli avvisi degli alert vanno alla stessa chat delle condivisioni. Se è un canale pubblico, chiunque vedrà quali luoghi sorvegli.';
+        }
     }
 
     if ($action === 'test_telegram') {
@@ -78,6 +84,20 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 $review->sendMessage('OrbitalEye: test di connessione riuscito. Questa è la chat di revisione.');
                 $message = 'Messaggi di test inviati al canale e alla chat di revisione.';
             }
+        } catch (Throwable $e) {
+            $error = 'Test fallito: ' . $e->getMessage();
+        }
+    }
+
+    if ($action === 'test_telegram_alert') {
+        try {
+            if (!AlertNotifier::enabled()) {
+                throw new TelegramException('indica e salva prima il token del bot e la chat degli avvisi.');
+            }
+            // Con lo stesso pulsante degli avvisi veri, che Telegram può rifiutare.
+            $withButton = AlertNotifier::send('🔔 OrbitalEye: test riuscito. Qui arriveranno gli avvisi degli alert.', AlertNotifier::listButton());
+            $message = 'Avviso di prova inviato alla chat degli alert.'
+                . ($withButton ? '' : ' Telegram non accetta pulsanti con questo indirizzo pubblico (di solito perché manca un dominio): negli avvisi l\'indirizzo comparirà nel testo.');
         } catch (Throwable $e) {
             $error = 'Test fallito: ' . $e->getMessage();
         }
@@ -99,7 +119,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             $error = 'Le due password non coincidono.';
         } else {
             Auth::changePassword((int) $_SESSION['user_id'], $new);
-            $message = 'Password aggiornata.';
+            $message = 'Password aggiornata. Le altre sessioni aperte sono state chiuse.';
         }
     }
 }
@@ -119,7 +139,7 @@ require __DIR__ . '/partials/nav.php';
     <h2>Credenziali Copernicus / Sentinel Hub</h2>
     <p class="hint">Necessarie per il fetch automatico delle riprese Sentinel-2 (~10m/pixel). Crea un client OAuth gratuito su
       <a href="https://dataspace.copernicus.eu" target="_blank" rel="noopener">dataspace.copernicus.eu</a>.</p>
-    <form method="post">
+    <form method="post"><?= Security::csrfField() ?>
       <input type="hidden" name="action" value="save_sentinelhub">
       <div class="field">
         <label>Client ID</label>
@@ -127,7 +147,9 @@ require __DIR__ . '/partials/nav.php';
       </div>
       <div class="field">
         <label>Client Secret</label>
-        <input type="password" name="sentinelhub_client_secret" value="<?= e($settings['sentinelhub_client_secret']) ?>">
+        <?php $hasSecret = $settings['sentinelhub_client_secret'] !== ''; ?>
+        <input type="password" name="sentinelhub_client_secret" value="" autocomplete="new-password" placeholder="<?= $hasSecret ? 'già impostato: lascia vuoto per non cambiarlo' : '' ?>">
+        <?php if ($hasSecret): ?><label class="checkbox-row" style="margin-top:4px;"><input type="checkbox" name="sentinelhub_client_secret_remove" value="1"> <span style="text-transform:none; letter-spacing:normal;">Rimuovi quello salvato</span></label><?php endif; ?>
       </div>
       <button class="btn btn-primary" type="submit">Salva credenziali</button>
     </form>
@@ -137,11 +159,13 @@ require __DIR__ . '/partials/nav.php';
     <h2>Esri World Imagery</h2>
     <p class="hint">Risoluzione più alta (varia per area, spesso sub-metrica) tramite l'operazione REST ufficiale <code class="k">/export</code> del servizio pubblico Esri. Funziona anche senza API key per uso leggero/occasionale; per un uso sostenuto crea un account gratuito su
       <a href="https://developers.arcgis.com" target="_blank" rel="noopener">developers.arcgis.com</a> e incolla qui il token.</p>
-    <form method="post">
+    <form method="post"><?= Security::csrfField() ?>
       <input type="hidden" name="action" value="save_esri">
       <div class="field">
         <label>API key / token (opzionale)</label>
-        <input type="password" name="esri_api_key" value="<?= e($settings['esri_api_key']) ?>">
+        <?php $hasSecret = $settings['esri_api_key'] !== ''; ?>
+        <input type="password" name="esri_api_key" value="" autocomplete="new-password" placeholder="<?= $hasSecret ? 'già impostato: lascia vuoto per non cambiarlo' : '' ?>">
+        <?php if ($hasSecret): ?><label class="checkbox-row" style="margin-top:4px;"><input type="checkbox" name="esri_api_key_remove" value="1"> <span style="text-transform:none; letter-spacing:normal;">Rimuovi quello salvato</span></label><?php endif; ?>
       </div>
       <button class="btn btn-primary" type="submit">Salva</button>
     </form>
@@ -153,14 +177,14 @@ require __DIR__ . '/partials/nav.php';
     <p class="hint">Verifica che i termini del servizio permettano lo scarico: Google e Bing, ad esempio, non lo consentono fuori dalle loro API. La responsabilità di rispettarli è di chi aggiunge la fonte.</p>
     <?php $tileSources = TileSources::forClient(); ?>
     <?php foreach ($tileSources as $ts): ?>
-      <form method="post" class="tag-row" style="justify-content:space-between; margin-bottom:6px;">
+      <form method="post" class="tag-row" style="justify-content:space-between; margin-bottom:6px;"><?= Security::csrfField() ?>
         <input type="hidden" name="action" value="remove_tile_source">
         <input type="hidden" name="tile_source_id" value="<?= e($ts['id']) ?>">
         <span title="<?= e($ts['attribution']) ?>"><?= e($ts['name']) ?> <span class="hint"><?= e($ts['host']) ?> · zoom max <?= (int) $ts['max_zoom'] ?></span></span>
         <button class="btn btn-sm" type="submit" title="Rimuovi la fonte (le riprese già scaricate restano)">✕</button>
       </form>
     <?php endforeach; ?>
-    <form method="post"<?= $tileSources ? ' style="margin-top:12px;"' : '' ?>>
+    <form method="post"<?= $tileSources ? ' style="margin-top:12px;"' : '' ?>><?= Security::csrfField() ?>
       <input type="hidden" name="action" value="add_tile_source">
       <div class="field">
         <label>Nome</label>
@@ -188,11 +212,13 @@ require __DIR__ . '/partials/nav.php';
       <a href="https://t.me/BotFather" target="_blank" rel="noopener">@BotFather</a> su Telegram, poi aggiungilo come
       <strong>amministratore</strong> (permesso "Pubblica messaggi") del canale/gruppo di destinazione — senza
       questo passaggio l'invio fallisce con "chat not found" anche con token e ID corretti.</p>
-    <form method="post">
+    <form method="post"><?= Security::csrfField() ?>
       <input type="hidden" name="action" value="save_telegram">
       <div class="field">
         <label>Token del bot</label>
-        <input type="password" name="telegram_bot_token" value="<?= e($settings['telegram_bot_token']) ?>">
+        <?php $hasSecret = $settings['telegram_bot_token'] !== ''; ?>
+        <input type="password" name="telegram_bot_token" value="" autocomplete="new-password" placeholder="<?= $hasSecret ? 'già impostato: lascia vuoto per non cambiarlo' : '' ?>">
+        <?php if ($hasSecret): ?><label class="checkbox-row" style="margin-top:4px;"><input type="checkbox" name="telegram_bot_token_remove" value="1"> <span style="text-transform:none; letter-spacing:normal;">Rimuovi quello salvato</span></label><?php endif; ?>
       </div>
       <div class="field">
         <label>ID canale/chat <span class="info-tip" tabindex="0" data-tip="Per un canale è un numero negativo che inizia con -100 (es. -1001234567890). Si trova inoltrando un messaggio del canale a @userinfobot, o dai log della prima chiamata API se il bot è già stato aggiunto.">?</span></label>
@@ -202,21 +228,36 @@ require __DIR__ . '/partials/nav.php';
         <label>ID chat di revisione (facoltativo) <span class="info-tip" tabindex="0" data-tip="Un gruppo o una chat privata in cui aggiungere lo stesso bot. Se impostata, le condivisioni Telegram possono passare prima da qui (opzione 'Passa dalla revisione'): chi deve approvare vede il contenuto esattamente come uscirà, e lo pubblica sul canale — o lo scarta — dalla pagina Pubblicazioni.">?</span></label>
         <input type="text" name="telegram_review_chat_id" value="<?= e($settings['telegram_review_chat_id']) ?>" placeholder="-1009876543210">
       </div>
+      <div class="field" id="telegram-alert">
+        <label>ID chat per gli avvisi degli alert (facoltativo) <span class="info-tip" tabindex="0" data-tip="Riceve un messaggio per ogni alert delle pianificazioni: nuova ripresa, controllo che non riesce. Usa una chat privata con il bot o un gruppo ristretto, non il canale delle condivisioni: gli avvisi dicono quali luoghi sorvegli. Partono solo testi, mai immagini. Vuoto = avvisi spenti.">?</span></label>
+        <input type="text" name="telegram_alert_chat_id" value="<?= e($settings['telegram_alert_chat_id']) ?>" placeholder="123456789">
+      </div>
       <div class="field">
-        <label>Indirizzo pubblico della piattaforma (facoltativo) <span class="info-tip" tabindex="0" data-tip="Es. https://tuo-dominio.tld/orbitaleye — serve solo al pulsante 'Approva o scarta in OrbitalEye' nei messaggi di revisione. Il bot non riceve comandi da Telegram: l'approvazione avviene sempre nella piattaforma, dopo il login.">?</span></label>
+        <label>Contenuto degli avvisi</label>
+        <select name="telegram_alert_detail">
+          <option value="full"<?= $settings['telegram_alert_detail'] !== 'minimal' ? ' selected' : '' ?>>Completo: studio, date, variazione, oggetti</option>
+          <option value="minimal"<?= $settings['telegram_alert_detail'] === 'minimal' ? ' selected' : '' ?>>Minimo: solo quanti alert ci sono</option>
+        </select>
+      </div>
+      <div class="field">
+        <label>Indirizzo pubblico della piattaforma (facoltativo) <span class="info-tip" tabindex="0" data-tip="Es. https://tuo-dominio.tld/orbitaleye — serve ai pulsanti che aprono OrbitalEye dai messaggi di revisione e dagli avvisi degli alert. Il bot non riceve comandi da Telegram: l'approvazione avviene sempre nella piattaforma, dopo il login.">?</span></label>
         <input type="url" name="public_base_url" value="<?= e($settings['public_base_url']) ?>" placeholder="https://tuo-dominio.tld/orbitaleye">
       </div>
       <button class="btn btn-primary" type="submit">Salva</button>
     </form>
-    <form method="post" style="margin-top:10px;">
+    <form method="post" style="margin-top:10px;"><?= Security::csrfField() ?>
       <input type="hidden" name="action" value="test_telegram">
       <button class="btn btn-sm" type="submit">✉ Invia messaggio di test</button>
+    </form>
+    <form method="post" style="margin-top:6px;"><?= Security::csrfField() ?>
+      <input type="hidden" name="action" value="test_telegram_alert">
+      <button class="btn btn-sm" type="submit">🔔 Prova l'avviso degli alert</button>
     </form>
   </div>
 
   <div class="panel">
     <h2>Parametri di analisi predefiniti</h2>
-    <form method="post">
+    <form method="post"><?= Security::csrfField() ?>
       <input type="hidden" name="action" value="save_defaults">
       <div class="field">
         <label>Metodo diff</label>
@@ -235,9 +276,20 @@ require __DIR__ . '/partials/nav.php';
   </div>
 </div>
 
+<?php $access = LoginGuard::summary(); ?>
+<div class="panel" style="max-width:480px;">
+  <h2>Accessi</h2>
+  <?php foreach ($access['logins'] as $l): ?>
+    <div class="hint"><?= format_datetime_it(gmdate('Y-m-d H:i:s', (int) $l['created_at'])) ?> · <?= e($l['network']) ?></div>
+  <?php endforeach; ?>
+  <?php if (!$access['logins']): ?><div class="hint">Nessun accesso registrato negli ultimi 30 giorni.</div><?php endif; ?>
+  <div class="hint" style="margin-top:8px;"><?= $access['failed'] ? $access['failed'] . ' tentativi falliti nelle ultime 24 ore, da ' . $access['networks'] . ($access['networks'] === 1 ? ' indirizzo.' : ' indirizzi.') : 'Nessun tentativo fallito nelle ultime 24 ore.' ?></div>
+</div>
+
 <div class="panel" style="max-width:480px;">
   <h2>Cambia password</h2>
-  <form method="post">
+  <p class="hint">Le altre sessioni aperte si chiudono.</p>
+  <form method="post"><?= Security::csrfField() ?>
     <input type="hidden" name="action" value="change_password">
     <div class="field"><label>Password attuale</label><input type="password" name="current_password" required></div>
     <div class="field"><label>Nuova password</label><input type="password" name="new_password" required minlength="8"></div>

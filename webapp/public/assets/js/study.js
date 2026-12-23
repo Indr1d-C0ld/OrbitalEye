@@ -112,7 +112,9 @@
   }
 
   $$('.thumb-card').forEach((card) => {
-    card.addEventListener('click', () => {
+    card.addEventListener('click', (e) => {
+      // I pulsanti della scheda fanno la loro azione, non scelgono la ripresa.
+      if (e.target.closest('.btn-row')) return;
       const id = parseInt(card.dataset.captureId, 10);
       if (state.selectedA === id) { state.selectedA = null; }
       else if (state.selectedB === id) { state.selectedB = null; }
@@ -122,6 +124,17 @@
       refreshSelectionUI();
     });
   });
+
+  // Funzioni definite più sotto: si cercano al momento del clic.
+  $$('[data-enhance]').forEach((btn) => btn.addEventListener('click', () => {
+    window.openEnhancePanel(parseInt(btn.dataset.enhance, 10), btn.dataset.url, btn.dataset.label);
+  }));
+  $$('[data-spectral]').forEach((btn) => btn.addEventListener('click', () => {
+    window.openSpectralPanel(parseInt(btn.dataset.id, 10), btn.dataset.spectral, btn.dataset.label);
+  }));
+  $$('[data-load-comparison]').forEach((btn) => btn.addEventListener('click', () => {
+    window.loadComparison(parseInt(btn.dataset.loadComparison, 10));
+  }));
 
   // ---------- Upload form ----------
   const uploadForm = $('#upload-form');
@@ -756,7 +769,7 @@
       const mine = schedules.filter((s) => s.source === source);
       if (!mine.length) { listEl.innerHTML = ''; return; }
       listEl.innerHTML = '<div class="hint" style="margin-bottom:6px;">Pianificazioni ' + esc(sourceNames[source] || source) + ' per quest\'area:</div>' + mine.map((s) => {
-        const lastResultLabel = { new: '✓ nuova ripresa', duplicate: '= scartata (duplicato)', no_new: '= niente di nuovo', error: '✕ errore' }[s.last_result] || 'in attesa del primo controllo';
+        const lastResultLabel = { new: '✓ nuova ripresa', duplicate: '= scartata (duplicato)', no_new: '= niente di nuovo', pending: '… aggiornamento da confermare', error: '✕ errore' }[s.last_result] || 'in attesa del primo controllo';
         const lastRun = s.last_run_at ? new Date(s.last_run_at.replace(' ', 'T') + 'Z').toLocaleString('it-IT') : 'mai eseguita';
         return `<div class="hint" style="display:flex; justify-content:space-between; align-items:center; gap:8px; padding:6px 0; border-bottom:1px solid var(--line);">
           <span>Ogni ${s.interval_days} giorni · ultimo controllo: ${lastRun} (${lastResultLabel})${s.is_active ? '' : ' · <b>disattivata</b>'}</span>

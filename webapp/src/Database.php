@@ -11,6 +11,11 @@ final class Database
             $dbPath = $config['db_path'];
             $isNew = !file_exists($dbPath);
 
+            if (FirstRun::databaseLost($dbPath, Config::storageRoot())) {
+                throw new RuntimeException("Il database $dbPath non esiste o è vuoto, ma lo storage contiene riprese: è un'installazione già in uso. "
+                    . 'Non ne creo uno vuoto: controlla il percorso e il disco, o ripristina il database da un backup.');
+            }
+
             @mkdir(dirname($dbPath), 0770, true);
 
             $pdo = new PDO('sqlite:' . $dbPath);

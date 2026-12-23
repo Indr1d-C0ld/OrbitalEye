@@ -1,3 +1,8 @@
+/* Font dell'interfaccia, serviti da qui: prima ogni pagina, accesso compreso,
+   contattava Google. Licenza SIL OFL 1.1, testi in assets/fonts/. */
+@font-face { font-family: 'Orbitron'; font-style: normal; font-weight: 400 900; font-display: swap; src: url('../fonts/orbitron.woff2') format('woff2'); }
+@font-face { font-family: 'Share Tech Mono'; font-style: normal; font-weight: 400; font-display: swap; src: url('../fonts/share-tech-mono.woff2') format('woff2'); }
+
 :root {
     --bg-void: #060a10;
     --bg-panel: #0b131c;
@@ -403,7 +408,7 @@ tr:hover td { background: rgba(0,255,242,0.03); }
 .btn-row { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 4px; }
 .btn-row > .btn { flex: 1 1 auto; justify-content: center; text-align: center; padding-left: 5px; padding-right: 5px; letter-spacing: 0; }
 
-input[type=text], input[type=password], input[type=number], input[type=date], input[type=search], textarea, select {
+input[type=text], input[type=url], input[type=password], input[type=number], input[type=date], input[type=search], textarea, select {
     background: var(--bg-void);
     border: 1px solid var(--line-bright);
     color: var(--text-primary);
@@ -467,6 +472,8 @@ label { display: flex; align-items: center; gap: 6px; font-size: 11px; color: va
     z-index: 60;
     box-shadow: 0 6px 20px rgba(0,0,0,0.55);
 }
+/* Da nascosto non deve allargare la pagina oltre lo schermo. */
+.info-tip:not(:hover):not(:focus)::after { display: none; }
 .info-tip:hover::after, .info-tip:focus::after {
     opacity: 1;
     visibility: visible;

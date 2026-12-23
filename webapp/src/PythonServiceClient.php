@@ -6,6 +6,9 @@ final class PythonServiceException extends RuntimeException
 
 final class PythonServiceClient
 {
+    /** Sostituisce il servizio nei test: fn(string $path, array $payload): array. */
+    public static ?Closure $stub = null;
+
     private string $baseUrl;
     private string $apiKey;
     private int $timeout;
@@ -22,6 +25,9 @@ final class PythonServiceClient
      * diversi dal valore generale di configurazione (es. i download). */
     public function post(string $path, array $payload, ?int $timeout = null): array
     {
+        if (self::$stub) {
+            return (self::$stub)($path, $payload);
+        }
         $ch = curl_init($this->baseUrl . $path);
         curl_setopt_array($ch, [
             CURLOPT_RETURNTRANSFER => true,
@@ -58,14 +64,14 @@ final class PythonServiceClient
         return $decoded;
     }
 
-    /** Secondi di validità dell'esito di health() memorizzato in sessione. */
+    /** Secondi di validità dell'esito di health() memorizzato. */
     private const HEALTH_CACHE_TTL = 30;
 
     /**
      * Stato del servizio di analisi, mostrato nella barra laterale a ogni
      * pagina (vedi partials/nav.php).
      *
-     * L'esito viene messo in cache per qualche secondo nella sessione: senza,
+     * L'esito resta per qualche secondo in un file accanto al database: senza,
      * ogni singolo caricamento di pagina faceva una richiesta HTTP sincrona,
      * e un servizio piantato (che accetta la connessione ma non risponde)
      * aggiungeva il timeout intero a OGNI pagina, rendendo l'interfaccia
@@ -75,10 +81,10 @@ final class PythonServiceClient
     public function health(): bool
     {
         $now = time();
-        if (isset($_SESSION['_health_cache'], $_SESSION['_health_cache_at'])
-            && ($now - (int) $_SESSION['_health_cache_at']) < self::HEALTH_CACHE_TTL
-        ) {
-            return (bool) $_SESSION['_health_cache'];
+        $cache = dirname(Config::get()['db_path']) . '/health.cache';
+        $age = $now - (int) @filemtime($cache);
+        if ($age >= 0 && $age < self::HEALTH_CACHE_TTL) {
+            return @file_get_contents($cache) === '1';
         }
 
         $ch = curl_init($this->baseUrl . '/health');
@@ -92,8 +98,7 @@ final class PythonServiceClient
         curl_close($ch);
 
         $ok = $response !== false && $status === 200;
-        $_SESSION['_health_cache'] = $ok;
-        $_SESSION['_health_cache_at'] = $now;
+        @file_put_contents($cache, $ok ? '1' : '0');
         return $ok;
     }
 }

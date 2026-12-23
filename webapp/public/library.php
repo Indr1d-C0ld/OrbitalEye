@@ -42,7 +42,7 @@ require __DIR__ . '/partials/nav.php';
           <input type="checkbox" class="export-select" value="<?= (int)$item['id'] ?>">
           <span style="margin:0; text-transform:none; letter-spacing:normal; font-size:11px; color:var(--text-muted);">Seleziona per export multiplo</span>
         </label>
-        <img src="<?= e(storage_url($paths['overlay'])) ?>" style="<?= e(Capture::displayStyle(Capture::find((int) $item['capture_a_id']))) ?>width:100%; border-radius:3px; border:1px solid var(--line); margin-bottom:10px;">
+        <img loading="lazy" src="<?= e(thumb_url($paths['overlay'])) ?>" style="<?= e(Capture::displayStyle(Capture::find((int) $item['capture_a_id']))) ?>width:100%; border-radius:3px; border:1px solid var(--line); margin-bottom:10px;">
         <h3 style="color:var(--text-primary);"><?= e($item['title'] ?: 'Confronto #' . $item['id']) ?></h3>
         <div class="hint"><?= e($item['study_title']) ?> · <?= e($item['study_area'] ?: '—') ?></div>
         <div style="margin:10px 0;">
@@ -53,14 +53,14 @@ require __DIR__ . '/partials/nav.php';
         <div style="display:flex; gap:6px; flex-wrap:wrap;">
           <a class="btn btn-sm btn-primary" href="study.php?id=<?= (int)$item['study_id'] ?>&comparison=<?= (int)$item['id'] ?>">Apri</a>
           <a class="btn btn-sm" href="export_comparison.php?id=<?= (int)$item['id'] ?>" title="Scarica ZIP (immagini + report)">⬇ Esporta</a>
-          <button class="btn btn-sm btn-danger" onclick="deleteEntity('comparison', <?= (int)$item['id'] ?>)">Rimuovi</button>
+          <button class="btn btn-sm btn-danger" data-delete="comparison" data-id="<?= (int)$item['id'] ?>">Rimuovi</button>
         </div>
       </div>
     <?php endforeach; ?>
   </div>
 <?php endif; ?>
 
-<script>
+<script nonce="<?= Security::nonce() ?>">
 (function () {
   const checkboxes = Array.from(document.querySelectorAll('.export-select'));
   const exportBtn = document.getElementById('export-selected-btn');

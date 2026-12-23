@@ -8,32 +8,10 @@ final class Auth
         return (int) $stmt->fetch()['c'] > 0;
     }
 
-    public static function createUser(string $username, string $password): void
-    {
-        $stmt = Database::get()->prepare(
-            'INSERT INTO users (username, password_hash) VALUES (:u, :p)'
-        );
-        $stmt->execute([
-            ':u' => $username,
-            ':p' => password_hash($password, PASSWORD_DEFAULT),
-        ]);
-    }
-
     /** Hash bcrypt precalcolato (costo 12, come quelli generati da
      * password_hash con PASSWORD_DEFAULT): serve solo a rendere uguale il
      * tempo di risposta per utenti esistenti e inesistenti. */
     private const TIMING_DUMMY_HASH = '$2y$12$lChyXAxn0//sE1nlyatwoOpkjDJ0MyScGjM1O.CQg8Wa9MS6iOTXC';
-
-    /** Tentativi falliti consecutivi oltre i quali si impone un'attesa. */
-    private const MAX_ATTEMPTS = 8;
-    private const LOCKOUT_SECONDS = 300;
-
-    /** Secondi mancanti alla fine del blocco, 0 se non è attivo. */
-    public static function lockoutRemaining(): int
-    {
-        $until = (int) ($_SESSION['_login_locked_until'] ?? 0);
-        return max(0, $until - time());
-    }
 
     /**
      * Verifica le credenziali SENZA toccare la sessione: serve a
@@ -59,39 +37,94 @@ final class Auth
         return password_verify($password, $user['password_hash']);
     }
 
+    /**
+     * Accesso: verifica le credenziali e apre la sessione. False se sono
+     * sbagliate o se la rete deve aspettare (vedi LoginGuard).
+     */
     public static function attempt(string $username, string $password): bool
     {
-        if (self::lockoutRemaining() > 0) {
+        $network = Security::clientNetwork();
+        $attempt = LoginGuard::begin($network);
+        if ($attempt === null) {
             return false;
         }
-
         if (!self::verify($username, $password)) {
-            // Il conteggio vive nella sessione: non è una difesa assoluta
-            // (chi scarta il cookie riparte da zero), ma rende inefficace il
-            // tentativo a forza bruta da browser/script banale, che è lo
-            // scenario realistico per un'app esposta su internet.
-            $_SESSION['_login_failures'] = (int) ($_SESSION['_login_failures'] ?? 0) + 1;
-            if ($_SESSION['_login_failures'] >= self::MAX_ATTEMPTS) {
-                $_SESSION['_login_locked_until'] = time() + self::LOCKOUT_SECONDS;
-                $_SESSION['_login_failures'] = 0;
-            }
+            // Nel log di Apache, per chi vuole collegarci fail2ban. Senza il
+            // nome digitato: a volte è la password, scritta nel campo sbagliato.
+            error_log("OrbitalEye: accesso rifiutato da $network");
             return false;
         }
+        LoginGuard::succeeded($attempt);
+        self::open(self::userByName($username));
+        return true;
+    }
 
+    private static function userByName(string $username): array
+    {
         $stmt = Database::get()->prepare('SELECT * FROM users WHERE username = :u');
         $stmt->execute([':u' => $username]);
-        $user = $stmt->fetch();
+        return $stmt->fetch() ?: [];
+    }
 
-        unset($_SESSION['_login_failures'], $_SESSION['_login_locked_until']);
+    /** Lega la sessione all'utente, con un id e un token nuovi. */
+    private static function open(array $user): void
+    {
         session_regenerate_id(true);
+        unset($_SESSION['oe_csrf']);
         $_SESSION['user_id'] = $user['id'];
         $_SESSION['username'] = $user['username'];
-        return true;
+        $_SESSION['oe_auth'] = self::fingerprint($user);
+        Security::csrfToken();
+    }
+
+    /**
+     * Impronta delle credenziali con cui la sessione è stata aperta. Fa due cose:
+     *  - cambiando la password cambia, quindi le altre sessioni si chiudono;
+     *  - distingue le sessioni di OrbitalEye. Le applicazioni PHP dello stesso
+     *    server tengono le sessioni nella stessa cartella: bastava presentare
+     *    qui l'id di una sessione di un'altra, con un suo "user_id", per
+     *    entrare senza password.
+     */
+    private static function fingerprint(array $user): string
+    {
+        return hash_hmac('sha256', $user['id'] . '|' . $user['password_hash'], 'orbitaleye-session');
     }
 
     public static function check(): bool
     {
-        return isset($_SESSION['user_id']);
+        if (!isset($_SESSION['user_id'], $_SESSION['oe_auth']) || !is_string($_SESSION['oe_auth'])) {
+            return false;
+        }
+        $stmt = Database::get()->prepare('SELECT * FROM users WHERE id = :id');
+        $stmt->execute([':id' => $_SESSION['user_id']]);
+        $user = $stmt->fetch();
+        return $user && hash_equals(self::fingerprint($user), $_SESSION['oe_auth']);
+    }
+
+    /** Apre la sessione PHP con il cookie limitato alla cartella di OrbitalEye. */
+    public static function startSession(): void
+    {
+        try {
+            $path = Config::get()['cookie_path'] ?? null;
+        } catch (Throwable $e) {
+            $path = null; // l'errore di configurazione lo mostra bootstrap.php
+        }
+        session_start([
+            'name' => Security::COOKIE,
+            'cookie_path' => $path ?: Security::cookiePath($_SERVER['SCRIPT_NAME'] ?? '/'),
+            'cookie_httponly' => true,
+            'cookie_samesite' => 'Lax',
+            // Su HTTPS il cookie non deve poter viaggiare in chiaro. In base
+            // alla connessione in corso, non fisso: l'app resta raggiungibile
+            // anche via HTTP (accesso per IP), dove un flag Secure impedirebbe
+            // l'accesso.
+            'cookie_secure' => Security::isHttps(),
+            // Un id scelto da altri non viene accettato.
+            'use_strict_mode' => true,
+        ]);
+        if (isset($_COOKIE[Security::OLD_COOKIE])) {
+            setcookie(Security::OLD_COOKIE, '', ['expires' => 1, 'path' => '/', 'httponly' => true, 'samesite' => 'Lax']);
+        }
     }
 
     public static function logout(): void
@@ -130,10 +163,15 @@ final class Auth
 
     public static function requireLogin(): void
     {
-        $hasUser = self::hasAnyUser();
-        if ($hasUser && self::check()) {
+        if (self::check()) {
+            Security::requireCsrf(self::wantsJson());
+            // Da qui la sessione serve solo in lettura: rilasciarla subito evita
+            // che un'operazione lunga (download, confronto) blocchi tutte le
+            // altre pagine della stessa sessione.
+            session_write_close();
             return;
         }
+        $hasUser = self::hasAnyUser();
         if (self::wantsJson()) {
             respond_json([
                 'error' => $hasUser
@@ -146,9 +184,21 @@ final class Auth
         exit;
     }
 
+    /** Cambia la password: le altre sessioni si chiudono, questa continua con un id nuovo. */
     public static function changePassword(int $userId, string $newPassword): void
     {
-        $stmt = Database::get()->prepare('UPDATE users SET password_hash = :p WHERE id = :id');
-        $stmt->execute([':p' => password_hash($newPassword, PASSWORD_DEFAULT), ':id' => $userId]);
+        $db = Database::get();
+        $db->prepare('UPDATE users SET password_hash = :p WHERE id = :id')
+            ->execute([':p' => password_hash($newPassword, PASSWORD_DEFAULT), ':id' => $userId]);
+        if (PHP_SAPI === 'cli') {
+            return;
+        }
+        if (session_status() !== PHP_SESSION_ACTIVE) {
+            self::startSession();
+        }
+        $stmt = $db->prepare('SELECT * FROM users WHERE id = :id');
+        $stmt->execute([':id' => $userId]);
+        self::open($stmt->fetch());
+        session_write_close();
     }
 }

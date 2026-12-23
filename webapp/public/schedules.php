@@ -10,8 +10,13 @@ require __DIR__ . '/partials/head.php';
 require __DIR__ . '/partials/nav.php';
 
 $sourceLabel = ['sentinelhub' => 'Sentinel-2', 'sentinel1' => 'Sentinel-1 SAR', 'esri' => 'Esri World Imagery'];
-$resultLabel = ['new' => '✓ nuova ripresa', 'duplicate' => '= scartata (duplicato)', 'no_new' => '= niente di nuovo', 'error' => '✕ errore'];
+$resultLabel = ['new' => '✓ nuova ripresa', 'duplicate' => '= scartata (duplicato)', 'no_new' => '= niente di nuovo', 'pending' => '… aggiornamento da confermare', 'error' => '✕ errore'];
+$stalled = ScheduledDownload::stalledSince();
 ?>
+
+<?php if ($stalled): ?>
+  <div class="alert alert-error">Il controllo automatico non gira dal <?= format_datetime_it($stalled) ?>: nessuna di queste aree è sorvegliata. Controlla il cron di <code class="k">webapp/cli/run_scheduled_downloads.php</code>.</div>
+<?php endif; ?>
 
 <div class="panel">
   <div class="hint">Riepilogo di tutti gli scaricamenti automatici pianificati, di tutti gli studi — stesso controllo (sospendi/riattiva/elimina) disponibile qui che nella sezione scaricamento di ogni singolo studio, ma senza doverli aprire uno per uno per vedere se è tutto a posto.</div>
@@ -45,6 +50,7 @@ $resultLabel = ['new' => '✓ nuova ripresa', 'duplicate' => '= scartata (duplic
               <?= e($resultLabel[$s['last_result']] ?? 'in attesa del primo controllo') ?>
               <?php if ($s['last_result'] === 'error' && $s['last_error']): ?>
                 <span class="info-tip" tabindex="0" data-tip="<?= e($s['last_error']) ?>">?</span>
+                <?php if ($s['is_active']): ?><br><span class="hint"><?= (int)$s['fail_count'] > 1 ? (int)$s['fail_count'] . ' errori di fila, ' : '' ?><?= $s['last_ok_at'] ? 'ultimo riuscito ' . format_datetime_it($s['last_ok_at']) : 'mai riuscito' ?>; riprova da solo</span><?php endif; ?>
               <?php endif; ?>
               <?php if (!$s['is_active']): ?><br><span class="hint">sospesa</span><?php endif; ?>
             </td>
@@ -60,7 +66,7 @@ $resultLabel = ['new' => '✓ nuova ripresa', 'duplicate' => '= scartata (duplic
   </div>
 <?php endif; ?>
 
-<script>
+<script nonce="<?= Security::nonce() ?>">
 // Stessa API già usata nella sezione scaricamento di ogni studio
 // (assets/js/study.js) — qui il riepilogo è globale, quindi dopo ogni
 // azione si ricarica semplicemente la pagina (stesso schema di alerts.php),

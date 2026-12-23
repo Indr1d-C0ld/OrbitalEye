@@ -78,7 +78,7 @@ require __DIR__ . '/partials/nav.php';
       </div>
       <?php if ($study['notes']): ?><p style="color:var(--text-secondary); max-width:700px;"><?= nl2br(e($study['notes'])) ?></p><?php endif; ?>
     </div>
-    <button class="btn btn-danger btn-sm" onclick="deleteEntity('study', <?= (int)$study['id'] ?>, 'index.php')">Elimina studio</button>
+    <button class="btn btn-danger btn-sm" data-delete="study" data-id="<?= (int)$study['id'] ?>" data-redirect="index.php">Elimina studio</button>
   </div>
 
   <?php if ($latestComparison): ?>
@@ -397,7 +397,7 @@ require __DIR__ . '/partials/nav.php';
           $hasNir = is_array($cMeta) && !empty($cMeta['nir_relative_path']);
       ?>
         <div class="thumb-card" data-capture-id="<?= (int)$c['id'] ?>">
-          <div class="thumb"><img src="<?= e(storage_url($c['relative_path'])) ?>" style="<?= e(Capture::displayStyle($c)) ?>" alt=""></div>
+          <div class="thumb"><img loading="lazy" src="<?= e(thumb_url($c['relative_path'])) ?>" style="<?= e(Capture::displayStyle($c)) ?>" alt=""></div>
           <div class="meta">
             <div class="lbl"><?= e($c['label'] ?: ('Ripresa #' . $c['id'])) ?></div>
             <?php $ci = $imageryById[(int) $c['id']] ?? null; ?>
@@ -405,19 +405,19 @@ require __DIR__ . '/partials/nav.php';
               📅 <?= $ci && $ci['date'] ? format_date_it($ci['date']) : format_date_it($c['capture_date']) ?> · <?= e(Capture::sourceLabel($c)) ?>
             </div>
             <div class="btn-row" style="margin-top:6px;">
-              <a class="btn btn-sm" href="export_capture.php?id=<?= (int)$c['id'] ?>" onclick="event.stopPropagation();" title="Scarica il file immagine originale">⬇ Scarica</a>
+              <a class="btn btn-sm" href="export_capture.php?id=<?= (int)$c['id'] ?>" title="Scarica il file immagine originale">⬇ Scarica</a>
               <button type="button" class="btn btn-sm btn-danger"
-                onclick="event.stopPropagation(); deleteEntity('capture', <?= (int)$c['id'] ?>, null, <?= e(json_encode($confirmMsg)) ?>)">
+                data-delete="capture" data-id="<?= (int)$c['id'] ?>" data-confirm="<?= e($confirmMsg) ?>">
                 Elimina
               </button>
             </div>
             <div class="btn-row">
               <button type="button" class="btn btn-sm"
-                onclick="event.stopPropagation(); openEnhancePanel(<?= (int)$c['id'] ?>, <?= e(json_encode(storage_url($c['relative_path']))) ?>, <?= e(json_encode($c['label'] ?: ('Ripresa #' . $c['id']))) ?>)"
+                data-enhance="<?= (int)$c['id'] ?>" data-url="<?= e(storage_url($c['relative_path'])) ?>" data-label="<?= e($c['label'] ?: ('Ripresa #' . $c['id'])) ?>"
                 title="Applica filtri di miglioramento (elaborati lato server) a questa sola ripresa, senza eseguire un confronto">
                 ✨ Migliora
               </button>
-              <a class="btn btn-sm" href="analyze_capture.php?id=<?= (int)$c['id'] ?>" onclick="event.stopPropagation();"
+              <a class="btn btn-sm" href="analyze_capture.php?id=<?= (int)$c['id'] ?>"
                 title="Apri la vista di analisi dedicata: zoom/panning approfondito, regolazioni in tempo reale (luminosità, contrasto, saturazione, nitidezza) e annotazioni, su questa sola ripresa.">
                 🔬 Analizza
               </a>
@@ -425,19 +425,19 @@ require __DIR__ . '/partials/nav.php';
             <?php if ($hasNir): ?>
               <div class="btn-row">
                 <button type="button" class="btn btn-sm"
-                  onclick="event.stopPropagation(); openSpectralPanel(<?= (int)$c['id'] ?>, 'ndvi', <?= e(json_encode($c['label'] ?: ('Ripresa #' . $c['id']))) ?>)"
+                  data-spectral="ndvi" data-id="<?= (int)$c['id'] ?>" data-label="<?= e($c['label'] ?: ('Ripresa #' . $c['id'])) ?>"
                   title="NDVI: evidenzia la vegetazione (verde = densa/in salute, giallo/bruno = scarsa o assente) a partire dalla banda infrarossa scaricata con questa ripresa.">
                   🌿 NDVI
                 </button>
                 <button type="button" class="btn btn-sm"
-                  onclick="event.stopPropagation(); openSpectralPanel(<?= (int)$c['id'] ?>, 'false_color_ir', <?= e(json_encode($c['label'] ?: ('Ripresa #' . $c['id']))) ?>)"
+                  data-spectral="false_color_ir" data-id="<?= (int)$c['id'] ?>" data-label="<?= e($c['label'] ?: ('Ripresa #' . $c['id'])) ?>"
                   title="Falso colore infrarosso: la vegetazione viva appare in rosso acceso, utile per distinguere vegetazione reale da superfici solo apparentemente verdi (o viceversa).">
                   🌈 Falso colore IR
                 </button>
               </div>
               <div class="btn-row">
                 <button type="button" class="btn btn-sm"
-                  onclick="event.stopPropagation(); openSpectralPanel(<?= (int)$c['id'] ?>, 'ndwi', <?= e(json_encode($c['label'] ?: ('Ripresa #' . $c['id']))) ?>)"
+                  data-spectral="ndwi" data-id="<?= (int)$c['id'] ?>" data-label="<?= e($c['label'] ?: ('Ripresa #' . $c['id'])) ?>"
                   title="NDWI: evidenzia i corpi d'acqua (blu = acqua, bruno/grigio = terra/vegetazione) a partire dalla stessa banda infrarossa usata per l'NDVI.">
                   💧 NDWI
                 </button>
@@ -839,9 +839,9 @@ require __DIR__ . '/partials/nav.php';
             <td><?= isset($stats['changed_ratio']) ? round($stats['changed_ratio'] * 100, 2) . '%' : '—' ?></td>
             <td><?= $stats['num_regions'] ?? '—' ?></td>
             <td>
-              <button class="btn btn-sm" onclick="loadComparison(<?= (int)$cmp['id'] ?>)">Apri</button>
+              <button class="btn btn-sm" data-load-comparison="<?= (int)$cmp['id'] ?>">Apri</button>
               <a class="btn btn-sm" href="export_comparison.php?id=<?= (int)$cmp['id'] ?>" title="Scarica ZIP (immagini + report)">⬇ Esporta</a>
-              <button class="btn btn-sm btn-danger" onclick="deleteEntity('comparison', <?= (int)$cmp['id'] ?>)">Elimina</button>
+              <button class="btn btn-sm btn-danger" data-delete="comparison" data-id="<?= (int)$cmp['id'] ?>">Elimina</button>
             </td>
           </tr>
         <?php endforeach; ?>
@@ -862,7 +862,7 @@ require __DIR__ . '/partials/nav.php';
   <div id="area-history-table"><div class="hint">Caricamento…</div></div>
 </div>
 
-<script>
+<script nonce="<?= Security::nonce() ?>">
 window.ORBITALEYE = {
   studyId: <?= (int)$studyId ?>,
   // display_ratio: larghezza/altezza con cui mostrarla (Capture::displayRatio).
@@ -890,9 +890,9 @@ window.ORBITALEYE = {
      irraggiungibile. I file sono identici a quelli ufficiali: hash
      SHA-256 verificati contro gli attributi integrity usati prima. -->
 <link rel="stylesheet" href="assets/leaflet/leaflet.css">
-<script src="assets/leaflet/leaflet.js"></script>
-<script src="assets/js/coords.js?v=<?= @filemtime(__DIR__ . '/assets/js/coords.js') ?: time() ?>"></script>
-<script src="assets/js/map-picker.js?v=<?= @filemtime(__DIR__ . '/assets/js/map-picker.js') ?: time() ?>"></script>
-<script src="assets/js/study.js?v=<?= @filemtime(__DIR__ . '/assets/js/study.js') ?: time() ?>"></script>
+<script nonce="<?= Security::nonce() ?>" src="assets/leaflet/leaflet.js"></script>
+<script nonce="<?= Security::nonce() ?>" src="assets/js/coords.js?v=<?= @filemtime(__DIR__ . '/assets/js/coords.js') ?: time() ?>"></script>
+<script nonce="<?= Security::nonce() ?>" src="assets/js/map-picker.js?v=<?= @filemtime(__DIR__ . '/assets/js/map-picker.js') ?: time() ?>"></script>
+<script nonce="<?= Security::nonce() ?>" src="assets/js/study.js?v=<?= @filemtime(__DIR__ . '/assets/js/study.js') ?: time() ?>"></script>
 
 <?php require __DIR__ . '/partials/footer.php'; ?>

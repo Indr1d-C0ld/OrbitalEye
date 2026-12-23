@@ -4,6 +4,81 @@ Registro delle modifiche sincronizzate dal deployment live a questo repo.
 Ogni voce elenca i file toccati e cosa/perché è cambiato — stesso dettaglio
 riportato nel messaggio del commit corrispondente.
 
+## 2026-12-23 (3) — Sicurezza e sorveglianza
+
+Dopo l'aggiornamento bisogna accedere di nuovo una volta: cambia il cookie.
+
+**Accesso e sessione.**
+- **webapp/src/LoginGuard.php** (nuovo), **webapp/migrations/007_login_attempts.sql**:
+  i tentativi si contano nel database per indirizzo di provenienza. Prima il
+  conteggio stava nella sessione: bastava non mandare il cookie per provare
+  password senza limite. Contro 24 tentativi in parallelo ora ne passano 8.
+- **webapp/src/Auth.php**: vale solo una sessione aperta da OrbitalEye e con la
+  password attuale. Prima era accettata qualunque sessione PHP dello stesso
+  server che contenesse un `user_id`, anche di un'altra applicazione, e cambiare
+  password non chiudeva le sessioni già aperte. La sessione si rilascia subito,
+  quindi un'operazione lunga non blocca più le altre pagine.
+- **webapp/src/FirstRun.php** (nuovo), **webapp/public/setup.php**,
+  **webapp/src/Database.php**, **fix_permissions.sh**: per creare l'account serve
+  il codice scritto sul server, e ne nasce uno solo anche con richieste
+  simultanee. Un'installazione con riprese ma senza database si ferma con un
+  errore invece di ripartire vuota e aperta a tutti.
+- **webapp/src/Security.php** (nuovo), **webapp/public/assets/js/security.js**
+  (nuovo), **webapp/src/bootstrap.php**: token anti-CSRF su ogni azione, Content
+  Security Policy, divieto di incorniciamento, cookie limitato al percorso.
+- **webapp/public/**: `login.php`, `logout.php`, `analyze_capture.php`,
+  `library.php`, `new_study.php`, `publications.php`, `study.php`,
+  `partials/footer.php`, **common.js**, **study.js**, **map-picker.js**: token nei
+  moduli, script con codice monouso e nessun gestore di eventi scritto nell'HTML,
+  come richiede la nuova regola.
+- **webapp/public/api/**: `aircraft_match.php`, `compare.php`, `detect.php`,
+  `detection_reviews.php`, `imagery_catalog.php`, `import_tiles.php`, `jobs.php`,
+  `publication_preview.php`, `publications.php`, `schedule_download.php`,
+  `share.php`: la sessione è già rilasciata all'ingresso.
+- **webapp/public/settings.php**, **webapp/src/AppSettings.php**: Client Secret,
+  chiave Esri e token del bot non sono più riscritti nella pagina; pannello con
+  gli ultimi accessi e i tentativi falliti.
+- **webapp/public/partials/head.php**, **style.css**, **webapp/public/assets/fonts/**
+  (nuovi): caratteri inclusi. Prima ogni pagina, login compreso, contattava
+  Google Fonts.
+- **python-service/requirements.txt**: librerie aggiornate (17 avvisi di
+  sicurezza chiusi); tolte `python-multipart` e `Pillow`, non usate.
+
+**Sorveglianza delle aree.**
+- **webapp/src/AlertNotifier.php** (nuovo), **webapp/src/Alert.php**,
+  **webapp/src/TelegramClient.php**, **webapp/migrations/008_alert_delivery.sql**:
+  gli alert arrivano anche su una chat Telegram privata, se indicata. Solo testo;
+  se Telegram non risponde restano in coda, e se rifiuta il pulsante (indirizzo
+  senza dominio) l'indirizzo va nel testo.
+- **webapp/src/ScheduleRunner.php** (nuovo), **webapp/src/ScheduledDownload.php**,
+  **webapp/cli/run_scheduled_downloads.php**: dopo un errore si riprova entro poche
+  ore, non dopo l'intervallo intero; al terzo errore di fila parte un alert; un
+  guasto in una pianificazione non ferma le altre; una data Esri nuova va
+  confermata da un secondo giro prima di scaricare. L'alert si registra insieme
+  alla ripresa, prima del rilevamento degli oggetti: un riavvio del server in quei
+  minuti lo faceva perdere.
+- **webapp/src/CaptureFetcher.php**: la data Esri confermata diventa la base dei
+  controlli successivi, senza rileggerla.
+- **python-service/app/core/esri_client.py**, **webapp/src/AppSettings.php**: gli
+  errori di rete riportavano l'indirizzo completo, con la chiave Esri. Ora chiavi
+  e parametri sono tolti da registro, alert e avvisi.
+- **webapp/public/schedules.php**, **alerts.php**, **partials/nav.php**: errori di
+  fila, ultimo controllo riuscito, consegna degli avvisi, segnalazione quando il
+  cron è fermo.
+
+**Altro.**
+- **webapp/src/Thumbnail.php** (nuovo), **webapp/public/media.php**,
+  **webapp/src/StorageMaintenance.php**: miniature nelle griglie invece degli
+  originali.
+- **webapp/src/PythonServiceClient.php**: l'esito del controllo sul motore di
+  analisi sta in un file, non più nella sessione.
+- **webapp/public/assets/css/style.css**: la pagina Impostazioni non esce più
+  dallo schermo e il campo dell'indirizzo pubblico ha lo stile degli altri.
+- **webapp/tests/SecurityTest.php**, **ScheduleTest.php**, **security.test.js**
+  (nuovi), **python-service/tests/test_esri_grid.py**: 36 test su accesso,
+  sessioni, token, pianificazioni, avvisi e chiavi negli errori.
+- **webapp/config/config.example.php**, **.gitignore**, **README.md**.
+
 ## 2026-12-23 (2) — Tipi nel confronto fra due date, pulsanti delle riprese
 
 - **webapp/src/Detection.php**, **webapp/src/ObjectChange.php**: l'elenco degli

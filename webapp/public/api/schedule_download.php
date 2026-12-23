@@ -98,7 +98,7 @@ if ($method === 'POST') {
             }
             $baseline = CaptureFetcher::fetchAndSave($fetchParams);
             ScheduledDownload::recordRun($scheduleId, 'new', $baseline['capture_id']);
-            Alert::create($studyId, $baseline['capture_id'], $scheduleId, 'Prima ripresa pianificata scaricata.');
+            Alert::create($studyId, $baseline['capture_id'], $scheduleId, 'Prima ripresa pianificata scaricata.', false);
         } catch (CaptureFetchException $e) {
             ScheduledDownload::recordRun($scheduleId, 'error', null, $e->getMessage());
             respond_json(['id' => $scheduleId, 'warning' => 'Pianificazione creata ma il primo scaricamento è fallito: ' . $e->getMessage()], 200);

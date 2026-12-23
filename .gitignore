@@ -8,6 +8,8 @@ webapp/data/*.sqlite-shm
 webapp/data/*.sqlite-wal
 # Uscita d'errore dei lavori in background (vedi webapp/src/Job.php)
 webapp/data/*.log
+webapp/data/setup-code.txt
+webapp/data/health.cache
 
 # === Python ===
 python-service/venv/
@@ -20,6 +22,7 @@ storage/processed/*
 storage/results/*
 storage/config/*
 storage/publications/*
+storage/thumbs/
 !storage/raw/.gitkeep
 !storage/processed/.gitkeep
 !storage/results/.gitkeep

@@ -1,7 +1,6 @@
 <?php
 require __DIR__ . '/../../src/bootstrap.php';
 Auth::requireLogin();
-session_write_close();
 
 /**
  * L'immagine principale di una pubblicazione, composta nel formato scelto

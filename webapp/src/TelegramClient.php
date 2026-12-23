@@ -148,6 +148,7 @@ final class TelegramClient
             CURLOPT_POST => true,
             CURLOPT_POSTFIELDS => $files ? $fields : http_build_query($fields),
             CURLOPT_TIMEOUT => $timeout,
+            CURLOPT_CONNECTTIMEOUT => 10,
         ]);
         $response = curl_exec($ch);
         $curlError = curl_error($ch);
@@ -167,7 +168,8 @@ final class TelegramClient
         $decoded = json_decode($response, true);
         if (!is_array($decoded) || empty($decoded['ok'])) {
             $detail = is_array($decoded) ? ($decoded['description'] ?? $response) : $response;
-            throw new TelegramException("Telegram ha rifiutato la richiesta: $detail");
+            // Codice dell'API: 400 = messaggio non valido, 401/403/429 = bot, chat o limiti.
+            throw new TelegramException("Telegram ha rifiutato la richiesta: $detail", (int) (is_array($decoded) ? ($decoded['error_code'] ?? 0) : 0));
         }
         return $decoded['result'] ?? [];
     }

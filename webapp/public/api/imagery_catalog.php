@@ -1,11 +1,6 @@
 <?php
 require __DIR__ . '/../../src/bootstrap.php';
 Auth::requireLogin();
-// Ricerche che durano secondi: la sessione (che PHP tiene bloccata per
-// tutta la richiesta) si chiude subito, così le date delle versioni
-// storiche si caricano in parallelo e il resto dell'interfaccia non resta
-// in attesa.
-session_write_close();
 
 if ($_SERVER['REQUEST_METHOD'] !== 'POST') {
     respond_json(['error' => 'Metodo non consentito'], 405);

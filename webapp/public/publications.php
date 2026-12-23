@@ -48,7 +48,7 @@ require __DIR__ . '/partials/nav.php';
       <?php if ($p['media']): ?>
         <div class="tag-row" style="margin:8px 0; align-items:flex-start;">
           <?php foreach ($p['media'] as $m): ?>
-            <a href="<?= e(storage_url($m['path'])) ?>" target="_blank" rel="noopener" title="Apri a piena dimensione"><img src="<?= e(storage_url($m['path'])) ?>" alt="" style="max-height:220px; max-width:100%; border:1px solid var(--line-bright); border-radius:3px;"></a>
+            <a href="<?= e(storage_url($m['path'])) ?>" target="_blank" rel="noopener" title="Apri a piena dimensione"><img loading="lazy" src="<?= e(thumb_url($m['path'])) ?>" alt="" style="max-height:220px; max-width:100%; border:1px solid var(--line-bright); border-radius:3px;"></a>
           <?php endforeach; ?>
         </div>
         <?php if ($p['document']): ?><div class="hint">+ file a piena risoluzione: <?= e($p['document']['name']) ?></div><?php endif; ?>
@@ -92,7 +92,7 @@ require __DIR__ . '/partials/nav.php';
   <?php endif; ?>
 </div>
 
-<script>
+<script nonce="<?= Security::nonce() ?>">
 document.querySelectorAll('.pub-item').forEach((item) => {
   const id = parseInt(item.dataset.id, 10);
   const status = item.querySelector('.pub-status');

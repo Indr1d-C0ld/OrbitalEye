@@ -1,9 +1,6 @@
 <?php
 require __DIR__ . '/../../src/bootstrap.php';
 Auth::requireLogin();
-// Un rilevamento dura da pochi secondi a un paio di minuti: la sessione si
-// chiude subito, così il resto dell'interfaccia non resta bloccato.
-session_write_close();
 
 /**
  * Rilevamento automatico di oggetti su una ripresa (vedi Detection.php e

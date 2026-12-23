@@ -12,22 +12,22 @@ if (Auth::check()) {
 
 $error = null;
 
-if ($_SERVER['REQUEST_METHOD'] === 'POST') {
+if ($_SERVER['REQUEST_METHOD'] === 'POST' && !Security::csrfValid()) {
+    // Pagina rimasta aperta finché la sessione è scaduta: si ripropone il
+    // modulo, che ora ha un token valido.
+    $error = 'La pagina era aperta da troppo tempo: inserisci di nuovo le credenziali.';
+} elseif ($_SERVER['REQUEST_METHOD'] === 'POST') {
     $username = trim($_POST['username'] ?? '');
     $password = $_POST['password'] ?? '';
 
-    $locked = Auth::lockoutRemaining();
-    if ($locked > 0) {
-        $error = 'Troppi tentativi falliti. Riprova tra ' . ceil($locked / 60) . ' minuti.';
-    } elseif (Auth::attempt($username, $password)) {
+    if (Auth::attempt($username, $password)) {
         header('Location: index.php');
         exit;
-    } else {
-        $remaining = Auth::lockoutRemaining();
-        $error = $remaining > 0
-            ? 'Troppi tentativi falliti. Riprova tra ' . ceil($remaining / 60) . ' minuti.'
-            : 'Credenziali non valide.';
     }
+    $wait = LoginGuard::wait(Security::clientNetwork());
+    $error = $wait > 0
+        ? 'Troppi tentativi falliti. Riprova tra ' . (int) ceil($wait / 60) . ' minuti.'
+        : 'Credenziali non valide.';
 }
 
 $pageTitle = 'Accesso';
@@ -38,7 +38,7 @@ require __DIR__ . '/partials/head.php';
     <div class="logo">◈ ORBITALEYE</div>
     <div class="sub">Satellite Change Intelligence Terminal</div>
     <?php if ($error): ?><div class="alert alert-error"><?= e($error) ?></div><?php endif; ?>
-    <form method="post">
+    <form method="post"><?= Security::csrfField() ?>
       <div class="field">
         <label>Username</label>
         <input type="text" name="username" required autofocus>

@@ -3,19 +3,27 @@
 /**
  * Notifiche "nuova ripresa diversa dalla precedente rilevata" generate dallo
  * scaricamento automatico (vedi ScheduledDownload.php + cli/run_scheduled_downloads.php).
- * Puramente interne alla piattaforma (nessun invio email, per scelta
- * esplicita): badge in barra laterale (vedi partials/nav.php) + pagina
- * dedicata (alerts.php).
+ * Badge in barra laterale (vedi partials/nav.php), pagina dedicata
+ * (alerts.php) e, se si indica una chat, avviso su Telegram (AlertNotifier).
+ * Nessun invio email, per scelta esplicita.
  */
 final class Alert
 {
-    public static function create(int $studyId, ?int $captureId, ?int $scheduleId, string $message): int
+    public static function create(int $studyId, ?int $captureId, ?int $scheduleId, string $message, bool $notify = true): int
     {
+        // $notify = false per ciò che l'analista ha appena fatto con le sue mani.
         $stmt = Database::get()->prepare(
-            'INSERT INTO alerts (study_id, capture_id, schedule_id, message) VALUES (:sid, :cap, :sched, :msg)'
+            'INSERT INTO alerts (study_id, capture_id, schedule_id, message, notify_state) VALUES (:sid, :cap, :sched, :msg, :state)'
         );
-        $stmt->execute([':sid' => $studyId, ':cap' => $captureId, ':sched' => $scheduleId, ':msg' => $message]);
+        $stmt->execute([':sid' => $studyId, ':cap' => $captureId, ':sched' => $scheduleId, ':msg' => $message,
+            ':state' => $notify && AlertNotifier::enabled() ? 'pending' : 'skip']);
         return (int) Database::get()->lastInsertId();
+    }
+
+    /** Completa un alert già registrato (vedi ScheduleRunner::keep). */
+    public static function append(int $id, string $text): void
+    {
+        Database::get()->prepare('UPDATE alerts SET message = message || :t WHERE id = :id')->execute([':t' => $text, ':id' => $id]);
     }
 
     public static function unreadCount(): int

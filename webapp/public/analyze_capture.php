@@ -507,7 +507,7 @@ require __DIR__ . '/partials/nav.php';
   <span class="hint" id="an-share-status"></span>
 </div>
 
-<script>
+<script nonce="<?= Security::nonce() ?>">
 window.ORBITALEYE_ANALYZE = {
   // Provenienza dell'immagine per la striscia da incorporare nelle immagini
   // condivise, e per l'avviso Esri prima della pubblicazione.
@@ -555,7 +555,7 @@ window.ORBITALEYE_ANALYZE = {
   rotationModel: <?= json_encode($rotationModel) ?>,
 };
 </script>
-<script src="assets/js/shadow.js?v=<?= @filemtime(__DIR__ . '/assets/js/shadow.js') ?: time() ?>"></script>
-<script src="assets/js/analyze.js?v=<?= @filemtime(__DIR__ . '/assets/js/analyze.js') ?: time() ?>"></script>
+<script nonce="<?= Security::nonce() ?>" src="assets/js/shadow.js?v=<?= @filemtime(__DIR__ . '/assets/js/shadow.js') ?: time() ?>"></script>
+<script nonce="<?= Security::nonce() ?>" src="assets/js/analyze.js?v=<?= @filemtime(__DIR__ . '/assets/js/analyze.js') ?: time() ?>"></script>
 
 <?php require __DIR__ . '/partials/footer.php'; ?>
