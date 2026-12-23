@@ -6,6 +6,7 @@ from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel, Field
 
 from ..config import settings
+from ..core import clouds as cloudsmod
 from ..core import detect as detectmod
 from ..core import diff as diffmod
 from ..core import embed as embedmod
@@ -68,6 +69,14 @@ class CompareRequest(BaseModel):
     # pixel/percentuale.
     mpp_x: float | None = None
     mpp_y: float | None = None
+    # Risoluzione effettiva delle due riprese, in metri (la maggiore fra pixel
+    # e sensore): se differiscono si portano alla stessa nitidezza.
+    res_a_m: float | None = Field(None, gt=0)
+    res_b_m: float | None = Field(None, gt=0)
+    # Coppia Rosso+NIR di una ripresa Sentinel-2, che porta anche le nuvole
+    # (vedi clouds.py): quelle zone si escludono dal confronto.
+    cloud_a_path: str | None = None
+    cloud_b_path: str | None = None
     align: bool = True
     diff_method: str = "ssim"  # 'ssim' | 'absdiff' | 'robust'
     # Scala del confronto robusto, in metri (vedi diff.compute_robust_diff).
@@ -90,6 +99,23 @@ class CompareRequest(BaseModel):
     # register_geo): allineamento dalle coordinate, rifinito con ECC.
     geo_points: list[ControlPoint] = Field(default_factory=list)
     geo_refine: bool = True
+
+
+def _clear_mask(relative_path: str | None, shape: tuple, mpp: float | None):
+    """Maschera del sereno alle dimensioni della ripresa, o None. Un file
+    mancante o illeggibile non ferma il confronto: si fa senza maschera."""
+    import cv2
+
+    if not relative_path:
+        return None
+    try:
+        path = safe_storage_path(relative_path)
+        clear = cloudsmod.clear_mask(path, mpp) if path.is_file() else None
+    except ValueError:
+        return None
+    if clear is not None and clear.shape[:2] != shape[:2]:
+        clear = cv2.resize(clear, (shape[1], shape[0]), interpolation=cv2.INTER_NEAREST)
+    return clear
 
 
 @router.post("/compare")
@@ -160,13 +186,40 @@ def compare(req: CompareRequest):
             warped_b = cv2.resize(nodata_b, (w, h), interpolation=cv2.INTER_NEAREST) if nodata_b.shape[:2] != (h, w) else nodata_b
         valid_mask = cv2.bitwise_and(valid_mask, warped_b)
 
+    # Nuvole (solo Sentinel-2): escluse come le zone senza dati, ma contate a
+    # parte, perché chi legge il risultato sappia quanto non è stato confrontato.
+    mpp_mean = (req.mpp_x + req.mpp_y) / 2 if req.mpp_x and req.mpp_y else None
+    clear_a = _clear_mask(req.cloud_a_path, img_a.shape, mpp_mean)
+    clear_b = _clear_mask(req.cloud_b_path, img_b.shape, mpp_mean)
+    cloud_ratio = None
+    excluded = None
+    if clear_a is not None or clear_b is not None:
+        clear = np.full((h, w), 255, dtype=np.uint8)
+        if clear_a is not None:
+            clear = cv2.bitwise_and(clear, clear_a)
+        if clear_b is not None:
+            if reg_result is not None and reg_result.warp_like is not None:
+                clear_b = reg_result.warp_like(clear_b)
+            elif clear_b.shape[:2] != (h, w):
+                clear_b = cv2.resize(clear_b, (w, h), interpolation=cv2.INTER_NEAREST)
+            clear = cv2.bitwise_and(clear, clear_b)
+        excluded = cv2.bitwise_and(valid_mask, cv2.bitwise_not(clear))
+        before = cv2.countNonZero(valid_mask)
+        cloud_ratio = round(cv2.countNonZero(excluded) / before, 4) if before else None
+        valid_mask = cv2.bitwise_and(valid_mask, clear)
+    if cv2.countNonZero(valid_mask) == 0:
+        # Prima usciva "0% di area cambiata", come se nulla fosse successo.
+        raise HTTPException(status_code=400, detail=(
+            "Le nuvole coprono tutta l'area confrontabile: scegli un passaggio più sereno o disattiva l'esclusione delle nuvole."
+            if cloud_ratio else "Nessuna zona con dati in entrambe le riprese: non c'è nulla da confrontare."))
+
     diff_map = diffmod.compute_diff(
         img_a, img_b_aligned, method=req.diff_method,
         mpp_x=req.mpp_x, mpp_y=req.mpp_y, scale_m=req.analysis_scale_m, valid_mask=valid_mask,
+        res_a_m=req.res_a_m, res_b_m=req.res_b_m,
     )
-    mask = diffmod.apply_threshold(
-        diff_map, threshold=req.threshold, use_otsu=req.use_otsu, valid_mask=valid_mask
-    )
+    threshold = diffmod.effective_threshold(diff_map, req.threshold, req.use_otsu, valid_mask, req.diff_method)
+    mask = diffmod.apply_threshold(diff_map, threshold=threshold, valid_mask=valid_mask)
     mask = diffmod.clean_mask(
         mask,
         morph_kernel=req.morph_kernel,
@@ -176,7 +229,7 @@ def compare(req: CompareRequest):
     )
     mask = cv2.bitwise_and(mask, valid_mask)
     regions = diffmod.find_change_regions(mask, min_area=req.min_blob_area)
-    overlay = diffmod.build_overlay(img_b_aligned, mask, regions, alpha=req.overlay_alpha)
+    overlay = diffmod.build_overlay(img_b_aligned, mask, regions, alpha=req.overlay_alpha, excluded=excluded)
     # Solo per la visualizzazione: le distanze di colore del confronto
     # robusto stanno quasi tutte sotto 85 e la mappa risultava quasi nera.
     heatmap = diffmod.build_heatmap(
@@ -187,6 +240,11 @@ def compare(req: CompareRequest):
     # in modo complementare alla mappa di calore delle differenze.
     edges = enhancemod.edge_detect(img_b_aligned)
     stats = diffmod.compute_stats(mask, regions, valid_mask=valid_mask, mpp_x=req.mpp_x, mpp_y=req.mpp_y)
+    stats["threshold_used"] = threshold
+    # Chi chiama deve poter dire "le nuvole di questa ripresa non sono note".
+    stats["cloud_known"] = {"a": clear_a is not None, "b": clear_b is not None}
+    if cloud_ratio is not None:
+        stats["cloud_excluded_ratio"] = cloud_ratio
 
     result_id = new_id()
     result_dir = settings.results_dir / result_id

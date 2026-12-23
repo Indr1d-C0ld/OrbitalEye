@@ -44,24 +44,8 @@ foreach ($rows as $c) {
         echo "#{$c['id']}: area o scala non note, salto.\n";
         continue;
     }
-    // Per una ripresa ruotata l'area effettivamente coperta è quella di
-    // raccolta (fetch_aabb), che racchiude il rettangolo ruotato.
-    $area = (!empty($meta['fetch_aabb']) && abs((float) ($meta['rotation'] ?? 0)) >= 0.01) ? $meta['fetch_aabb'] : $geo['bbox'];
-
-    // Riprese già archiviate: il mosaico va letto com'era il giorno del
-    // download (archivio Wayback), non com'è oggi — nel frattempo Esri può
-    // aver aggiornato l'area e la data corrente non descriverebbe l'immagine
-    // che si ha in archivio.
-    // Una versione storica (Wayback) si data con i metadati di QUELLA
-    // versione, indipendentemente dal giorno del download.
-    $fetchedAt = !empty($meta['fetched_at']) ? substr((string) $meta['fetched_at'], 0, 10) : null;
-    $waybackRelease = (int) ($meta['wayback']['release'] ?? 0);
     try {
-        $imagery = $waybackRelease
-            ? EsriWayback::imageryFor($waybackRelease, $area, (float) $mpp['mpp_x'])
-            : ($fetchedAt
-                ? EsriImageryMetadata::queryAsOf($area, (float) $mpp['mpp_x'], $fetchedAt)
-                : EsriImageryMetadata::query($area, (float) $mpp['mpp_x']));
+        $imagery = EsriImageryMetadata::forCapture($c);
     } catch (Throwable $e) {
         echo "#{$c['id']}: ERRORE — {$e->getMessage()}\n";
         continue;

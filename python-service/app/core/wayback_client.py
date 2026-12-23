@@ -9,7 +9,7 @@ pochi tasselli che coprono l'area, alla scala adatta, e si ricompone
 l'immagine.
 
 L'immagine restituita è nella stessa griglia delle riprese Esri correnti
-(lon/lat lineari, bbox adattata al rapporto d'aspetto con la stessa regola
+(lon/lat lineari, pixel quadrati a terra, bbox adattata con la stessa regola
 di esri_client.py): una versione storica e una corrente della stessa area
 risultano già allineate pixel per pixel.
 """
@@ -21,7 +21,7 @@ import cv2
 import numpy as np
 import requests
 
-from .esri_client import _adjust_bbox_to_aspect
+from .esri_client import fit_bbox_to_size
 
 TILE_URL = ("https://wayback.maptiles.arcgis.com/arcgis/rest/services/World_Imagery/WMTS/1.0.0/"
             "default028mm/MapServer/tile/{release}/{z}/{y}/{x}")
@@ -105,7 +105,7 @@ def fetch_wayback(release: int, bbox: list, width: int = 1024, height: int = 102
     sull'area (le versioni più vecchie arrivano spesso solo al livello 17 o
     18) si scende di livello finché li trova.
     """
-    bbox = _adjust_bbox_to_aspect([float(v) for v in bbox], width, height)
+    bbox = fit_bbox_to_size([float(v) for v in bbox], width, height)
     min_lon, min_lat, max_lon, max_lat = bbox
     session = requests.Session()
     session.headers["User-Agent"] = USER_AGENT

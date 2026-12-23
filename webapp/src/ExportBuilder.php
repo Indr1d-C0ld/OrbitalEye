@@ -33,6 +33,7 @@ final class ExportBuilder
         if (!$comparison) {
             return null;
         }
+        $comparison = ObjectChange::refresh($comparison);
         $study = Study::find((int) $comparison['study_id']);
         $captureA = Capture::find((int) $comparison['capture_a_id']);
         $captureB = Capture::find((int) $comparison['capture_b_id']);
@@ -185,15 +186,15 @@ final class ExportBuilder
                 }
                 $size = !empty($o['size_m']) ? str_replace('.', ',', $o['size_m'][0] . '×' . $o['size_m'][1]) . ' m' : '—';
                 $rows .= '<tr><td>' . (int) $o['n'] . '</td><td>' . $e($statusLabels[$o['status']] ?? $o['status']) . '</td><td>' . $e($o['label'])
-                    . '</td><td>' . $e($size) . '</td><td>' . $e($o['candidate'] ?? '—') . '</td></tr>';
+                    . '</td><td>' . $e($size) . '</td><td>' . $e(!empty($o['type']) ? $o['type'] . ' (confermato)' : ($o['candidate'] ?? '—')) . '</td></tr>';
             }
             if ($rows === '') {
                 $rows = '<tr><td colspan="5" class="muted">Nessun oggetto comparso o sparito.</td></tr>';
             }
             $objectsHtml = '<h2>Oggetti comparsi e spariti</h2><div class="panel"><p>' . $e(ucfirst($objects['summary'] ?? '')) . '.</p>'
-                . '<p class="muted">Rilevamento automatico su entrambe le riprese (confidenza minima ' . $e(round(($objects['confidence'] ?? 0) * 100)) . '%), '
-                . 'oggetti abbinati per posizione geografica, categoria e dimensioni. I riquadri includono margine e ombra: le dimensioni sono un limite superiore e il tipo compatibile solo un indizio. ' . $e(implode(' ', $objects['notes'] ?? [])) . '</p>'
-                . '<table><thead><tr><th>#</th><th>Stato</th><th>Oggetto</th><th>Dimensioni</th><th>Primo tipo compatibile per dimensioni</th></tr></thead><tbody>' . $rows . '</tbody></table></div>';
+                . '<p class="muted">' . (!empty($objects['verified']) ? 'Oggetti verificati dall\'analista su entrambe le riprese' : 'Rilevamento automatico su entrambe le riprese') . ' (confidenza minima ' . $e(round(($objects['confidence'] ?? 0) * 100)) . '%), '
+                . 'oggetti abbinati per posizione, categoria e dimensioni: "rimasto" vuol dire stesso posto e misure compatibili, non per forza lo stesso esemplare. I riquadri includono margine e ombra: le dimensioni sono un limite superiore e il tipo compatibile solo un indizio. ' . $e(implode(' ', $objects['notes'] ?? [])) . '</p>'
+                . '<table><thead><tr><th>#</th><th>Stato</th><th>Oggetto</th><th>Dimensioni</th><th>Tipo confermato, o primo compatibile per dimensioni</th></tr></thead><tbody>' . $rows . '</tbody></table></div>';
         }
 
         $regionsRows = '';
@@ -222,6 +223,9 @@ final class ExportBuilder
 
         $title = $e($cmp['title'] ?: ('Confronto #' . $cmp['id']));
         $changedPct = isset($stats['changed_ratio']) ? round($stats['changed_ratio'] * 100, 2) . '%' : '—';
+
+        // Tutte le immagini del report sono nella griglia della ripresa A.
+        $imgStyle = ($css = Capture::displayStyle($capA)) !== '' ? ' style="' . $e($css) . '"' : '';
 
         return <<<HTML
 <!doctype html>
@@ -313,10 +317,10 @@ final class ExportBuilder
   </div>
 
   <div class="imgs">
-    <figure><img src="{$zipNames['overlay']}" alt="Overlay"><figcaption>Overlay differenze</figcaption></figure>
-    <figure><img src="{$zipNames['heatmap']}" alt="Heatmap"><figcaption>Heatmap</figcaption></figure>
-    <figure><img src="{$zipNames['capture_a']}" alt="Prima"><figcaption>Originale A — prima</figcaption></figure>
-    <figure><img src="{$zipNames['aligned_b']}" alt="Dopo (allineata)"><figcaption>Originale B — dopo (allineata su A)</figcaption></figure>
+    <figure><img{$imgStyle} src="{$zipNames['overlay']}" alt="Overlay"><figcaption>Overlay differenze</figcaption></figure>
+    <figure><img{$imgStyle} src="{$zipNames['heatmap']}" alt="Heatmap"><figcaption>Heatmap</figcaption></figure>
+    <figure><img{$imgStyle} src="{$zipNames['capture_a']}" alt="Prima"><figcaption>Originale A — prima</figcaption></figure>
+    <figure><img{$imgStyle} src="{$zipNames['aligned_b']}" alt="Dopo (allineata)"><figcaption>Originale B — dopo (allineata su A)</figcaption></figure>
   </div>
 
   {$objectsHtml}

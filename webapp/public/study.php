@@ -10,7 +10,7 @@ if (!$study) {
 }
 
 $captures = Capture::forStudy($studyId);
-$comparisons = Comparison::forStudy($studyId);
+$comparisons = array_map([ObjectChange::class, 'refresh'], Comparison::forStudy($studyId));
 $defaults = AppSettings::all();
 
 // Didascalia di default per il riepilogo di studio (condivisione Telegram/X):
@@ -397,7 +397,7 @@ require __DIR__ . '/partials/nav.php';
           $hasNir = is_array($cMeta) && !empty($cMeta['nir_relative_path']);
       ?>
         <div class="thumb-card" data-capture-id="<?= (int)$c['id'] ?>">
-          <img src="<?= e(storage_url($c['relative_path'])) ?>" alt="">
+          <div class="thumb"><img src="<?= e(storage_url($c['relative_path'])) ?>" style="<?= e(Capture::displayStyle($c)) ?>" alt=""></div>
           <div class="meta">
             <div class="lbl"><?= e($c['label'] ?: ('Ripresa #' . $c['id'])) ?></div>
             <?php $ci = $imageryById[(int) $c['id']] ?? null; ?>
@@ -667,6 +667,10 @@ require __DIR__ . '/partials/nav.php';
         <input type="checkbox" id="opt-objects" checked>
         <label style="margin:0;">Confronta anche gli oggetti (velivoli, navi, veicoli) <span class="info-tip" tabindex="0" data-tip="Usa il rilevamento automatico su entrambe le riprese (lo esegue se manca) e confronta gli oggetti trovati per posizione geografica, categoria e dimensioni: comparsi, spariti, rimasti. Non risente di ombre, colori o trama del terreno. Solo per riprese georiferite più dettagliate di 2 m/pixel; un oggetto spostato di qualche decina di metri risulta sparito da un posto e comparso in un altro.">?</span></label>
       </div>
+      <div class="checkbox-row field">
+        <input type="checkbox" id="opt-mask-clouds" checked>
+        <label style="margin:0;">Escludi le nuvole (Sentinel-2) <span class="info-tip" tabindex="0" data-tip="Lascia fuori dal confronto le zone coperte da nuvole, veli e ombre di nuvole in una delle due riprese, secondo la classificazione di Copernicus: nell'overlay sono velate di grigio, e il risultato dice quanta area è rimasta esclusa. Vale per le riprese Sentinel-2 scaricate da questa versione in poi; per Esri le nuvole non sono note.">?</span></label>
+      </div>
       <div class="checkbox-row field" id="opt-align-row">
         <input type="checkbox" id="opt-align" checked>
         <label style="margin:0;">Allinea automaticamente le due riprese prima del confronto <span class="info-tip" tabindex="0" data-tip="Corregge piccoli disallineamenti tra le due riprese (rotazione, traslazione, scala) prima di confrontarle, tramite riconoscimento automatico dei punti in comune (motore ORB+ECC). Consigliato quasi sempre: senza allineamento, anche un piccolo scostamento nell'inquadratura genera falsi cambiamenti lungo tutti i bordi degli oggetti.">?</span></label>
@@ -810,7 +814,7 @@ require __DIR__ . '/partials/nav.php';
       <div id="object-change-section" style="display:none;">
         <h3 style="margin-top:18px;">Oggetti comparsi e spariti</h3>
         <div class="hint" id="object-change-hint" style="margin-bottom:8px;"></div>
-        <label class="checkbox-row" style="margin-bottom:8px;"><input type="checkbox" id="show-objects" checked> Mostra sull'immagine <span class="hint">(verde: comparso, rosso: sparito, grigio: rimasto)</span></label>
+        <label class="checkbox-row" style="margin-bottom:8px;"><input type="checkbox" id="show-objects" checked> Mostra sull'immagine <span class="hint">(verde: comparso, rosso: sparito, grigio: rimasto, cioè stesso posto e misure compatibili)</span></label>
         <div class="region-list" id="object-list"></div>
       </div>
       <h3 style="margin-top:18px;">Annotazioni</h3>
@@ -848,7 +852,7 @@ require __DIR__ . '/partials/nav.php';
 </div>
 
 <div class="panel" id="area-history-panel">
-  <h2>📈 Storico dell'area <span class="info-tip" tabindex="0" data-tip="Per ogni ripresa, nell'ordine della data reale dell'immagine: quanti aerei, elicotteri, navi e veicoli ha trovato il rilevamento automatico, e quali tipi di velivolo hai identificato nelle annotazioni (etichette che corrispondono a un tipo della tabella, es. 'P-8 Poseidon'). Il rilevamento richiede riprese dettagliate (fino a 2 m/pixel): le riprese Sentinel non sono adatte. I conteggi dipendono dalla soglia di confidenza e da cosa è visibile: sono indicativi, da verificare sulle immagini.">?</span></h2>
+  <h2>📈 Storico dell'area <span class="info-tip" tabindex="0" data-tip="Per ogni ripresa, nell'ordine della data reale dell'immagine: quanti aerei, elicotteri, navi e veicoli ha trovato il rilevamento automatico, e quali tipi di velivolo hai identificato: nelle annotazioni (etichette che corrispondono a un tipo della tabella, es. 'P-8 Poseidon') o confermando un oggetto. Il rilevamento richiede riprese dettagliate (fino a 2 m/pixel): le riprese Sentinel non sono adatte. I conteggi tengono conto delle tue verifiche: gli oggetti scartati non contano, quelli aggiunti sì. Senza verifiche dipendono dalla soglia di confidenza e da cosa è visibile, e sono indicativi.">?</span></h2>
   <div id="area-history-chart"></div>
   <div class="tag-row" style="margin:8px 0;">
     <button type="button" class="btn btn-sm" id="area-history-detect-all" title="Esegue il rilevamento automatico (confidenza 0,25) su ogni ripresa adatta che non l'ha ancora: una alla volta, può richiedere qualche minuto">🎯 Rileva sulle riprese mancanti</button>
@@ -861,7 +865,8 @@ require __DIR__ . '/partials/nav.php';
 <script>
 window.ORBITALEYE = {
   studyId: <?= (int)$studyId ?>,
-  captures: <?= json_encode($captures) ?>,
+  // display_ratio: larghezza/altezza con cui mostrarla (Capture::displayRatio).
+  captures: <?= json_encode(array_map(fn($c) => $c + ['display_ratio' => Capture::displayRatio($c)], $captures)) ?>,
   comparisons: <?= json_encode(array_map(function($c) {
       $c['stats'] = json_decode($c['stats_json'], true);
       $c['regions'] = json_decode($c['regions_json'], true);

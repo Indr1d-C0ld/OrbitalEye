@@ -55,18 +55,37 @@ final class ComparisonRunner
      * robusto lavora a celle di ROBUST_SCALE_M metri: senza una scala nota
      * (o con una scala nulla nei metadati) non saprebbe quanto mediare, e
      * si usa lo SSIM anche se lo si è scelto a mano.
+     *
+     * $resolution: dettaglio reale più grossolano delle due riprese (vedi
+     * Capture::effectiveResolution), se noto.
      */
-    public static function resolveDiffMethod(string $requested, ?array $mpp): string
+    public static function resolveDiffMethod(string $requested, ?array $mpp, ?float $resolution = null): string
     {
         $known = $mpp && ($mpp['mpp_x'] ?? 0) > 0 && ($mpp['mpp_y'] ?? 0) > 0;
         if ($requested === 'auto') {
-            return $known && max($mpp['mpp_x'], $mpp['mpp_y']) < self::ROBUST_BELOW_MPP ? 'robust' : 'ssim';
+            return $known && max($mpp['mpp_x'], $mpp['mpp_y'], $resolution ?? 0.0) < self::ROBUST_BELOW_MPP ? 'robust' : 'ssim';
         }
         if ($requested === 'robust' && !$known) {
             return 'ssim';
         }
         return isset(self::DIFF_METHODS[$requested]) ? $requested : 'ssim';
     }
+
+    /**
+     * Ciò che il servizio di analisi deve sapere delle due riprese oltre ai
+     * file: il dettaglio reale di ciascuna, per portarle alla stessa nitidezza,
+     * e dove sono le nuvole. Usato anche dalle pianificazioni (cli).
+     */
+    public static function pairContext(array $a, array $b, bool $maskClouds = true): array
+    {
+        return [
+            'res_a_m' => Capture::effectiveResolution($a),
+            'res_b_m' => Capture::effectiveResolution($b),
+            'cloud_a_path' => $maskClouds ? Capture::cloudPath($a) : null,
+            'cloud_b_path' => $maskClouds ? Capture::cloudPath($b) : null,
+        ];
+    }
+
     /**
      * @param callable|null $progress fn(int $percent, string $message)
      * @return array risposta come quella di api/compare.php
@@ -120,13 +139,15 @@ final class ComparisonRunner
 
         $requestedMethod = is_string($body['diff_method'] ?? null) && isset(self::DIFF_METHODS[$body['diff_method']])
             ? $body['diff_method'] : 'auto';
-        $payload = [
+        $context = self::pairContext($captureA, $captureB, ($body['mask_clouds'] ?? true) !== false);
+        $coarsest = max($context['res_a_m'] ?? 0.0, $context['res_b_m'] ?? 0.0) ?: null;
+        $payload = $context + [
             'capture_a_path' => $captureA['relative_path'],
             'capture_b_path' => $captureB['relative_path'],
             'mpp_x' => $mpp['mpp_x'] ?? null,
             'mpp_y' => $mpp['mpp_y'] ?? null,
             'align' => $align,
-            'diff_method' => self::resolveDiffMethod($requestedMethod, $mpp ?: null),
+            'diff_method' => self::resolveDiffMethod($requestedMethod, $mpp ?: null, $coarsest),
             'diff_method_requested' => $requestedMethod,
             'analysis_scale_m' => self::ROBUST_SCALE_M,
             'threshold' => (int) ($body['threshold'] ?? 30),
@@ -149,13 +170,24 @@ final class ComparisonRunner
             throw new ComparisonException($e->getMessage(), 502);
         }
 
+        // Riprese Sentinel-2 di cui non si conoscono le nuvole (scaricate prima
+        // che la maschera venisse salvata, o ritagli): possono risultare come
+        // cambiamenti, e chi legge deve saperlo.
+        $cloudsUnknown = [];
+        foreach (['A' => $captureA, 'B' => $captureB] as $side => $c) {
+            if (Capture::isSentinel2($c) && empty($result['stats']['cloud_known'][strtolower($side)])) {
+                $cloudsUnknown[] = $side;
+            }
+        }
+        $payload['clouds_unknown'] = $cloudsUnknown;
+
         // Confronto per oggetti (vedi ObjectChange): facoltativo, e un suo
         // problema non deve far perdere il confronto per pixel già fatto.
         // Solo se chiesto: la pagina lo chiede di serie, un chiamante
         // diretto di api/compare.php non si ritrova minuti di rilevamento.
         $objects = null;
         if (!empty($body['objects'])) {
-            $objects = self::objectChange($captureA, $captureB, $result['registration']['b_to_a'] ?? null, $progress);
+            $objects = self::objectChange($captureA, $captureB, $result['registration'] ?? [], $progress);
         }
 
         $progress(90, 'Salvataggio…');
@@ -186,6 +218,9 @@ final class ComparisonRunner
                 'analysis_scale_m' => $payload['analysis_scale_m'],
                 'mpp_x' => $payload['mpp_x'],
                 'mpp_y' => $payload['mpp_y'],
+                'res_a_m' => $payload['res_a_m'],
+                'res_b_m' => $payload['res_b_m'],
+                'clouds_unknown' => $cloudsUnknown,
             ],
             'urls' => [
                 'enhanced_a' => isset($result['paths']['enhanced_a']) ? storage_url($result['paths']['enhanced_a']) : null,
@@ -236,14 +271,13 @@ final class ComparisonRunner
      * rilevamenti già fatti e lancia quelli che mancano (soglia predefinita).
      * Se non si può fare, lo dice invece di fallire.
      */
-    private static function objectChange(array $captureA, array $captureB, ?array $bToA, callable $progress): array
+    private static function objectChange(array $captureA, array $captureB, array $registration, callable $progress): array
     {
-        if (!Capture::resolveGeoRef($captureA) || (!$bToA && !Capture::resolveGeoRef($captureB))) {
+        if (!Capture::resolveGeoRef($captureA) || (empty($registration['b_to_a']) && !Capture::resolveGeoRef($captureB))) {
             return ['available' => false, 'reason' => 'Servono riprese georiferite: senza coordinate non si può sapere dove si trovano gli oggetti dell\'una nell\'altra.'];
         }
         foreach ([$captureA, $captureB] as $c) {
-            $mpp = Detection::resolveMpp($c);
-            if (!$mpp || ($mpp['mpp_x'] + $mpp['mpp_y']) / 2 > Detection::MAX_MPP) {
+            if (!Detection::resolveMpp($c) || Detection::resolution($c) > Detection::MAX_MPP) {
                 return ['available' => false, 'reason' => 'Il rilevamento degli oggetti richiede riprese più dettagliate di ' . str_replace('.', ',', (string) Detection::MAX_MPP) . ' m/pixel con scala nota (non Sentinel).'];
             }
         }
@@ -276,7 +310,7 @@ final class ComparisonRunner
         }
         $progress(88, 'Confronto degli oggetti…');
         try {
-            return ObjectChange::compare($captureA, $captureB, $dets[0], $dets[1], $bToA);
+            return ObjectChange::forCaptures($captureA, $captureB, $dets[0], $dets[1], $registration);
         } catch (Throwable $e) {
             // Il confronto per pixel è già fatto (e i suoi file scritti):
             // non va perso per un rilevamento salvato in forma inattesa.

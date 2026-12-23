@@ -410,29 +410,20 @@ final class ImageryAttribution
             $credit);
     }
 
-    /** Segue la catena delle riprese derivate fino a quella che porta
-     * l'informazione di provenienza. */
+    /** La prima ripresa della catena (questa o una sua sorgente, anche
+     * eliminata: vedi Capture::source) che porta l'informazione di provenienza. */
     private static function resolveOrigin(array $capture): array
     {
-        $seen = [];
-        $current = $capture;
-        while ($current && !isset($seen[(int) $current['id']])) {
-            $seen[(int) $current['id']] = true;
-            $meta = json_decode($current['meta_json'] ?? '', true);
-            $meta = is_array($meta) ? $meta : [];
-            if (!empty($meta['esri_imagery']) || ($current['source'] ?? '') === 'esri') {
-                return ['kind' => 'esri', 'meta' => $meta, 'capture' => $current];
+        foreach (Capture::chain($capture) as [$c, $meta]) {
+            $kind = match (true) {
+                !empty($meta['esri_imagery']) || ($c['source'] ?? '') === 'esri' => 'esri',
+                in_array($c['source'] ?? '', ['sentinelhub', 'sentinel1'], true) => 'sentinel',
+                !empty($meta['attribution']) => 'custom',
+                default => null,
+            };
+            if ($kind) {
+                return ['kind' => $kind, 'meta' => $meta, 'capture' => $c];
             }
-            if (in_array($current['source'] ?? '', ['sentinelhub', 'sentinel1'], true)) {
-                return ['kind' => 'sentinel', 'meta' => $meta, 'capture' => $current];
-            }
-            if (!empty($meta['attribution'])) {
-                return ['kind' => 'custom', 'meta' => $meta, 'capture' => $current];
-            }
-            if (empty($meta['source_capture_id'])) {
-                break;
-            }
-            $current = Capture::find((int) $meta['source_capture_id']);
         }
         return ['kind' => 'unknown', 'meta' => [], 'capture' => $capture];
     }

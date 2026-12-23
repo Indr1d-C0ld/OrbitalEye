@@ -71,7 +71,7 @@ final class PublicationData
         $steps = array_merge($steps, self::savedProcessing($capture), self::liveProcessing($processing));
         $rows[] = ['Elaborazione', $steps ? implode(', ', array_unique($steps)) : 'nessuna'];
 
-        $det = Detection::forCapture((int) $capture['id']);
+        $det = VerifiedObjects::forCapture($capture);
         if ($det) {
             $rows[] = ['Rilevamento', self::detectionSummary($det, $crop)];
         }
@@ -121,7 +121,7 @@ final class PublicationData
         $rows[] = ['Pre-elaborazione', $pre ? implode(', ', $pre) : 'nessuna'];
         $objects = json_decode($comparison['objects_json'] ?? '', true);
         if (is_array($objects) && !empty($objects['summary'])) {
-            $rows[] = ['Oggetti (automatico)', (string) $objects['summary']];
+            $rows[] = [!empty($objects['verified']) ? 'Oggetti (verificati)' : 'Oggetti (automatico)', (string) $objects['summary']];
         }
         $rows[] = ['Composta', gmdate('d/m/Y H:i') . ' UTC'];
         return $rows;
@@ -227,18 +227,13 @@ final class PublicationData
     private static function savedProcessing(array $capture): array
     {
         $out = [];
-        $seen = [];
-        $current = $capture;
-        while ($current && !isset($seen[(int) $current['id']])) {
-            $seen[(int) $current['id']] = true;
-            $meta = json_decode($current['meta_json'] ?? '', true) ?: [];
+        foreach (Capture::chain($capture) as [, $meta]) {
             if (!empty($meta['steps']) && is_array($meta['steps'])) {
                 $out = array_merge(self::stepNames($meta['steps']), $out);
             }
             if (!empty($meta['crop'])) {
                 $out[] = 'ritaglio';
             }
-            $current = !empty($meta['source_capture_id']) ? Capture::find((int) $meta['source_capture_id']) : null;
         }
         return $out;
     }
@@ -278,7 +273,7 @@ final class PublicationData
         return $out;
     }
 
-    /** Oggetti dell'ultimo rilevamento con il centro nell'area mostrata. */
+    /** Oggetti (corretti con le verifiche, vedi VerifiedObjects) con il centro nell'area mostrata. */
     private static function detectionSummary(array $det, array $crop): string
     {
         $counts = array_fill_keys(array_keys(Detection::HISTORY_CLASSES), 0);
@@ -293,11 +288,16 @@ final class PublicationData
         foreach (array_filter($counts) as $cls => $n) {
             $parts[] = $n . ' ' . self::className($cls, $n);
         }
+        $text = $parts ? implode(', ', $parts) : 'nessun velivolo, nave o veicolo';
+        $state = VerifiedObjects::statusText($det['verification']);
+        if (!empty($det['verification']['complete'])) {
+            // Ogni oggetto è stato giudicato: modello e soglia non dicono più nulla.
+            return $text . ' · ' . $state . ' dall\'analista';
+        }
         // yolo11m-obb → YOLO11m-OBB
         $model = preg_replace_callback('/^yolo(\d+)([a-z])(-obb)?$/i',
             fn($m) => 'YOLO' . $m[1] . strtolower($m[2]) . (!empty($m[3]) ? '-OBB' : ''), (string) $det['model']);
-        return ($parts ? implode(', ', $parts) : 'nessun velivolo, nave o veicolo')
-            . ' · automatico, ' . $model . ', soglia ' . self::num((float) $det['confidence'], 2) . ', da verificare';
+        return $text . ' · automatico, ' . $model . ', soglia ' . self::num((float) $det['confidence'], 2) . ', ' . ($state ?? 'da verificare');
     }
 
     private static function className(string $cls, int $n): string

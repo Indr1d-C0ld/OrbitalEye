@@ -4,6 +4,116 @@ Registro delle modifiche sincronizzate dal deployment live a questo repo.
 Ogni voce elenca i file toccati e cosa/perché è cambiato — stesso dettaglio
 riportato nel messaggio del commit corrispondente.
 
+## 2026-12-23 — Correttezza: proporzioni, date, confronti, conteggi, misure, coordinate
+
+Revisione di tutto ciò che la piattaforma afferma come un dato: scala, date,
+percentuali, oggetti, altezze, coordinate. Ogni correzione ha un test o è stata
+provata su immagini reali; le soglie nuove vengono da misure, non da stime.
+
+**Proporzioni reali.** Le riprese avevano pixel quadrati in gradi, non in metri:
+immagini stirate in orizzontale di 1,25 volte in Sicilia e di 1,76 a Mosca, e
+aree rettangolari allargate da Esri fino a diventare quadrate.
+- **webapp/src/ImageGrid.php** (nuovo): dimensioni in pixel proporzionate
+  all'area a terra, o a una risoluzione in metri per pixel (`resolution_m`).
+- **python-service/app/core/esri_client.py**, **wayback_client.py**,
+  **sentinelhub_client.py**, **python-service/app/routers/fetch.py**: pixel
+  quadrati a terra da ogni fonte, sempre con l'area esatta che l'immagine copre.
+- **webapp/src/CaptureFetcher.php**, **DetailFetcher.php**,
+  **ImageRotateCrop.php**: stessa griglia, anche per le aree ruotate.
+- **webapp/src/Capture.php**, **webapp/public/study.php**, **library.php**,
+  **analyze_capture.php**, **assets/css/style.css**: le riprese già in archivio
+  non vengono riscritte, ma si vedono nelle proporzioni vere in ogni vista.
+- **webapp/src/PublicationComposer.php**, **PublicationBuilder.php**,
+  **PublicationData.php**, **ExportBuilder.php**: anche pubblicate ed esportate.
+
+**Date.**
+- **webapp/src/EsriImageryMetadata.php**, **webapp/cli/refresh_esri_metadata.php**:
+  la data di un ritaglio, di una copia o di una versione Wayback si legge dalla
+  versione da cui l'immagine viene, non dal mosaico di oggi; se il servizio Esri
+  risponde con un errore si ritenta, invece di prendere la data di un livello
+  che descrive un'altra immagine.
+- **webapp/src/DerivedCapture.php** (nuovo), **webapp/public/api/upload_capture.php**:
+  area, scala e data di copie e ritagli; un ritaglio che esce dall'immagine o la
+  cui origine non esiste più è un errore, non una ripresa con l'area sbagliata.
+- **webapp/src/ImageryAttribution.php**, **webapp/cli/run_scheduled_downloads.php**,
+  **webapp/public/api/imagery_catalog.php**: stessi criteri.
+
+**Confronto fra immagini.**
+- **python-service/app/core/diff.py**: soglia minima con Otsu (fra due copie della
+  stessa ripresa segnava come cambiato fino al 60–80% dell'area); riprese di
+  dettaglio diverso portate alla stessa nitidezza; bordi senza dati neutri.
+- **python-service/app/core/clouds.py** (nuovo), **spectral.py**,
+  **routers/analysis.py**: nuvole, ombre e cirri di Sentinel-2 (classificazione SCL
+  del passaggio) esclusi dal confronto, con la quota di area non confrontata.
+- **webapp/src/ComparisonRunner.php**, **webapp/public/study.php**: opzione
+  **Escludi le nuvole**, attiva di serie; avviso quando le nuvole di una ripresa
+  non sono note (scaricata prima di questa versione); il metodo si sceglie sul
+  dettaglio reale, non sui pixel di un'immagine ingrandita.
+
+**Oggetti e verifiche.**
+- **webapp/src/VerifiedObjects.php** (nuovo), **AreaHistory.php**,
+  **DetectionReview.php**, **PublicationData.php**: scarti, correzioni, aggiunte e
+  tipi confermati dall'analista entrano in storico, zone, confronti, alert, report
+  e didascalie. Prima contava solo il rilevatore.
+- **webapp/src/ObjectChange.php**: tolleranze misurate rilevando due volte le stesse
+  riprese e su anni diversi della stessa base (prima 10 m e il 60% di differenza:
+  un F-16 passava per il Su-27 arrivato al suo posto). I confronti salvati si
+  ricalcolano alla prima apertura.
+- **python-service/app/core/silhouette.py**, **webapp/src/Detection.php**,
+  **DetectionRunner.php**: una sagoma in disaccordo con il riquadro (un'ala confusa
+  con il piazzale) non è più data per attendibile, nemmeno nei rilevamenti già
+  salvati. Su 19 sagome "attendibili" di riprese reali, 4 erano così.
+- **webapp/src/DetectionQuality.php**, **webapp/public/quality.php**: gli oggetti
+  mai giudicati non contano più come giusti; colonna **Non verificati** e intervallo
+  di precisione. Su una ripresa segnata "verifica completa" contano come falsi.
+- **python-service/app/core/detect.py**: un aereo tagliato dal bordo di un tassello
+  non si conta più due volte. Il mezzo riquadro di un aereo in diagonale resta
+  coperto da quello intero solo per il 40–60%, sotto la soglia del 60%; ora i
+  riquadri tagliati dal proprio tassello sono segnati e si scartano se l'oggetto
+  intero c'è, anche meno sicuro. Su cinque foto con 27 doppioni ne restano 4,
+  senza perdere nessuno dei 297 aerei. Riguarda le immagini oltre 1024 pixel,
+  anche quando ci arrivano con l'ingrandimento per gli oggetti piccoli.
+
+**Browser.**
+- **webapp/public/assets/js/shadow.js** (nuovo), **analyze.js**,
+  **webapp/public/analyze_capture.php**: senza l'ora dello scatto l'altezza da
+  un'ombra è un intervallo (passaggio fra le 9:30 e le 14 solari), non un numero
+  calcolato per le 10; si ricalcola spostando un estremo.
+- **analyze.js**: misure e annulla corretti dopo un ridimensionamento della
+  finestra; calibrazione con la virgola; ritagli entro il bordo; note e poligoni
+  non più persi; un rettangolo si disegna anche dentro un altro (si sposta dal
+  bordo); scritte sempre dentro l'immagine.
+- **study.js**: l'inquadratura resta cambiando vista, anche nello slider, che
+  ingrandito ora si trascina; regione evidenziata anche dopo il caricamento;
+  annotazioni piccole ad alto ingrandimento; modifica ed eliminazione delle
+  annotazioni di un confronto; punti di controllo sempre della coppia scelta.
+- **common.js**: un lavoro si continua a seguire se la rete manca per qualche
+  minuto; la pagina non si ricarica da sola mentre un altro lavoro è in corso.
+- **map-picker.js**: rilasciare il pulsante fuori dalla mappa chiude il disegno.
+
+**Coordinate** (**webapp/public/assets/js/coords.js**).
+- MGRS nell'emisfero sud: l'1,2% dei punti dava longitudini impossibili; ora
+  200.000 punti di prova su tutto il globo tornano con meno di un metro di scarto.
+- Link di Yandex ed Esri Wayback, che scrivono prima la longitudine; nuovi link di
+  Copernicus Browser, Zoom Earth e Wikimapia; un link abbreviato è spiegato.
+- `21S 400260 4257680` può essere la fascia S o l'emisfero sud: si dice, e
+  `21 SUD` toglie il dubbio.
+- Forme `37-24-28N 014-54-46E` e `372428N0145446E` (NOTAM, carte); prima `37-24N`
+  diventava latitudine −24, longitudine 37.
+
+**Test**: **python-service/tests/test_compare.py**, **test_esri_grid.py**,
+**webapp/tests/DerivedCaptureTest.php**, **VerifiedObjectsTest.php**,
+**shadow.test.js**, **jobs.test.js** (nuovi); **test_detect.py**, **test_silhouette.py**,
+**GeoTest.php**, **PublicationTest.php**, **DetectionQualityTest.php**,
+**coords.test.js** ampliati.
+
+**Documentazione**: **README.md** con la sezione **Schermate** e **docs/img/**: uno
+studio dimostrativo su immagini aeree di pubblico dominio (USDA NAIP).
+
+Provato su dati reali: scaricamenti Esri e Wayback, una pianificazione completa e
+la maschera delle nuvole su tre passaggi Sentinel-2 (sereno, coperto, 58% di
+nuvole e ombre: la quota coincide con quella del catalogo Copernicus).
+
 ## 2026-11-06 — Fonti a tasselli personali e import degli archivi di MapTilesDownloader
 
 Una nuova sezione **Fonte personale** nello studio: qualunque servizio a

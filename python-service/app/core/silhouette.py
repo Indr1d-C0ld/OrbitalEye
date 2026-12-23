@@ -49,6 +49,12 @@ MIN_SYMMETRY = 0.6
 # Un aereo occupa al più ~45% del rettangolo apertura × lunghezza: oltre,
 # la "sagoma" è una macchia (sfondo non uniforme).
 MAX_FILL = 0.5
+# Lati della sagoma rispetto a quelli del riquadro del rilevatore. Le sagome
+# giuste misurate sulle riprese reali stanno fra 0,76 e 1,09; sotto, all'aereo
+# manca un pezzo (un'ala del colore del piazzale): 18 m di apertura per un
+# C-130, 9 m di lunghezza per un aereo di 30, simmetria e riempimento buoni.
+BOX_MIN_RATIO = 0.75
+BOX_MAX_RATIO = 1.3
 # Quota dello spostamento dell'ombra tolta dalla lunghezza (vedi sopra).
 LENGTH_SHADOW_SHARE = 0.5
 # Peso della sovrapposizione con lo sfondo libero nella stima dell'ombra.
@@ -272,6 +278,12 @@ def _image_shadow(iso: np.ndarray, center_px, radius: int):
     return _shadow_shift(bright, shadow & ~bright, radius // 2)
 
 
+def fits_box(measured, box) -> bool:
+    """Le due misure della sagoma sono compatibili con i lati del riquadro?
+    Dal più corto al più lungo: quale sia l'apertura qui non conta."""
+    return all(b > 0 and BOX_MIN_RATIO <= m / b <= BOX_MAX_RATIO for m, b in zip(sorted(measured), sorted(box)))
+
+
 def analyze(image: np.ndarray, detections: list, mpp_x: float, mpp_y: float, budget_s: float = TIME_BUDGET_S) -> dict:
     """Misure dalla sagoma per i rilevamenti di classe "plane".
 
@@ -294,9 +306,12 @@ def analyze(image: np.ndarray, detections: list, mpp_x: float, mpp_y: float, bud
     started = time.monotonic()
     H0, W0 = image.shape[:2]
 
-    def box_len_m(d):
+    def box_sides_m(d):
         p = (np.array(d["polygon"], float) * [mpp_x, mpp_y]).astype(np.float32)
-        return float(max(cv2.minAreaRect(p)[1]))
+        return sorted(float(v) for v in cv2.minAreaRect(p)[1])
+
+    def box_len_m(d):
+        return box_sides_m(d)[1]
 
     usable = []
     for i in planes:
@@ -374,6 +389,8 @@ def analyze(image: np.ndarray, detections: list, mpp_x: float, mpp_y: float, bud
             reason = "sagoma confusa con lo sfondo"
         elif span < 3 or length < 3:
             reason = "sagoma troppo piccola"
+        elif not fits_box((span, length), box_sides_m(detections[i])):
+            reason = "misure in disaccordo con il riquadro (parte dell'aereo confusa con il piazzale)"
         # Contorno nel sistema dell'immagine, per mostrarlo all'analista:
         # la parte simmetrica rispetto all'asse (l'ombra, da un lato solo,
         # resta fuori quasi tutta).

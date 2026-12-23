@@ -59,7 +59,8 @@ function evaluatePixel(sample) {
 # un PNG RGBA esattamente come il vero colore sopra (stesso gain, stessa
 # scala 0-255) così può essere caricata con lo stesso load_image() usato
 # ovunque nel servizio, senza dipendenze aggiuntive per formati float/TIFF.
-# Canali: R=Red*RED_NIR_GAIN, G=NIR*RED_NIR_GAIN, B=0 (inutilizzato), A=dataMask.
+# Canali: R=Red*RED_NIR_GAIN, G=NIR*RED_NIR_GAIN, B=nuvole (vedi clouds.py:
+# 0.5 sereno, 1 nuvola; le stesse classi SCL di _EVALSCRIPT_S2_CLOUD), A=dataMask.
 # Serve a calcolare indici spettrali (NDVI, falso colore infrarosso) — vedi
 # core/spectral.py — possibili SOLO per riprese Sentinel-2 (Esri World
 # Imagery e i caricamenti manuali non hanno mai dati oltre il visibile RGB).
@@ -67,14 +68,15 @@ _EVALSCRIPT_RED_NIR = """
 //VERSION=3
 function setup() {
   return {
-    input: ["B04", "B08", "dataMask"],
+    input: ["B04", "B08", "SCL", "dataMask"],
     output: { bands: 4 }
   };
 }
 function evaluatePixel(sample) {
   let gain = 1.0;
+  let cloud = [3, 8, 9, 10].indexOf(sample.SCL) >= 0 ? 1.0 : 0.5;
   return [
-    sample.B04 * gain, sample.B08 * gain, 0, sample.dataMask
+    sample.B04 * gain, sample.B08 * gain, sample.dataMask ? cloud : 0, sample.dataMask
   ];
 }
 """

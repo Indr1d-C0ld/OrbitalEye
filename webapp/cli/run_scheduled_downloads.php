@@ -182,18 +182,20 @@ foreach ($due as $sched) {
         // SSIM segna come cambiata quasi tutta l'area fra due immagini
         // diverse, e la percentuale dell'alert non direbbe nulla.
         $prevMpp = Capture::resolveMpp($prevCapture);
-        $cmp = $client->post('/analysis/compare', [
+        $newCapture = Capture::find($newCaptureId);
+        $context = $newCapture ? ComparisonRunner::pairContext($prevCapture, $newCapture) : [];
+        $cmp = $client->post('/analysis/compare', $context + [
             'capture_a_path' => $prevCapture['relative_path'],
             'capture_b_path' => $result['relative_path'],
             'align' => true,
-            'diff_method' => ComparisonRunner::resolveDiffMethod('auto', $prevMpp),
+            'diff_method' => ComparisonRunner::resolveDiffMethod('auto', $prevMpp,
+                max($context['res_a_m'] ?? 0.0, $context['res_b_m'] ?? 0.0) ?: null),
             'mpp_x' => $prevMpp['mpp_x'] ?? null,
             'mpp_y' => $prevMpp['mpp_y'] ?? null,
             'analysis_scale_m' => ComparisonRunner::ROBUST_SCALE_M,
             // Allineamento dalle coordinate, come dalla pagina (vedi
             // ComparisonRunner::geoControlPoints).
-            'geo_points' => ($newCapture = Capture::find($newCaptureId))
-                ? (ComparisonRunner::geoControlPoints($prevCapture, $newCapture) ?? []) : [],
+            'geo_points' => $newCapture ? (ComparisonRunner::geoControlPoints($prevCapture, $newCapture) ?? []) : [],
         ]);
         $changedRatio = (float) ($cmp['stats']['changed_ratio'] ?? 1.0);
         // /analysis/compare scrive sempre una cartella results/<id>/ con sei
@@ -217,7 +219,7 @@ foreach ($due as $sched) {
     $objectLine = function () use ($prevCapture, $newCaptureId, $cmp): string {
         try {
             $new = Capture::find($newCaptureId);
-            $line = $new ? ObjectChange::alertLine($prevCapture, $new, $cmp['registration']['b_to_a'] ?? null) : null;
+            $line = $new ? ObjectChange::alertLine($prevCapture, $new, $cmp['registration'] ?? []) : null;
             if ($line) {
                 sched_log('  ' . $line);
             }

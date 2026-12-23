@@ -15,6 +15,7 @@ Esri richiede un account ArcGIS Developer (livello gratuito disponibile su
 developers.arcgis.com) e il rispetto dei relativi termini d'uso.
 """
 import json
+import math
 import time
 
 import cv2
@@ -45,61 +46,61 @@ def _get_api_key() -> str:
     return settings.esri_api_key
 
 
-def _adjust_bbox_to_aspect(bbox: list, width: int, height: int) -> list:
-    """L'operazione "export" di ArcGIS MapServer, se il rapporto larghezza/
-    altezza della bbox richiesta non combacia esattamente con quello di
-    `size`, ESPANDE (mai ritaglia) la bbox effettivamente utilizzata per
-    farla combaciare — centrando l'espansione — così l'immagine restituita
-    non risulta distorta. Il problema: l'immagine risultante copre quindi
-    un'area geografica diversa (di norma più estesa in una dimensione) da
-    quella richiesta, ma se si continua a considerare la bbox ORIGINALE come
-    riferimento per calcolare la scala (metri/pixel) di quella ripresa, ogni
-    misura risulta sballata — l'errore osservato può arrivare facilmente a
-    un fattore 2× o più su bbox con rapporto d'aspetto molto diverso da 1:1
-    (tipico quando si disegna un'area rettangolare stretta ma si richiede
-    un'immagine quadrata, il default in questa piattaforma).
+def fit_bbox_to_size(bbox: list, width: int, height: int) -> list:
+    """Area coperta da un'immagine width×height con pixel quadrati A TERRA che
+    contiene la bbox richiesta: se le proporzioni non coincidono si allarga il
+    lato più corto, centrando.
 
-    Pre-adattando qui la bbox esattamente con la stessa logica (stesso
-    confronto diretto lon/lat vs width/height, senza conversione a metri:
-    è così che ArcGIS stesso la interpreta con bboxSR=4326), la bbox
-    richiesta ad ArcGIS ha già il rapporto d'aspetto corretto — ArcGIS non
-    deve più modificarla — e possiamo salvare CON CERTEZZA questa bbox
-    (ritornata al chiamante) come area realmente coperta dall'immagine.
+    Il webapp chiede dimensioni già proporzionate all'area in metri (vedi
+    ImageGrid.php), quindi qui resta solo l'arrotondamento a pixel interi. Fino
+    alla versione precedente le proporzioni si confrontavano in GRADI, e un
+    grado di longitudine è più corto di uno di latitudine: ogni immagine usciva
+    stirata in orizzontale, di 1,25 volte in Sicilia e di 1,76 a Mosca.
+
+    È anche ciò che farebbe ArcGIS da solo: farlo prima permette di salvare con
+    certezza l'area realmente coperta.
     """
     min_lon, min_lat, max_lon, max_lat = bbox
     d_lon = max_lon - min_lon
     d_lat = max_lat - min_lat
     if d_lon <= 0 or d_lat <= 0 or width <= 0 or height <= 0:
         return bbox
-
-    bbox_aspect = d_lon / d_lat
-    image_aspect = width / height
-
-    if abs(bbox_aspect - image_aspect) < 1e-9:
+    k = lon_scale(bbox)
+    ground = d_lon * k / d_lat
+    image = width / height
+    if abs(ground - image) < 1e-9:
         return bbox
+    if ground > image:
+        extra = (d_lon * k / image - d_lat) / 2
+        return [min_lon, min_lat - extra, max_lon, max_lat + extra]
+    extra = (d_lat * image / k - d_lon) / 2
+    return [min_lon - extra, min_lat, max_lon + extra, max_lat]
 
-    if bbox_aspect > image_aspect:
-        # bbox proporzionalmente più "larga" del richiesto -> l'altezza (lat)
-        # va estesa per raggiungere lo stesso rapporto.
-        new_d_lat = d_lon / image_aspect
-        extra = (new_d_lat - d_lat) / 2
-        min_lat -= extra
-        max_lat += extra
-    else:
-        # bbox proporzionalmente più "stretta" del richiesto -> la larghezza
-        # (lon) va estesa.
-        new_d_lon = d_lat * image_aspect
-        extra = (new_d_lon - d_lon) / 2
-        min_lon -= extra
-        max_lon += extra
 
-    return [min_lon, min_lat, max_lon, max_lat]
+def lon_scale(bbox: list) -> float:
+    """Lunghezza di un grado di longitudine rispetto a uno di latitudine, al
+    centro dell'area (come ImageRotateCrop::lonScale nel webapp)."""
+    return max(1e-6, math.cos(math.radians((bbox[1] + bbox[3]) / 2)))
+
+
+def _metric_sr(bbox: list) -> str:
+    """Proiezione cilindrica equidistante centrata sull'area: longitudine e
+    latitudine restano lineari nei pixel, come in tutte le riprese, ma il pixel
+    è quadrato in metri. La calcola il server di Esri, così l'immagine salvata
+    è quella ricevuta, senza un secondo ricampionamento."""
+    lon = (bbox[0] + bbox[2]) / 2
+    lat = (bbox[1] + bbox[3]) / 2
+    return json.dumps({"wkt": (
+        'PROJCS["OrbitalEye",GEOGCS["GCS_WGS_1984",DATUM["D_WGS_1984",SPHEROID["WGS_1984",6378137.0,298.257223563]],'
+        'PRIMEM["Greenwich",0.0],UNIT["Degree",0.0174532925199433]],PROJECTION["Equidistant_Cylindrical"],'
+        'PARAMETER["False_Easting",0.0],PARAMETER["False_Northing",0.0],'
+        f'PARAMETER["Central_Meridian",{lon:.8f}],PARAMETER["Standard_Parallel_1",{lat:.8f}],UNIT["Meter",1.0]]')})
 
 
 def fetch_world_imagery(bbox: list, width: int = 1024, height: int = 1024) -> tuple[bytes, list, tuple[int, int]]:
     """bbox: [min_lon, min_lat, max_lon, max_lat] in EPSG:4326.
     Ritorna (byte JPEG del composito World Imagery corrente per l'area, bbox
-    EFFETTIVAMENTE coperta dall'immagine — vedi _adjust_bbox_to_aspect —,
+    EFFETTIVAMENTE coperta dall'immagine — vedi fit_bbox_to_size —,
     (larghezza, altezza) REALI dell'immagine restituita). Il chiamante deve
     salvare queste ultime due, non i valori richiesti, come riferimento
     geografico e dimensionale della ripresa.
@@ -108,12 +109,12 @@ def fetch_world_imagery(bbox: list, width: int = 1024, height: int = 1024) -> tu
     copertura è il mosaico "più recente disponibile" mantenuto da Esri, che
     varia da regione a regione.
     """
-    adjusted_bbox = _adjust_bbox_to_aspect(bbox, width, height)
-
+    adjusted_bbox = fit_bbox_to_size([float(v) for v in bbox], width, height)
+    d_lon = adjusted_bbox[2] - adjusted_bbox[0]
+    d_lat = adjusted_bbox[3] - adjusted_bbox[1]
     params_base = {
         "bbox": ",".join(str(v) for v in adjusted_bbox),
         "bboxSR": 4326,
-        "imageSR": 4326,
         "format": "jpg",
         "transparent": "false",
         "f": "image",
@@ -123,42 +124,43 @@ def fetch_world_imagery(bbox: list, width: int = 1024, height: int = 1024) -> tu
         params_base["token"] = api_key
 
     # Esri rifiuta a volte le richieste troppo "complesse" (limite non
-    # documentato): si riprova a risoluzione ridotta. Entrambi i lati vengono
-    # ridotti dello STESSO fattore — un minimo applicato a un solo lato
-    # cambierebbe il rapporto d'aspetto, e ArcGIS allargherebbe di nuovo la
-    # bbox per conto suo, rendendo falsa quella che restituiamo.
+    # documentato): si riprova a risoluzione ridotta, sempre dello STESSO
+    # fattore sui due lati. Se rifiuta la proiezione su misura si ripiega sulla
+    # griglia in gradi, portata qui a pixel quadrati.
     # Tetto al tempo totale: il chiamante PHP ha un proprio timeout, e un
     # file scritto dopo che il PHP ha già rinunciato resterebbe orfano.
     deadline = time.monotonic() + 150
-    factor = 1.0
     last_status, last_body = None, None
-    for _attempt in range(4):
+    for factor, metric in ((1.0, True), (0.7, True), (1.0, False), (0.5, False)):
         cur_w, cur_h = int(round(width * factor)), int(round(height * factor))
         if min(cur_w, cur_h) < 64 or time.monotonic() > deadline:
             break
+        if metric:
+            request = {"imageSR": _metric_sr(adjusted_bbox), "size": f"{cur_w},{cur_h}"}
+        else:
+            # Abbastanza pixel su entrambi gli assi da non perdere dettaglio.
+            density = max(cur_w / d_lon, cur_h / d_lat)
+            request = {"imageSR": 4326, "size": f"{round(d_lon * density)},{round(d_lat * density)}"}
         try:
-            resp = requests.get(
-                EXPORT_URL,
-                params={**params_base, "size": f"{cur_w},{cur_h}"},
-                timeout=(10, 40),
-            )
+            resp = requests.get(EXPORT_URL, params={**params_base, **request}, timeout=(10, 40))
         except requests.RequestException as e:
             last_status, last_body = "errore di rete", str(e)[:300]
-            factor *= 0.7
             continue
         if resp.status_code == 200 and resp.headers.get("content-type", "").startswith("image"):
             # Dimensioni lette dall'immagine stessa, non da ciò che si è
             # chiesto: sono quelle che la scala (metri/pixel) deve usare.
             # Registrare quelle richieste dopo un tentativo ridotto dava
             # distanze dimezzate e aree ridotte a un quarto.
-            decoded = cv2.imdecode(np.frombuffer(resp.content, np.uint8), cv2.IMREAD_UNCHANGED)
+            decoded = cv2.imdecode(np.frombuffer(resp.content, np.uint8), cv2.IMREAD_COLOR)
             if decoded is None:
                 last_status, last_body = resp.status_code, "immagine non decodificabile"
-                factor *= 0.7
                 continue
+            content = resp.content
+            if not metric:
+                decoded = cv2.resize(decoded, (cur_w, cur_h), interpolation=cv2.INTER_AREA)
+                content = cv2.imencode(".jpg", decoded, [cv2.IMWRITE_JPEG_QUALITY, 95])[1].tobytes()
             real_h, real_w = decoded.shape[:2]
-            return resp.content, adjusted_bbox, (int(real_w), int(real_h))
+            return content, adjusted_bbox, (int(real_w), int(real_h))
         last_status, last_body = resp.status_code, resp.text[:300]
-        factor *= 0.7
 
     raise EsriError(f"Richiesta a Esri World Imagery fallita anche a risoluzione ridotta: {last_status} {last_body}")

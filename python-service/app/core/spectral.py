@@ -7,7 +7,8 @@ RGB già renderizzata e i caricamenti manuali non hanno mai dati oltre il
 visibile, quindi non possono supportare NDVI o falso colore infrarosso.
 
 La coppia Rosso+NIR è codificata come un'immagine BGR "normale" (stesso
-schema dell'evalscript di fetch): canale R=Rosso*gain, G=NIR*gain, B=0.
+schema dell'evalscript di fetch): canale R=Rosso*gain, G=NIR*gain, B=nuvole
+(vedi clouds.py; 0 nei file più vecchi).
 """
 import cv2
 import numpy as np

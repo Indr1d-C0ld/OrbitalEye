@@ -42,7 +42,7 @@ require __DIR__ . '/partials/nav.php';
           <input type="checkbox" class="export-select" value="<?= (int)$item['id'] ?>">
           <span style="margin:0; text-transform:none; letter-spacing:normal; font-size:11px; color:var(--text-muted);">Seleziona per export multiplo</span>
         </label>
-        <img src="<?= e(storage_url($paths['overlay'])) ?>" style="width:100%; border-radius:3px; border:1px solid var(--line); margin-bottom:10px;">
+        <img src="<?= e(storage_url($paths['overlay'])) ?>" style="<?= e(Capture::displayStyle(Capture::find((int) $item['capture_a_id']))) ?>width:100%; border-radius:3px; border:1px solid var(--line); margin-bottom:10px;">
         <h3 style="color:var(--text-primary);"><?= e($item['title'] ?: 'Confronto #' . $item['id']) ?></h3>
         <div class="hint"><?= e($item['study_title']) ?> · <?= e($item['study_area'] ?: '—') ?></div>
         <div style="margin:10px 0;">

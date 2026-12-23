@@ -59,6 +59,20 @@ MAX_MATCH_GAIN = 4.0
 # Dispersione minima dei canali a*/b* (unità OpenCV a 8 bit) perché
 # un'immagine conti come a colori.
 MIN_CHROMA_SPREAD = 2.0
+# Soglia minima con Otsu, per metodo. Otsu separa sempre l'istogramma in due
+# classi, anche quando non c'è nessun cambiamento: fra due copie della stessa
+# ripresa (rumore, compressione, luce diversa, mezzo pixel di scarto) sceglieva
+# soglie fra 0 e 40 e segnava come cambiato fino al 60-80% dell'area. Fra
+# riprese davvero diverse sta ben sopra questi valori (127-152 con SSIM, 40-58
+# con il robusto), e il risultato non cambia. Misurate su quattro aree reali.
+MIN_AUTO_THRESHOLD = {"ssim": 64, "robust": 20, "absdiff": 25}
+# Riprese di dettaglio diverso: rapporto fra le risoluzioni oltre il quale si
+# portano alla stessa nitidezza (vedi match_resolution).
+RESOLUTION_RATIO = 1.15
+# Sigma della sfocatura comune, in unità della risoluzione più grossolana: su
+# tre aree reali azzera la differenza di trama (da 20-37% a meno dello 0,1% con
+# risoluzioni fino al doppio) e lascia visibili gli oggetti di una dozzina di pixel.
+RESOLUTION_BLUR = 0.6
 
 
 def _lab_matched(img_a: np.ndarray, img_b: np.ndarray, valid_mask: np.ndarray | None):
@@ -92,6 +106,49 @@ def _lab_matched(img_a: np.ndarray, img_b: np.ndarray, valid_mask: np.ndarray | 
         invalid = valid_mask == 0
         lab_b[invalid] = lab_a[invalid]
     return lab_a, lab_b
+
+
+def neutralize_nodata(img_a: np.ndarray, img_b: np.ndarray, valid_mask: np.ndarray | None) -> np.ndarray:
+    """B con i valori di A dove una delle due non ha dati (bordi del warp,
+    trasparenza). Lo SSIM e la sfocatura lavorano su una finestra: senza
+    questo, i pixel validi vicini a un vuoto si mescolavano al nero e lungo il
+    confine compariva una cornice di falso cambiamento."""
+    if valid_mask is None or cv2.countNonZero(valid_mask) == valid_mask.size:
+        return img_b
+    out = img_b.copy()
+    invalid = valid_mask == 0
+    out[invalid] = img_a[invalid]
+    return out
+
+
+def match_resolution(
+    img_a: np.ndarray,
+    img_b: np.ndarray,
+    res_a_m: float | None,
+    res_b_m: float | None,
+    mpp_x: float | None,
+    mpp_y: float | None,
+) -> tuple[np.ndarray, np.ndarray, float | None]:
+    """Porta due immagini già allineate alla stessa nitidezza.
+
+    Una foto a 0,3 m e una a 0,6 m della stessa scena immutata differiscono in
+    tutta la trama fine: lo SSIM segnava cambiato oltre un terzo dell'area. Si
+    sfocano entrambe alla scala della più grossolana. Le risoluzioni sono
+    quelle effettive, in metri: la maggiore fra pixel e sensore. Se sono simili
+    o non note non si tocca nulla.
+
+    Ritorna anche la risoluzione comune applicata, o None.
+    """
+    if not (res_a_m and res_b_m and mpp_x and mpp_y):
+        return img_a, img_b, None
+    fine, coarse = sorted((res_a_m, res_b_m))
+    if coarse / fine < RESOLUTION_RATIO:
+        return img_a, img_b, None
+    # Il limite evita kernel enormi con metadati assurdi.
+    sx = min(50.0, RESOLUTION_BLUR * coarse / mpp_x)
+    sy = min(50.0, RESOLUTION_BLUR * coarse / mpp_y)
+    blur = lambda im: cv2.GaussianBlur(im, (0, 0), sigmaX=sx, sigmaY=sy)  # noqa: E731
+    return blur(img_a), blur(img_b), coarse
 
 
 def compute_robust_diff(
@@ -151,6 +208,8 @@ def compute_diff(
     mpp_y: float | None = None,
     scale_m: float = ROBUST_SCALE_M,
     valid_mask: np.ndarray | None = None,
+    res_a_m: float | None = None,
+    res_b_m: float | None = None,
 ) -> np.ndarray:
     """Ritorna una mappa di differenza a 8 bit (255 = massima differenza).
 
@@ -163,7 +222,12 @@ def compute_diff(
                   su variazioni cromatiche globali. Adatto a risoluzioni di
                   metri (Sentinel); sotto il metro vedi 'robust'.
       'robust'  - vedi compute_robust_diff (usa mpp, scale_m, valid_mask).
+
+    res_a_m, res_b_m: risoluzione effettiva delle due riprese (vedi
+    match_resolution), se nota.
     """
+    img_b = neutralize_nodata(img_a, img_b, valid_mask)
+    img_a, img_b, _ = match_resolution(img_a, img_b, res_a_m, res_b_m, mpp_x, mpp_y)
     if method == "robust":
         return compute_robust_diff(img_a, img_b, mpp_x, mpp_y, scale_m, valid_mask)
 
@@ -179,36 +243,44 @@ def compute_diff(
     return (diff_map * 255).astype(np.uint8)
 
 
+def effective_threshold(
+    diff_map: np.ndarray,
+    threshold: int = 30,
+    use_otsu: bool = False,
+    valid_mask: np.ndarray | None = None,
+    method: str | None = None,
+) -> int:
+    """La soglia che apply_threshold applicherà: quella indicata o, con Otsu,
+    quella stimata sui soli pixel validi (la grande area di bordo a differenza
+    nulla la sposterebbe) ma mai sotto MIN_AUTO_THRESHOLD del metodo."""
+    if not use_otsu:
+        return max(0, min(int(threshold), 255))
+    sample = diff_map
+    if valid_mask is not None and np.count_nonzero(valid_mask) > 0:
+        sample = diff_map[valid_mask > 0].reshape(-1, 1)
+    otsu, _ = cv2.threshold(sample, 0, 255, cv2.THRESH_BINARY + cv2.THRESH_OTSU)
+    return max(int(otsu), MIN_AUTO_THRESHOLD.get(method or "", 0))
+
+
 def apply_threshold(
     diff_map: np.ndarray,
     threshold: int = 30,
     use_otsu: bool = False,
     valid_mask: np.ndarray | None = None,
+    method: str | None = None,
 ) -> np.ndarray:
     """threshold: 0-255. Valori più alti => solo differenze molto marcate
     vengono segnalate (meno falsi positivi, rischio di perdere cambi sottili).
     Valori più bassi => maggiore sensibilità, più rumore.
 
-    valid_mask: se fornita (255=valido, 0=bordo privo di dati reali dopo
-    l'allineamento), i pixel non validi vengono sempre esclusi dal risultato
-    e — per Otsu — anche dal calcolo della soglia automatica, altrimenti la
-    grande area di bordo a differenza nulla sposterebbe artificialmente la
-    soglia stimata.
+    valid_mask: se fornita (255=valido, 0=senza dati reali, o nuvola), i pixel
+    non validi vengono sempre esclusi dal risultato.
+    method: con Otsu, applica la soglia minima del metodo (effective_threshold).
     """
-    if use_otsu:
-        if valid_mask is not None and np.count_nonzero(valid_mask) > 0:
-            sample = diff_map[valid_mask > 0]
-            otsu_thresh, _ = cv2.threshold(sample, 0, 255, cv2.THRESH_BINARY + cv2.THRESH_OTSU)
-            _, mask = cv2.threshold(diff_map, otsu_thresh, 255, cv2.THRESH_BINARY)
-        else:
-            _, mask = cv2.threshold(diff_map, 0, 255, cv2.THRESH_BINARY + cv2.THRESH_OTSU)
-    else:
-        threshold = max(0, min(int(threshold), 255))
-        _, mask = cv2.threshold(diff_map, threshold, 255, cv2.THRESH_BINARY)
-
+    value = effective_threshold(diff_map, threshold, use_otsu, valid_mask, method)
+    _, mask = cv2.threshold(diff_map, value, 255, cv2.THRESH_BINARY)
     if valid_mask is not None:
         mask = cv2.bitwise_and(mask, valid_mask)
-
     return mask
 
 
@@ -304,14 +376,20 @@ def build_overlay(
     fill_color=(0, 255, 255),
     box_color=(0, 60, 255),
     alpha: float = 0.35,
+    excluded: np.ndarray | None = None,
 ) -> np.ndarray:
     """Immagine 'after' con le zone di cambiamento evidenziate in falso colore
     (stile intel report) e bounding box numerate sulle regioni più rilevanti.
+    excluded (255 = nuvole): velate di grigio, perché si veda che lì non si è
+    confrontato nulla.
     """
     overlay = base_img.copy()
     color_layer = np.zeros_like(base_img)
     color_layer[mask > 0] = fill_color
     blended = cv2.addWeighted(overlay, 1.0, color_layer, alpha, 0)
+    if excluded is not None:
+        sel = excluded > 0
+        blended[sel] = (blended[sel] * 0.45 + 95).astype(np.uint8)
 
     for i, r in enumerate(regions, start=1):
         cv2.rectangle(blended, (r.x, r.y), (r.x + r.w, r.y + r.h), box_color, 2)

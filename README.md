@@ -6,11 +6,14 @@ Pensata per essere installata ed eseguita su un proprio server (VPS, homelab, NA
 
 ![License: GPL v3](https://img.shields.io/badge/License-GPLv3-blue.svg) [![CI](https://github.com/Indr1d-C0ld/OrbitalEye/actions/workflows/ci.yml/badge.svg)](https://github.com/Indr1d-C0ld/OrbitalEye/actions/workflows/ci.yml)
 
+![Lo stesso piazzale dell'aeroporto di Roswell il 24 giugno 2018, quasi vuoto, e il 22 maggio 2020, con oltre cento aerei di linea parcheggiati](docs/img/prima-dopo.jpg)
+
 ---
 
 ## Indice
 
 - [Cos'è OrbitalEye](#cosè-orbitaleye)
+- [Schermate](#schermate)
 - [Caratteristiche](#caratteristiche)
 - [Architettura](#architettura)
 - [Fonti immagini e note legali](#fonti-immagini-e-note-legali)
@@ -33,6 +36,32 @@ OrbitalEye confronta due riprese satellitari della stessa area geografica scatta
 
 Il confronto non è una semplice sovrapposizione: le due immagini vengono prima **riallineate automaticamente** (per correggere piccoli scostamenti di inquadratura tra le riprese), poi confrontate con algoritmi di elaborazione immagini (confronto robusto per l'alta risoluzione, SSIM o differenza assoluta), ripulite dal rumore fotografico con filtri morfologici, e infine presentate come report visivo con le aree di cambiamento evidenziate ed elencate.
 
+## Schermate
+
+Uno studio dimostrativo su Roswell Air Center (Nuovo Messico, USA), uno scalo civile dove si parcheggiano e si demoliscono aerei di linea. Con lo stop ai voli della primavera 2020 il piazzale si è riempito. L'immagine in apertura è una *Scheda con Prima e Dopo affiancate*, così come la compone OrbitalEye per la pubblicazione.
+
+**Che cosa è cambiato, oggetto per oggetto.** In verde gli aerei comparsi fra il 2018 e il 2020, in rosso quelli spariti, in grigio quelli rimasti: 101 comparsi, 4 spariti, 5 rimasti.
+
+![Confronto fra due date: riquadri verdi attorno agli aerei comparsi](docs/img/oggetti-comparsi.jpg)
+
+**Prima e dopo, con il cursore.** Le due riprese allineate, una sopra l'altra: qui il 2020 a sinistra e il 2018 a destra.
+
+![Vista Prima / Dopo con il cursore verticale](docs/img/swipe.jpg)
+
+**Vista di analisi.** Originale e copia di lavoro affiancate e sincronizzate, con annotazioni, misure, ritaglio e rilevamento automatico degli oggetti.
+
+![Vista di analisi di una ripresa con gli aerei rilevati](docs/img/analisi.jpg)
+
+**Misure e tipi compatibili.** Per ogni aereo ci sono la confidenza, le misure e i tipi compatibili. I tipi sono ipotesi ricavate da misure e aspetto: qui gli aerei sono di linea, eppure fra le proposte compaiono modelli militari di dimensioni simili. La scelta spetta all'analista, che conferma, scarta o corregge.
+
+![Tabella degli oggetti rilevati con misure, tipi compatibili e pulsanti di verifica](docs/img/rilevamento.png)
+
+**Storico dell'area.** I conteggi data per data: 28 aerei nel 2016, 9 nel 2018, 106 nel 2020, 88 nel 2022, 66 nel 2024. Sono i numeri dopo la verifica, in cui 5 rilevamenti su 302 sono stati scartati perché doppi o sbagliati.
+
+![Storico dell'area: grafico e tabella dei conteggi dal 2016 al 2024](docs/img/storico-area.png)
+
+*Immagini: USDA Farm Service Agency, National Agriculture Imagery Program (NAIP), di [pubblico dominio](https://www.usgs.gov/centers/eros/science/usgs-eros-archive-aerial-photography-national-agriculture-imagery-program-naip), prese dai tasselli del [Planetary Computer](https://planetarycomputer.microsoft.com/dataset/naip) con una [fonte personale](#fonti-a-tasselli-personali). Non sono riprese Esri, i cui termini chiedono un permesso per la pubblicazione (vedi [Pubblicare le immagini](#pubblicare-le-immagini-termini-duso-e-attribuzione)).*
+
 ## Caratteristiche
 
 **Acquisizione riprese**
@@ -43,7 +72,8 @@ Il confronto non è una semplice sovrapposizione: le due immagini vengono prima 
 - **Archivio storico Esri (Wayback)**: le versioni del mosaico World Imagery pubblicate dal 2014 in cui l'immagine dell'area è davvero diversa, raggruppate per acquisizione e ciascuna con la data reale dello scatto — su una base aerea tipica una decina di immagini sub-metriche dal 2011 a oggi, già allineate pixel per pixel con le riprese Esri correnti della stessa area
 - **Data reale delle immagini Esri**: il mosaico World Imagery è composto da acquisizioni di epoche diverse e aggiornato di rado, quindi la data del download non dice nulla su quando è stata scattata la foto. Per ogni ripresa vengono letti dai metadati ufficiali Esri data, sensore (WorldView-2/3, Legion…), risoluzione nativa e fornitore di ogni acquisizione che copre l'area, con la quota di area di ciascuna; la data prevalente diventa la data della ripresa. Le riprese più vecchie si datano com'erano il giorno del download grazie all'archivio storico Wayback
 - Selettore d'area interattivo su mappa (Leaflet, incluso nel progetto) con mappa stradale Esri World Street Map, basemap satellitare opzionale e **ricerca luogo** per nome (Nominatim/OpenStreetMap, solo su richiesta esplicita)
-- **Coordinate in qualunque formato**: gradi decimali (anche con la virgola), gradi-primi-secondi, gradi e primi decimali, N/S/E/W/O o segno, UTM, MGRS e link di Google Maps/OpenStreetMap, convertiti nel browser senza richieste esterne; e **area da un solo punto**, che ne diventa il centro
+- **Coordinate in qualunque formato**: gradi decimali (anche con la virgola), gradi-primi-secondi, gradi e primi decimali, N/S/E/W/O o segno, forme compatte dei NOTAM, UTM, MGRS e link dei principali servizi di mappe, convertiti nel browser senza richieste esterne; e **area da un solo punto**, che ne diventa il centro
+- **Proporzioni reali**: ogni ripresa ha pixel quadrati in metri, a qualunque latitudine, e copre esattamente l'area chiesta. Quelle scaricate da versioni precedenti, stirate in orizzontale, sono mostrate, pubblicate ed esportate nelle proporzioni vere senza toccare i file
 - Possibilità di **ruotare l'area** prima dello scaricamento: la rotazione avviene nelle proporzioni reali del terreno, quindi la ripresa salvata coincide esattamente con il poligono mostrato sulla mappa, a qualunque latitudine
 - **Scaricamento pianificato guidato dai nuovi dati**: si scarica solo quando la fonte ha qualcosa di nuovo — un passaggio Sentinel-2 successivo all'ultimo con nuvole sull'area entro la soglia, un passaggio Sentinel-1 della stessa orbita, oppure un aggiornamento delle immagini Esri dell'area (riconosciuto dai metadati, senza scaricare) — con **alert** che riporta le date e la variazione rispetto alla ripresa precedente; pagina di gestione centralizzata di tutte le pianificazioni con badge d'errore nel menu
 
@@ -54,7 +84,9 @@ Il confronto non è una semplice sovrapposizione: le due immagini vengono prima 
   - **SSIM** per Sentinel. Si può anche scegliere a mano, insieme alla differenza assoluta.
 
   Fra i risultati, un avviso quando la percentuale non è affidabile: SSIM su riprese ad alta risoluzione, o variazione su gran parte dell'area.
-- Soglia di sensibilità manuale o automatica (Otsu), con preset rapidi (bassa/media/alta)
+- **Nuvole escluse** dal confronto fra riprese Sentinel-2: nuvole, ombre e cirri della classificazione del passaggio, con la quota di area non confrontata e un avviso se di una ripresa non sono note
+- **Riprese di dettaglio diverso** portate alla stessa nitidezza prima del confronto, così la trama dell'immagine più fine non risulta "cambiata"
+- Soglia di sensibilità manuale o automatica (Otsu, con un minimo misurato sotto cui due immagini uguali restano uguali), con preset rapidi (bassa/media/alta)
 - Pulizia morfologica e filtro per area minima, per scartare rumore fotografico e falsi positivi
 - Filtri di enhancement pre-analisi con **parametri regolabili**: bilanciamento del bianco, riduzione rumore (4 metodi + intensità), CLAHE (clip limit + tile), equalizzazione istogramma, correzione gamma, sharpening, desaturazione, contorni
 - Viste multiple: overlay differenze, heatmap, contorni (edge detection), maschera binaria, slider prima/dopo
@@ -68,7 +100,7 @@ Il confronto non è una semplice sovrapposizione: le due immagini vengono prima 
 - Regolazioni in tempo reale (luminosità, contrasto, saturazione, nitidezza, gamma) nel browser via filtri CSS/SVG; filtri avanzati elaborati dal servizio Python con gli stessi parametri granulari
 - **Sovrapposizione immagine** con manipolazione diretta sull'immagine: sposta (corpo), ridimensiona (angoli), inclina/skew (metà lato), ruota (maniglia in alto), opacità (guida in basso), tutte sincronizzate con gli slider; **chroma key** (trasparenza selettiva per colore, con sfumatura ai bordi)
 - **Misurazioni** distanza reale sul terreno (metri/pixel per asse, consapevoli della rotazione dell'area), con etichette, persistenti; calibrazione manuale se manca la scala geografica
-- **Stima altezza da ombra** (elevazione solare + lunghezza dell'ombra)
+- **Stima altezza da ombra** (elevazione solare + lunghezza dell'ombra): con l'ora dello scatto un valore; senza, l'intervallo per i passaggi possibili dei satelliti ottici, non un numero che sembra esatto
 - **Annotazioni vettoriali**: rettangolo, polilinea, poligono (vertici trascinabili), con colore ed etichetta, persistenti
 - **Barra di scala** sovrapposta "come su una cartina": adattiva allo zoom nella vista live, fissa nell'export
 - **Scarica quest'area in dettaglio**: da una ripresa Esri d'insieme, l'area selezionata col ritaglio viene riscaricata alla risoluzione nativa delle immagini indicata dai metadati Esri (spesso 0,3 m), con la stessa rotazione e, per le versioni storiche, la stessa versione dell'archivio
@@ -79,7 +111,7 @@ Il confronto non è una semplice sovrapposizione: le due immagini vengono prima 
 
 **Identificazione**
 - **Identificatore di velivoli dalle misure**: misuri apertura alare (o diametro del rotore) e lunghezza, e la piattaforma propone i tipi compatibili da una **tabella locale di 166 velivoli** militari e civili frequenti nelle basi (caccia, addestratori, bombardieri, trasporti e aerocisterne, sorveglianza, executive, linea, droni, elicotteri), con link alla scheda tecnica di ciascuno. La compatibilità tiene conto della risoluzione della ripresa; per i velivoli a geometria variabile si considera anche l'apertura ad ali a freccia, la configurazione tipica a terra; un filtro sulla **forma delle ali** (freccia, dritta, delta…) separa tipi di dimensioni simili. Tutto offline
-- **Rilevamento automatico** di aerei, elicotteri, navi, veicoli e altri oggetti con un modello di intelligenza artificiale che gira sul tuo server (YOLO11s-OBB, dataset DOTA): nessuna immagine lascia la piattaforma. Riquadri orientati disegnati sulla ripresa. Per ogni aereo, apertura e lunghezza misurate sulla **sagoma**, con l'ombra tolta: contorno, separazione dallo sfondo, asse di simmetria della fusoliera, spostamento dell'ombra stimato una volta per ripresa. Su A400M, C-17 e A330 l'errore medio è del 2,5–3%, contro il +15–25% dei lati del riquadro, che non dicono nemmeno quale sia l'apertura. Con queste misure i tipi compatibili mettono in cima quello giusto, o lo affiancano ai pochi tipi di dimensioni identiche. Dove la sagoma non è attendibile (sfondo misto, aereo coperto) lo dice e usa il riquadro. Con un clic diventano annotazioni con il tipo scelto. Per riprese dettagliate (fino a 2 m/pixel)
+- **Rilevamento automatico** di aerei, elicotteri, navi, veicoli e altri oggetti con un modello di intelligenza artificiale che gira sul tuo server (YOLO11s-OBB, dataset DOTA): nessuna immagine lascia la piattaforma. Riquadri orientati disegnati sulla ripresa. Per ogni aereo, apertura e lunghezza misurate sulla **sagoma**, con l'ombra tolta: contorno, separazione dallo sfondo, asse di simmetria della fusoliera, spostamento dell'ombra stimato una volta per ripresa. Su A400M, C-17 e A330 l'errore medio è del 2,5–3%, contro il +15–25% dei lati del riquadro, che non dicono nemmeno quale sia l'apertura. Con queste misure i tipi compatibili mettono in cima quello giusto, o lo affiancano ai pochi tipi di dimensioni identiche. Dove la sagoma non è attendibile (sfondo misto, aereo coperto, misure in disaccordo con il riquadro) lo dice e usa il riquadro. Con un clic diventano annotazioni con il tipo scelto. Per riprese dettagliate (fino a 2 m/pixel)
 - **Libreria visiva**: ogni velivolo che identifichi diventa un riferimento. Per ogni aereo o elicottero rilevato la piattaforma propone i tipi più simili per aspetto, non per misure ("👁 simile a: A400M 92%"), e segna con ★ il candidato per misure che è anche il più simile. Separa tipi di dimensioni quasi identiche, come A400M e B-1 ad ali aperte o A330 e 787.
   - Il ritaglio di ogni aereo è orientato lungo la fusoliera e a scala fissa in metri; DINOv2 gira in locale.
   - Su Brize Norton, con 7 riferimenti presi dalla ripresa del 2021, tutti gli A400M e gli A330 della ripresa di oggi hanno come più simile il tipo giusto.
@@ -90,13 +122,14 @@ Il confronto non è una semplice sovrapposizione: le due immagini vengono prima 
   - Un aereo di un altro tipo (A400M, A330, Eurofighter…) riceve comunque uno dei 20, a volte con probabilità alta. Per questo la ★ compare solo se il tipo è molto probabile **e** le misure della sagoma sono compatibili: su 42 aerei di riprese Esri reali (Mildenhall, Brize Norton) nessuna ★ sbagliata, nessun A330 o A400M scambiato per un tipo MAR20. È un indizio, non un verdetto.
 - **Due modelli di rilevamento**: "veloce" (di serie) e "accurato", con meno frammenti e doppioni ma circa tre volte più lento.
 - **Verifica e qualità del rilevamento**: per ogni oggetto trovato, ✓ conferma (con il tipo del velivolo), ✗ scarta, ✎ corregge classe e tipo; gli oggetti non trovati si aggiungono da un'annotazione. La pagina **Qualità del rilevamento** misura su queste verifiche:
-  - precisione e richiamo per classe;
+  - precisione e richiamo per classe, con gli oggetti non ancora giudicati contati a parte e l'intervallo che ne risulta;
   - precisione per fascia di confidenza, per scegliere la soglia;
   - quante volte il tipo vero è il primo o fra i primi tre dei compatibili, con le misure della sagoma, con quelle del riquadro e con la libreria visiva (usando solo riferimenti di altre riprese);
   - per il classificatore MAR20, quante ★ sono state date e quante erano giuste.
 
   Si ricalcola con il codice attuale, quindi ogni miglioramento si misura sugli stessi oggetti.
-- **Confronto per oggetti**: nel confronto fra due riprese, quali aerei, elicotteri, navi e veicoli sono **comparsi, spariti o rimasti** ("aerei: 5 comparsi, 9 spariti, 0 rimasti"). Usa il rilevamento automatico su entrambe le riprese, eseguito se manca. Gli oggetti sono abbinati per posizione, categoria e dimensioni. Le posizioni di B sono riportate su A con lo stesso allineamento delle immagini, quindi lo scarto di georeferenza fra fonti diverse non separa lo stesso oggetto. Le due riprese possono avere aree, rotazioni e risoluzioni diverse. Non risente di ombre, colori o trama del terreno. Elenco con zoom su ciascun oggetto, riquadri verdi e rossi sull'immagine, riepilogo nella didascalia e nel report esportato. Anche gli **alert dei download pianificati** riportano gli oggetti comparsi, spariti e rimasti rispetto alla ripresa precedente
+- **Le verifiche contano ovunque**: scarti, correzioni, aggiunte e tipi confermati entrano in storico dell'area, zone, confronti per oggetti, alert, report e didascalie, che dicono se i numeri sono verificati, verificati in parte o ancora del solo rilevatore. Con **verifica completa** una ripresa è dichiarata esaminata per intero: ciò che non è confermato conta come falso
+- **Confronto per oggetti**: nel confronto fra due riprese, quali aerei, elicotteri, navi e veicoli sono **comparsi, spariti o rimasti** ("aerei: 5 comparsi, 9 spariti, 0 rimasti"). Usa il rilevamento automatico su entrambe le riprese, eseguito se manca. Gli oggetti sono abbinati per posizione, categoria e dimensioni, con tolleranze misurate sulle differenze fra due rilevamenti degli stessi oggetti; fra due tipi confermati decide il tipo. Le posizioni di B sono riportate su A con lo stesso allineamento delle immagini, quindi lo scarto di georeferenza fra fonti diverse non separa lo stesso oggetto. Le due riprese possono avere aree, rotazioni e risoluzioni diverse. Non risente di ombre, colori o trama del terreno. Elenco con zoom su ciascun oggetto, riquadri verdi e rossi sull'immagine, riepilogo nella didascalia e nel report esportato. Anche gli **alert dei download pianificati** riportano gli oggetti comparsi, spariti e rimasti rispetto alla ripresa precedente
 - **Navi**:
   - **Scafo.** Lunghezza e larghezza misurate separando lo scafo dall'acqua (con l'ombra esclusa); banchine e navi affiancate sono segnalate e lì vale la sola lunghezza. Su Norfolk e Portsmouth: una portaerei classe Ford 340,7 × 80,8 m, due Type 45 155,3 × 21,5 e 148,1 × 23,0 m.
   - **Classi compatibili.** Da una **tabella locale di 202 classi navali** di 20 marine, con lunghezza, larghezza e, dove la voce la riporta, larghezza del ponte di volo dalle schede di Wikipedia, con voce e revisione citate per ogni classe. Le misure riducono i candidati a un gruppo (a ~155 m: Arleigh Burke, Type 45, Horizon...); l'identificazione resta dell'analista, che conferma la classe con ✓.
@@ -305,7 +338,7 @@ Apri il sito: verrai reindirizzato a `setup.php` per creare l'account operatore 
    - SSIM: si concentra sui cambi strutturali, adatta a Sentinel;
    - differenza assoluta: più veloce, più sensibile a variazioni di luce e colore non legate a cambiamenti reali.
 
-   In automatico la scelta dipende dalla risoluzione della ripresa.
+   In automatico la scelta dipende dal dettaglio reale delle riprese. Se è diverso, la più nitida viene prima portata al dettaglio dell'altra; le nuvole di Sentinel-2 e le zone senza dati restano fuori.
 4. **Soglia** — manuale o Otsu automatica.
 5. **Pulizia** — apertura/chiusura morfologica + filtro per area minima del blob, per scartare rumore fotografico e micro-disallineamenti residui.
 6. **Report grafico** — overlay in falso colore con bounding box numerate e cliccabili, heatmap, contorni, maschera binaria, slider prima/dopo.
@@ -321,7 +354,9 @@ Nel nuovo studio e nelle sezioni Copernicus ed Esri l'area si indica in tre modi
   - gradi e primi decimali: `37°24.46'N`;
   - emisfero con N/S/E/W (O = ovest), prima o dopo il numero, oppure il segno;
   - **UTM** (`33S 495000 4140000`) e **MGRS** (`33SVB1234567890`, di cui si prende il centro del quadrato);
-  - link di Google Maps, OpenStreetMap, Bing e `geo:`.
+  - forme compatte di NOTAM e carte: `372428N0145446E` · `37-24-28N 014-54-46E`;
+  - link di Google Maps e Google Earth, OpenStreetMap, Bing, Apple Maps, Yandex, Copernicus Browser, Zoom Earth, Wikimapia, Esri Wayback e `geo:`. Un link abbreviato va prima aperto nel browser.
+- **UTM e lettera S:** è la fascia 32–40° nord oppure l'emisfero sud. Dove il punto può essere entrambi la piattaforma lo dice; `21 SUD 400260 4257680` toglie il dubbio.
 - **Conversione:** tutto avviene nel browser, senza richieste esterne. Ogni campo viene riscritto in gradi decimali e sotto compare cosa è stato riconosciuto.
 - **Errori:** sono spiegati, per esempio una longitudine scritta in un campo Lat, e il campo si colora di rosso.
 - **Coppia in un solo campo:** riempie l'angolo di quel campo, sud-ovest per Min e nord-est per Max.
@@ -357,7 +392,7 @@ Nel nuovo studio e nelle sezioni Copernicus ed Esri l'area si indica in tre modi
 
 Le annotazioni sono forme vettoriali disegnabili a mano — **rettangolo, polilinea, poligono** (vertici trascinabili) — su qualunque vista, con colore, etichetta e note. Sono persistenti e legate alla ripresa/confronto. Le regioni rilevate automaticamente diventano annotazioni con un click ("✎ Annota"), preservando le coordinate esatte del rilevamento.
 
-Nella vista di analisi ripresa singola sono disponibili anche **misurazioni** di distanza reale sul terreno (persistenti, con etichette), la **stima di altezza da ombra** e una **barra di scala** sovrapponibile. Annotazioni, misurazioni e scala possono essere **incorporate a scelta** nelle immagini salvate o condivise.
+Nella vista di analisi ripresa singola sono disponibili anche **misurazioni** di distanza reale sul terreno (persistenti, con etichette), la **stima di altezza da ombra** (un intervallo, finché non si indica l'ora dello scatto) e una **barra di scala** sovrapponibile. Un'annotazione si sposta trascinandone il bordo; dentro se ne può disegnare un'altra. Annotazioni, misurazioni e scala possono essere **incorporate a scelta** nelle immagini salvate o condivise.
 
 ### Condivisione ed export
 
@@ -467,6 +502,8 @@ La piattaforma è completa per l'uso previsto. Il registro delle modifiche, con 
 - **Classi navali con le stesse misure:** navi di dimensioni simili (a ~150 m molte classi) restano un gruppo di candidati; l'identificazione finale è dell'analista.
 - **Classificatore MAR20:** conosce solo 20 tipi militari, soprattutto statunitensi e russi; per gli altri valgono misure e libreria visiva. I caccia sono il suo punto debole.
 - **Veicoli:** a 0,3–0,5 m/pixel il modello esatto non si riconosce. Le soglie delle classi di lunghezza sono da tarare sulle verifiche.
+- **Sagome dei velivoli:** oltre 0,5 m/pixel apertura e lunghezza possono risultare corte fino al 20%, e a volte scambiate fra loro.
+- **Nuvole:** la maschera c'è solo per i passaggi Sentinel-2 scaricati con questa versione o una successiva; per gli altri il confronto avvisa.
 - **Immagini Esri:** alcune basi sono sfocate dal fornitore (per esempio la base navale di Tolone).
 - **Misure di qualità:** precisione del rilevamento e dell'identificazione si misurano sulle verifiche dell'analista: la pagina **Qualità del rilevamento** dice quanto sono affidabili sui propri dati solo dopo alcune decine di verifiche.
 

@@ -186,11 +186,13 @@ final class DetectionReview
         return array_map([self::class, 'decode'], $stmt->fetchAll());
     }
 
-    /** Riprese con almeno una verifica: id => verifiche. */
-    public static function all(): array
+    /** Riprese (di uno studio, o tutte) con almeno una verifica: id => verifiche. */
+    public static function all(?int $studyId = null): array
     {
         $out = [];
-        foreach (Database::get()->query('SELECT * FROM detection_reviews ORDER BY capture_id, id')->fetchAll() as $row) {
+        $stmt = Database::get()->prepare('SELECT * FROM detection_reviews WHERE :s IS NULL OR study_id = :s ORDER BY capture_id, id');
+        $stmt->execute([':s' => $studyId]);
+        foreach ($stmt->fetchAll() as $row) {
             $out[(int) $row['capture_id']][] = self::decode($row);
         }
         return $out;

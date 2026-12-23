@@ -16,12 +16,17 @@
  * registration.py), che corregge anche lo scarto fra le georeferenze di
  * fonti diverse (spesso 5-15 m, quanto un'auto). Senza allineamento si
  * ripiega sulle coordinate geografiche (Capture::fracToLonLat). Le due
- * riprese possono avere aree, rotazioni e risoluzioni diverse. Due oggetti sono "lo stesso" (rimasto) se sono della stessa
- * categoria, entro una distanza che tiene conto degli scarti di georeferenza
- * fra fonti, e di dimensioni compatibili. Un velivolo spostato di qualche
- * decina di metri risulta quindi sparito da un posto e comparso in un altro,
- * e uno diverso nella stessa piazzola risulta sostituito (sparito + comparso)
- * se le dimensioni non tornano.
+ * riprese possono avere aree, rotazioni e risoluzioni diverse.
+ *
+ * "Rimasto" vuol dire stesso posto e misure compatibili (vedi radius e
+ * sameSize): può essere un altro esemplare dello stesso tipo, che dall'alto
+ * non si distingue. Un velivolo spostato di qualche metro risulta sparito da
+ * un posto e comparso in un altro, e uno di dimensioni diverse nella stessa
+ * piazzola risulta sostituito (sparito + comparso).
+ *
+ * Le verifiche dell'analista (VerifiedObjects) contano più del rilevatore:
+ * gli scartati non entrano, nemmeno quando il rilevatore ripete lo stesso
+ * errore nell'altra ripresa, e classe e tipo sono quelli confermati.
  */
 final class ObjectChange
 {
@@ -36,27 +41,48 @@ final class ObjectChange
         'small vehicle' => 'vehicle',
     ];
 
-    /** Distanza minima entro cui due oggetti possono essere lo stesso (scarti di georeferenza fra fonti). */
-    public const MIN_MATCH_M = 10.0;
+    /**
+     * Tolleranze, in metri e frazioni. Misurate rilevando due volte le stesse
+     * riprese (rumore, risoluzione al 70%, spostamento di mezzo pixel e
+     * oltre) e su riprese di anni diversi della stessa base, dopo
+     * l'allineamento: i centri degli stessi oggetti distano al più 3 m a 1,2
+     * m/pixel e 1,9 m a 0,2 m/pixel, le lunghezze differiscono al più del 10%.
+     * Prima erano 10 m e il 60%: in un parcheggio con tutte le auto cambiate
+     * ciascuna si abbinava a quella del posto accanto, e un F-16 passava per
+     * il Su-27 arrivato al suo posto.
+     */
+    private const ALIGNED_ERROR_M = 1.0;
+    /** Con le sole coordinate: scarto di georeferenza fra fonti diverse. */
+    private const COORDINATES_ERROR_M = 10.0;
+    private const POSITION_PIXELS = 2.0;
+    private const POSITION_LENGTH_FRACTION = 0.05;
+    /** Rapporto massimo fra le misure: sagoma e scafo misurati sull'oggetto, riquadro con margine e ombra. */
+    private const MEASURED_LENGTH_RATIO = 1.2;
+    private const MEASURED_WIDTH_RATIO = 1.3;
+    private const BOX_LENGTH_RATIO = 1.3;
+    private const BOX_WIDTH_RATIO = 1.4;
 
-    /** Oltre il raggio minimo, la distanza ammessa è questa frazione della lunghezza dell'oggetto. */
-    public const MATCH_LENGTH_FRACTION = 0.5;
+    /** Correlazione minima perché un allineamento dalle sole coordinate valga come riuscito (ECC_MIN_CORRELATION in registration.py). */
+    private const MIN_GEO_CONFIDENCE = 0.5;
 
-    /** Rapporto massimo fra le lunghezze di due oggetti abbinati. */
-    public const MAX_SIZE_RATIO = 1.6;
+    /** Versione delle regole: cambiandola, i confronti salvati si ricalcolano (vedi refresh). */
+    private const RULES = 3;
 
     /** Margine (frazione) entro il bordo dell'altra ripresa perché un oggetto conti come "nell'area comune". */
     private const EDGE_MARGIN = 0.01;
 
     /**
      * @param array $captureA, $captureB righe di captures
-     * @param array $detA, $detB rilevamenti (Detection::forCapture) delle due riprese
+     * @param array $detA, $detB rilevamenti delle due riprese, corretti con le
+     *        verifiche (VerifiedObjects::forCapture) o grezzi
      * @param array|null $bToA omografia 3×3 fra frazioni di B e di A
      *        (registration.b_to_a del confronto), null se le immagini non
      *        sono state allineate
+     * @param bool $refined false se la trasformazione viene dalle sole
+     *        coordinate (vedi imagesAligned): posizioni meno precise
      * @return array{available:bool, reason?:string, confidence?:float, counts?:array, objects?:array, notes?:array, positions?:string}
      */
-    public static function compare(array $captureA, array $captureB, array $detA, array $detB, ?array $bToA = null): array
+    public static function compare(array $captureA, array $captureB, array $detA, array $detB, ?array $bToA = null, bool $refined = true): array
     {
         $geoA = Capture::resolveGeoRef($captureA);
         $geoB = Capture::resolveGeoRef($captureB);
@@ -67,6 +93,7 @@ final class ObjectChange
         if (!$geoA || (!$bToA && !$geoB)) {
             return ['available' => false, 'reason' => 'Servono riprese georiferite: senza coordinate non si può sapere dove si trovano gli oggetti dell\'una nell\'altra.'];
         }
+        $aligned = $bToA && $refined;
         // Da frazioni di B a frazioni di A, e viceversa: con l'allineamento
         // delle immagini se c'è, altrimenti con le coordinate.
         $bToAFn = $bToA
@@ -79,16 +106,19 @@ final class ObjectChange
 
         // Stessa soglia di confidenza per le due riprese: con soglie diverse
         // gli oggetti incerti risulterebbero comparsi o spariti solo perché
-        // tenuti da una parte e scartati dall'altra.
+        // tenuti da una parte e scartati dall'altra. Quelli sotto la soglia
+        // restano come riscontro: un aereo a 0,30 in A e a 0,55 in B c'era già.
         $confidence = max((float) $detA['confidence'], (float) $detB['confidence']);
         $notes = [];
         if ((bool) ($detA['small_objects'] ?? false) !== (bool) ($detB['small_objects'] ?? false)) {
             $notes[] = 'Rilevamenti eseguiti con impostazioni diverse ("oggetti piccoli" solo su una delle due riprese): gli oggetti piccoli possono risultare comparsi o spariti per questo.';
         }
-
-        if (!$bToA) {
-            $notes[] = 'Posizioni dalle sole coordinate (immagini non allineate): fra fonti diverse possono differire di qualche metro, e oggetti vicini fra loro possono risultare comparsi e spariti.';
+        if (!$aligned) {
+            $notes[] = 'Posizioni dalle sole coordinate (immagini non allineate fra loro): fra fonti diverse possono differire di una decina di metri. Oggetti vicini fra loro, come le auto di un parcheggio, possono risultare rimasti al posto di un altro, o comparsi e spariti senza essersi mossi.';
         }
+        // Dettaglio reale peggiore fra le due: decide quanto sono precise posizioni e misure.
+        $mpp = max(Detection::resolution($captureA) ?? 0.0, Detection::resolution($captureB) ?? 0.0);
+
         // Tutto nel sistema di A: A così com'è, B riportata su A.
         $objsA = self::prepare($detA, $identity, $aToBFn, $geoA, $confidence);
         $objsB = self::prepare($detB, $bToAFn, $identity, $geoA, $confidence);
@@ -101,20 +131,14 @@ final class ObjectChange
                 continue;
             }
             foreach ($objsB as $j => $b) {
-                if (!$b['common'] || $a['group'] !== $b['group']) {
+                if (!$b['common'] || $a['group'] !== $b['group']
+                    || ($a['weak'] && $b['weak'] && !$a['verified'] && !$b['verified'])) {
                     continue;
                 }
                 $dist = self::distanceM($a['lonlat'], $b['lonlat']);
-                $lenA = $a['size_m'][0] ?? null;
-                $lenB = $b['size_m'][0] ?? null;
-                $radius = max(self::MIN_MATCH_M, self::MATCH_LENGTH_FRACTION * max($lenA ?? 0, $lenB ?? 0));
-                if ($dist > $radius) {
-                    continue;
+                if ($dist <= self::radius($a, $b, $mpp, $aligned) && self::sameObject($a, $b, $mpp)) {
+                    $pairs[] = [$dist, $i, $j];
                 }
-                if ($lenA && $lenB && max($lenA, $lenB) / max(0.1, min($lenA, $lenB)) > self::MAX_SIZE_RATIO) {
-                    continue;
-                }
-                $pairs[] = [$dist, $i, $j];
             }
         }
         usort($pairs, fn($p, $q) => $p[0] <=> $q[0]);
@@ -127,15 +151,40 @@ final class ObjectChange
             $matchedA[$i] = $matchedB[$j] = true;
             $objects[] = self::entry('unchanged', $objsA[$i], $objsB[$j], round($dist, 1));
         }
-        foreach ($objsA as $i => $a) {
-            if ($a['common'] && !isset($matchedA[$i])) {
-                $objects[] = self::entry('disappeared', $a, null, null);
+        $knownFalse = $unsure = 0;
+        foreach ([['disappeared', $objsA, $matchedA, $detB, $bToAFn], ['appeared', $objsB, $matchedB, $detA, $identity]] as [$status, $objs, $matched, $other, $toA]) {
+            $falseHere = self::rejected($other, $toA, $geoA);
+            foreach ($objs as $k => $o) {
+                if (!$o['common'] || isset($matched[$k])) {
+                    continue;
+                }
+                if (!$o['verified'] && self::isKnownFalse($o, $falseHere, $mpp, $aligned)) {
+                    // Il rilevatore ripete nell'altra ripresa un errore che
+                    // l'analista ha già scartato: non è comparso né sparito.
+                    $knownFalse += $o['weak'] ? 0 : 1;
+                    continue;
+                }
+                if ($o['weak']) {
+                    // Il rilevatore da solo non l'avrebbe trovato: se manca
+                    // dall'altra parte può essergli sfuggito anche lì. Conta
+                    // solo se l'altra ripresa è verificata per intero.
+                    if (!$o['verified']) {
+                        continue;
+                    }
+                    if (empty($other['verification']['complete'])) {
+                        $unsure++;
+                        continue;
+                    }
+                }
+                $objects[] = $status === 'appeared' ? self::entry($status, null, $o, null) : self::entry($status, $o, null, null);
             }
         }
-        foreach ($objsB as $j => $b) {
-            if ($b['common'] && !isset($matchedB[$j])) {
-                $objects[] = self::entry('appeared', null, $b, null);
-            }
+        if ($knownFalse) {
+            $notes[] = $knownFalse . ($knownFalse === 1 ? ' oggetto non contato: è' : ' oggetti non contati: sono') . ' dove nell\'altra ripresa hai già scartato un falso.';
+        }
+        if ($unsure) {
+            $notes[] = $unsure . ($unsure === 1 ? ' oggetto confermato da te ma non trovato' : ' oggetti confermati da te ma non trovati')
+                . ' dal rilevatore non ha' . ($unsure === 1 ? '' : 'nno') . ' riscontro nell\'altra ripresa, che non è verificata per intero: non contat' . ($unsure === 1 ? 'o' : 'i') . '.';
         }
 
         // Prima i cambiamenti, poi per classe e da sinistra in alto.
@@ -152,7 +201,7 @@ final class ObjectChange
             $counts[$o['class']] ??= ['appeared' => 0, 'disappeared' => 0, 'unchanged' => 0];
             $counts[$o['class']][$o['status']]++;
         }
-        $outside = count(array_filter($objsA, fn($o) => !$o['common'])) + count(array_filter($objsB, fn($o) => !$o['common']));
+        $outside = count(array_filter(array_merge($objsA, $objsB), fn($o) => !$o['common'] && (!$o['weak'] || $o['verified'])));
         if ($outside) {
             $notes[] = $outside . ' oggett' . ($outside === 1 ? 'o' : 'i') . ' fuori dall\'area ripresa in entrambe le date, non confrontat' . ($outside === 1 ? 'o' : 'i') . '.';
         }
@@ -163,10 +212,88 @@ final class ObjectChange
             'counts' => $counts,
             'objects' => $objects,
             'notes' => $notes,
-            'positions' => $bToA ? 'alignment' : 'coordinates',
+            'positions' => $aligned ? 'alignment' : 'coordinates',
+            // Entrambe le riprese verificate per intero dall'analista.
+            'verified' => !empty($detA['verification']['complete']) && !empty($detB['verification']['complete']),
         ];
         $result['summary'] = self::summary($result);
         return $result;
+    }
+
+    /**
+     * L'allineamento di un confronto poggia sulle immagini, e non solo sulle
+     * coordinate salvate? Con il metodo "geo" la rifinitura sulle immagini non
+     * ha migliorato nulla: o erano già a posto (correlazione alta), o non si
+     * somigliano abbastanza per dirlo.
+     */
+    public static function imagesAligned(array $registration): bool
+    {
+        return !empty($registration['b_to_a'])
+            && (($registration['method'] ?? '') !== 'geo' || (float) ($registration['confidence'] ?? 0) >= self::MIN_GEO_CONFIDENCE);
+    }
+
+    /** Confronto fra due riprese con gli oggetti verificati e l'impronta per refresh. */
+    public static function forCaptures(array $captureA, array $captureB, array $detA, array $detB, array $registration): array
+    {
+        $r = self::compare($captureA, $captureB, VerifiedObjects::forCapture($captureA, $detA), VerifiedObjects::forCapture($captureB, $detB),
+            $registration['b_to_a'] ?? null, self::imagesAligned($registration));
+        return $r + ['stamp' => self::stamp((int) $captureA['id'], (int) $captureB['id'])];
+    }
+
+    /**
+     * Confronto salvato con gli oggetti aggiornati: li ricalcola (e li salva)
+     * se da allora l'analista ha verificato qualcosa, se il rilevamento di una
+     * delle riprese è stato rifatto o se sono cambiate le regole. Così ciò che
+     * si legge, si esporta e si pubblica corrisponde sempre alle verifiche.
+     * Se una ripresa o un rilevamento non c'è più, resta com'era.
+     */
+    public static function refresh(array $comparison): array
+    {
+        $old = json_decode($comparison['objects_json'] ?? '', true);
+        if (!is_array($old) || empty($old['available'])) {
+            return $comparison;
+        }
+        [$idA, $idB] = [(int) $comparison['capture_a_id'], (int) $comparison['capture_b_id']];
+        if (($old['stamp'] ?? null) === self::stamp($idA, $idB)) {
+            return $comparison;
+        }
+        [$a, $b, $detA, $detB] = [Capture::find($idA), Capture::find($idB), Detection::forCapture($idA), Detection::forCapture($idB)];
+        if (!$a || !$b || !$detA || !$detB) {
+            return $comparison;
+        }
+        try {
+            $new = self::forCaptures($a, $b, $detA, $detB, json_decode($comparison['registration_json'] ?? '', true) ?: []);
+        } catch (Throwable $e) {
+            // Un dato salvato in forma inattesa non deve rendere illeggibile lo studio.
+            error_log('OrbitalEye: oggetti del confronto ' . $comparison['id'] . ' non aggiornati: ' . $e->getMessage());
+            return $comparison;
+        }
+        if (empty($new['available'])) {
+            return $comparison;
+        }
+        $comparison['objects_json'] = json_encode($new);
+        Database::get()->prepare('UPDATE comparisons SET objects_json = :o WHERE id = :id')
+            ->execute([':o' => $comparison['objects_json'], ':id' => (int) $comparison['id']]);
+        return $comparison;
+    }
+
+    /** Impronta di ciò da cui dipende il risultato: regole, rilevamenti e verifiche delle due riprese. */
+    private static function stamp(int $idA, int $idB): string
+    {
+        $db = Database::get();
+        $parts = [self::RULES];
+        foreach ([$idA, $idB] as $id) {
+            foreach ([
+                'SELECT id, created_at FROM detections WHERE capture_id = ? ORDER BY id DESC LIMIT 1',
+                'SELECT id, verdict, class, type_name, center_x, center_y FROM detection_reviews WHERE capture_id = ? ORDER BY id',
+                'SELECT complete FROM capture_reviews WHERE capture_id = ?',
+            ] as $sql) {
+                $stmt = $db->prepare($sql);
+                $stmt->execute([$id]);
+                $parts[] = $stmt->fetchAll(PDO::FETCH_NUM);
+            }
+        }
+        return sha1(json_encode($parts));
     }
 
     /**
@@ -177,13 +304,12 @@ final class ObjectChange
      * Le eccezioni del rilevamento (rilevatore assente o occupato) passano al
      * chiamante, che le registra senza perdere l'alert.
      *
-     * @param array|null $bToA registration.b_to_a del confronto fra le due
+     * @param array $registration registration del confronto fra le due
      */
-    public static function alertLine(array $previous, array $new, ?array $bToA): ?string
+    public static function alertLine(array $previous, array $new, array $registration): ?string
     {
         foreach ([$previous, $new] as $c) {
-            $mpp = Detection::resolveMpp($c);
-            if (!$mpp || ($mpp['mpp_x'] + $mpp['mpp_y']) / 2 > Detection::MAX_MPP) {
+            if (!Detection::resolveMpp($c) || Detection::resolution($c) > Detection::MAX_MPP) {
                 return null;
             }
         }
@@ -195,7 +321,7 @@ final class ObjectChange
             }
             $dets[] = $det;
         }
-        $r = self::compare($previous, $new, $dets[0], $dets[1], $bToA);
+        $r = self::forCaptures($previous, $new, $dets[0], $dets[1], $registration);
         if (empty($r['available'])) {
             return null;
         }
@@ -233,17 +359,15 @@ final class ObjectChange
     private static function prepare(array $det, callable $toA, callable $toOther, array $geoA, float $confidence): array
     {
         $out = [];
-        $point = fn($p) => is_array($p) && count($p) >= 2 && is_numeric($p[0]) && is_numeric($p[1]);
         foreach ($det['result']['objects'] ?? [] as $o) {
-            if (!is_array($o) || !isset(self::CLASSES[$o['class'] ?? '']) || (float) ($o['confidence'] ?? 0) < $confidence
-                || !$point($o['center'] ?? null)) {
+            if (!is_array($o) || !isset(self::CLASSES[$o['class'] ?? '']) || !self::isPoint($o['center'] ?? null)) {
                 continue;
             }
             [$cx, $cy] = $toA((float) $o['center'][0], (float) $o['center'][1]);
             [$ox, $oy] = $toOther($cx, $cy);
             $polygon = [];
             foreach (is_array($o['polygon'] ?? null) ? $o['polygon'] : [] as $p) {
-                if ($point($p)) {
+                if (self::isPoint($p)) {
                     [$px, $py] = $toA((float) $p[0], (float) $p[1]);
                     $polygon[] = [round($px, 6), round($py, 6)];
                 }
@@ -252,8 +376,14 @@ final class ObjectChange
                 'class' => $o['class'],
                 'label' => $o['label'] ?? $o['class'],
                 'group' => self::CLASSES[$o['class']],
-                'confidence' => (float) $o['confidence'],
+                'confidence' => (float) ($o['confidence'] ?? 0),
+                // Sotto la soglia comune, o aggiunto dall'analista: vale come
+                // riscontro ma da solo non fa un cambiamento.
+                'weak' => !empty($o['added']) || (float) ($o['confidence'] ?? 0) < $confidence,
+                'verified' => !empty($o['verified']),
+                'type' => $o['type_name'] ?? null,
                 'size_m' => $o['size_m'] ?? null,
+                'measured' => self::measured($o),
                 'candidate' => $o['candidates'][0]['name'] ?? null,
                 'n' => $o['n'] ?? null,
                 'lonlat' => Capture::fracToLonLat($geoA, $cx, $cy),
@@ -263,6 +393,83 @@ final class ObjectChange
             ];
         }
         return $out;
+    }
+
+    private static function isPoint($p): bool
+    {
+        return is_array($p) && count($p) >= 2 && is_numeric($p[0] ?? null) && is_numeric($p[1] ?? null);
+    }
+
+    /** Falsi scartati di una ripresa, nel sistema di A: posizione e misure. */
+    private static function rejected(array $det, callable $toA, array $geoA): array
+    {
+        $out = [];
+        foreach ($det['rejected'] ?? [] as $r) {
+            if (self::isPoint($r['center'] ?? null)) {
+                [$x, $y] = $toA((float) $r['center'][0], (float) $r['center'][1]);
+                $out[] = ['lonlat' => Capture::fracToLonLat($geoA, $x, $y), 'size_m' => $r['size_m'] ?? null, 'measured' => null, 'type' => null];
+            }
+        }
+        return $out;
+    }
+
+    private static function isKnownFalse(array $o, array $rejected, float $mpp, bool $aligned): bool
+    {
+        foreach ($rejected as $r) {
+            // Senza misure non si può dire che sia la stessa cosa.
+            if ($o['size_m'] && $r['size_m'] && self::distanceM($o['lonlat'], $r['lonlat']) <= self::radius($o, $r, $mpp, $aligned) && self::sameObject($o, $r, $mpp)) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    /** Distanza massima fra i centri dello stesso oggetto nelle due riprese, in metri. */
+    private static function radius(array $a, array $b, float $mpp, bool $aligned): float
+    {
+        $r = self::ALIGNED_ERROR_M + self::POSITION_PIXELS * $mpp
+            + self::POSITION_LENGTH_FRACTION * max($a['size_m'][0] ?? 0, $b['size_m'][0] ?? 0);
+        return $aligned ? $r : max(self::COORDINATES_ERROR_M, $r);
+    }
+
+    /** Misure prese sull'oggetto e non sul riquadro: apertura e lunghezza dalla sagoma, lunghezza e larghezza dello scafo. */
+    private static function measured(array $o): ?array
+    {
+        foreach ([['silhouette', 'span_m', 'length_m'], ['hull', 'length_m', 'beam_m']] as [$k, $m, $n]) {
+            if (($o[$k]['quality'] ?? '') === 'ok' && !empty($o[$k][$m]) && !empty($o[$k][$n])) {
+                // Prima il lato lungo: la sagoma a volte scambia apertura e
+                // lunghezza (sullo stesso C-130: 41 × 30 e 30 × 42).
+                $sides = [(float) $o[$k][$m], (float) $o[$k][$n]];
+                rsort($sides);
+                return $sides;
+            }
+        }
+        return null;
+    }
+
+    /**
+     * Due oggetti nello stesso posto possono essere lo stesso? Decide il tipo
+     * se l'analista lo ha indicato per entrambi, altrimenti le misure: quelle
+     * dell'oggetto se ci sono in tutte e due le riprese, se no i lati del
+     * riquadro. Il margine cresce quando i pixel sono grandi rispetto
+     * all'oggetto. Senza misure basta la posizione.
+     */
+    private static function sameObject(array $a, array $b, float $mpp): bool
+    {
+        if ($a['type'] && $b['type']) {
+            return TypeClassifier::sameType($a['type'], $b['type']) || TypeClassifier::sameType($b['type'], $a['type']);
+        }
+        [$sa, $sb, $limits] = $a['measured'] && $b['measured']
+            ? [$a['measured'], $b['measured'], [self::MEASURED_LENGTH_RATIO, self::MEASURED_WIDTH_RATIO]]
+            : [$a['size_m'], $b['size_m'], [self::BOX_LENGTH_RATIO, self::BOX_WIDTH_RATIO]];
+        foreach ($limits as $k => $limit) {
+            $x = (float) ($sa[$k] ?? 0);
+            $y = (float) ($sb[$k] ?? 0);
+            if ($x > 0 && $y > 0 && max($x, $y) / min($x, $y) > $limit + 2 * $mpp / min($x, $y)) {
+                return false;
+            }
+        }
+        return true;
     }
 
     /** @return float[] punto trasformato da un'omografia 3×3 */
@@ -312,6 +519,9 @@ final class ObjectChange
             // studio, che incorpora tutti i confronti; per loro basta il centro.
             'polygon' => $status === 'unchanged' ? [] : $main['polygon'],
             'size_m' => $main['size_m'],
+            // Tipo confermato dall'analista; il primo compatibile per misure è solo un indizio.
+            'type' => $main['type'],
+            'verified' => $main['verified'],
             'candidate' => $main['candidate'],
             'confidence' => $main['confidence'],
             'a_n' => $a['n'] ?? null,

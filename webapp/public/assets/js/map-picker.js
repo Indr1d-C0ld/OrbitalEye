@@ -280,7 +280,9 @@ function initMapPicker(mapDivId, fields, toggles) {
     paintRect(bounds);
     boundsToFields(bounds);
   });
-  map.on('mouseup', () => {
+  // Sul documento e non solo sulla mappa: rilasciando il pulsante fuori, il
+  // disegno restava aperto e l'area cambiava ancora passandoci sopra.
+  document.addEventListener('mouseup', () => {
     if (drawing) afterDraw();
     drawing = false;
   });

@@ -258,26 +258,76 @@ function renderJobStatus(statusEl, job) {
   statusEl.appendChild(document.createTextNode(' ' + (job.message || 'In corso…')));
 }
 
+// Lavori che questa pagina sta seguendo: finché ce ne sono, non si ricarica da sola.
+let followedJobs = 0;
+
+// Ricarica la pagina per mostrare ciò che è appena arrivato. Se è in corso un
+// altro lavoro non lo fa (si perderebbe l'avanzamento, e con un confronto anche
+// il risultato a schermo): lascia un pulsante e restituisce false.
+function reloadWhenFree(statusEl, message, delayMs = 400) {
+  if (followedJobs === 0) {
+    statusEl.textContent = message + ' Ricarico la pagina...';
+    setTimeout(() => window.location.reload(), delayMs);
+    return true;
+  }
+  statusEl.textContent = message + ' C\'è un altro lavoro in corso: aggiorna la pagina quando è finito. ';
+  const btn = document.createElement('button');
+  btn.type = 'button';
+  btn.className = 'btn btn-sm';
+  btn.textContent = '↻ Aggiorna la pagina';
+  btn.addEventListener('click', () => window.location.reload());
+  statusEl.appendChild(btn);
+  return false;
+}
+
 // Attende la fine di un lavoro già avviato; restituisce il risultato o
 // lancia un errore con il messaggio del server.
 async function waitJob(job, statusEl) {
+  followedJobs++;
+  try {
+    return await followJob(job, statusEl);
+  } finally {
+    followedJobs--;
+  }
+}
+
+// Senza risposta si continua a provare, sempre più di rado: il lavoro va
+// avanti sul server. Prima dopo dieci secondi di rete assente (il portatile
+// che si sospende, il server che riparte) la pagina lo dava per fallito.
+const JOB_RETRY_MAX_MS = 15000;
+const JOB_RETRY_FOR_MS = 15 * 60000;
+
+async function followJob(job, statusEl) {
   let current = job;
-  let failures = 0;
+  let wait = 1000;
+  let lostSince = null;
   for (;;) {
     if (current.status === 'done') return current.result;
     if (current.status === 'error') throw new Error(current.error || 'Lavoro non riuscito');
     renderJobStatus(statusEl, current);
-    await new Promise((r) => setTimeout(r, 1000));
+    if (lostSince !== null && statusEl) {
+      statusEl.appendChild(document.createTextNode(' — connessione persa, riprovo: il lavoro continua sul server.'));
+    }
+    await new Promise((r) => setTimeout(r, wait));
+    let gone = null; // risposta che non cambierà riprovando
     try {
       const res = await fetch('api/jobs.php?id=' + encodeURIComponent(current.id));
       const data = await res.json();
-      if (!res.ok) throw new Error(data.error || 'Errore');
+      if (!res.ok) {
+        const error = new Error(data.error || 'Errore ' + res.status);
+        if (res.status >= 400 && res.status < 500) gone = error;
+        throw error;
+      }
       current = data.job;
-      failures = 0;
+      lostSince = null;
+      wait = 1000;
     } catch (err) {
-      // Qualche errore di rete passeggero non deve far perdere il lavoro,
-      // che intanto continua sul server.
-      if (++failures >= 10) throw new Error('impossibile seguire il lavoro: ' + err.message);
+      if (gone) throw gone; // lavoro eliminato, sessione scaduta
+      lostSince ??= Date.now();
+      if (Date.now() - lostSince > JOB_RETRY_FOR_MS) {
+        throw new Error('impossibile seguire il lavoro (' + err.message + '): può essere finito lo stesso, aggiorna la pagina.');
+      }
+      wait = Math.min(JOB_RETRY_MAX_MS, wait * 1.5);
     }
   }
 }

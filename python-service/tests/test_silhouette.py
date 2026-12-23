@@ -96,6 +96,16 @@ class SilhouetteTest(unittest.TestCase):
         self.assertEqual(r["objects"][0]["quality"], "bassa")
         self.assertIn("bordo", r["objects"][0]["reason"])
 
+    def test_misure_contro_il_riquadro(self):
+        """Coppie misurate sulle riprese reali: sagoma, lati del riquadro."""
+        for measured, box, fits in (
+            ((40.8, 30.0), (43.5, 33.6), True), ((30.0, 41.9), (43.6, 34.9), True),  # C-130, assi scambiati
+            ((40.1, 41.1), (42.4, 36.9), True), ((28.2, 59.3), (68.9, 32.5), True),
+            ((18.2, 39.4), (41.8, 33.3), False),  # un'ala persa sul piazzale
+            ((31.8, 8.7), (47.8, 43.8), False), ((25.0, 43.0), (55.4, 51.9), False),
+        ):
+            self.assertEqual(sil.fits_box(measured, box), fits, (measured, box))
+
     def test_macchia_non_attendibile(self):
         img = np.full((500, 500, 3), (190, 196, 200), np.uint8)
         cv2.ellipse(img, (250, 250), (90, 70), 0, 0, 360, (60, 140, 60), -1)

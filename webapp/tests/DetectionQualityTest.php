@@ -107,7 +107,7 @@ test('qualità: posizione del tipo vero dalla sagoma e dal riquadro', function (
 
 test('alert del cron: nessuna riga per riprese troppo poco dettagliate', function () {
     $coarse = ['id' => 1, 'study_id' => test_study(), 'width' => 100, 'height' => 100, 'meta_json' => json_encode(['bbox' => [10.0, 45.0, 10.1, 45.1]])];
-    assert_same(null, ObjectChange::alertLine($coarse, $coarse, null));
+    assert_same(null, ObjectChange::alertLine($coarse, $coarse, []));
 });
 
 test('verifica: un veicolo segnato sotto l\'ala non sostituisce la verifica dell\'aereo', function () {

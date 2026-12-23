@@ -84,18 +84,22 @@ final class EsriImageryMetadata
         $candidates = self::layersFrom($service['layers'], $mpp);
         $width = $maxLon - $minLon;
 
-        $lastError = null;
         foreach ($candidates as $layer) {
             // Il servizio restituisce occasionalmente errori spuri ("Layer not
-            // found" su un livello che un istante dopo risponde): un secondo
-            // tentativo, poi si prova il livello successivo invece di fallire.
+            // found" su un livello che un istante dopo risponde): si ritenta, e se
+            // l'errore resta ci si ferma. Passare al livello successivo, come si
+            // faceva prima, dava la data di un'ALTRA immagine: i livelli più
+            // grossolani descrivono fonti diverse. Meglio nessuna data (si
+            // recupera con cli/refresh_esri_metadata.php) che una sbagliata.
             $features = null;
-            for ($attempt = 0; $attempt < 2 && $features === null; $attempt++) {
+            for ($attempt = 0; $features === null; $attempt++) {
                 try {
                     $features = self::fetchFeatures($serviceUrl, $layer['id'], [$minLon, $minLat, $maxLon, $maxLat], $width / 400);
                 } catch (EsriImageryMetadataException $e) {
-                    $lastError = $e;
-                    usleep(400000);
+                    if ($attempt >= 2) {
+                        throw $e;
+                    }
+                    usleep(self::$http ? 0 : 400000 * ($attempt + 1));
                 }
             }
             if (!$features) {
@@ -119,7 +123,7 @@ final class EsriImageryMetadata
                 'date_max' => max($dates),
             ];
         }
-        throw $lastError ?? new EsriImageryMetadataException('Nessun metadato di acquisizione disponibile per quest\'area.');
+        throw new EsriImageryMetadataException('Nessun metadato di acquisizione disponibile per quest\'area.');
     }
 
     /**
@@ -154,6 +158,39 @@ final class EsriImageryMetadata
             ];
         }
         return $result;
+    }
+
+    /**
+     * Acquisizioni che compongono una ripresa GIÀ in archivio (o una copia o un
+     * ritaglio): non quelle del mosaico di oggi, ma della versione da cui
+     * l'immagine viene — la versione Wayback scelta, o il mosaico in vigore il
+     * giorno del download.
+     *
+     * Prima il ritaglio di una ripresa storica interrogava il servizio corrente:
+     * un'immagine del febbraio 2024 risultava del marzo 2026.
+     */
+    public static function forCapture(array $capture): array
+    {
+        $geo = Capture::resolveGeoRef($capture);
+        $mpp = Capture::resolveMpp($capture);
+        if (!$geo || !$mpp) {
+            throw new EsriImageryMetadataException('Area o scala della ripresa non note.');
+        }
+        $area = $geo['bbox'];
+        if (abs($geo['rotation']) >= 0.01) {
+            $own = json_decode($capture['meta_json'] ?? '', true) ?: [];
+            $area = $own['fetch_aabb'] ?? ImageRotateCrop::enclosingBbox($geo['bbox'], $geo['rotation']);
+        }
+        $release = 0;
+        $fetchedAt = null;
+        foreach (Capture::chain($capture) as [$c, $meta]) {
+            $release = $release ?: (int) ($meta['wayback']['release'] ?? 0);
+            $fetchedAt = $fetchedAt ?? (!empty($meta['fetched_at']) ? substr((string) $meta['fetched_at'], 0, 10) : null);
+        }
+        if ($release) {
+            return EsriWayback::imageryFor($release, $area, $mpp['mpp_x']);
+        }
+        return $fetchedAt ? self::queryAsOf($area, $mpp['mpp_x'], $fetchedAt) : self::query($area, $mpp['mpp_x']);
     }
 
     public const WAYBACK_CONFIG = 'https://s3-us-west-2.amazonaws.com/config.maptiles.arcgis.com/waybackconfig.json';
@@ -390,8 +427,14 @@ final class EsriImageryMetadata
         return $s / 2;
     }
 
+    /** Sostituisce la rete nei test: fn(string $url): array. */
+    public static ?Closure $http = null;
+
     private static function getJson(string $url): array
     {
+        if (self::$http) {
+            return (self::$http)($url);
+        }
         $ch = curl_init($url);
         curl_setopt_array($ch, [
             CURLOPT_RETURNTRANSFER => true,

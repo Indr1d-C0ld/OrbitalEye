@@ -122,8 +122,8 @@ def fetch_esri(req: EsriFetchRequest):
         "relative_path": f"raw/{filename}",
         "source": "esri-world-imagery",
         # bbox effettivamente coperta dall'immagine (può differire da quella
-        # richiesta se ArcGIS ha dovuto adattarne il rapporto d'aspetto —
-        # vedi _adjust_bbox_to_aspect in esri_client.py): è questa che va
+        # richiesta per l'arrotondamento a pixel interi, o se le dimensioni
+        # chieste non sono proporzionate — vedi fit_bbox_to_size): è questa che va
         # salvata come riferimento geografico della ripresa.
         "bbox": adjusted_bbox,
         "fetched_at": datetime.utcnow().isoformat() + "Z",

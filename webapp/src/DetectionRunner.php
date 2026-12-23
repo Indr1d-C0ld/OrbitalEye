@@ -66,11 +66,13 @@ final class DetectionRunner
         $mppX = $mpp ? (float) $mpp['mpp_x'] : null;
         $mppY = $mpp ? (float) $mpp['mpp_y'] : null;
         $mppMean = $mpp ? ($mppX + $mppY) / 2 : null;
-        if ($mppMean !== null && $mppMean > Detection::MAX_MPP) {
-            throw new DetectionException(sprintf(
-                'Risoluzione troppo bassa per il rilevamento (%s m/pixel): il modello riconosce oggetti in immagini fra circa 0,1 e 1 m/pixel. Usa una ripresa più dettagliata (Esri, area più piccola).',
-                str_replace('.', ',', (string) round($mppMean, 1))
-            ), 400);
+        $resolution = Detection::resolution($capture);
+        if ($resolution !== null && $resolution > Detection::MAX_MPP) {
+            $num = str_replace('.', ',', (string) round($resolution, 1));
+            throw new DetectionException($mppMean !== null && $mppMean <= Detection::MAX_MPP
+                // Prima il rilevamento partiva comunque, su un ingrandimento.
+                ? "Le immagini di quest'area hanno un dettaglio reale di $num m: ingrandirle non aggiunge nulla da riconoscere. Il modello lavora fra circa 0,1 e 1 m."
+                : "Risoluzione troppo bassa per il rilevamento ($num m/pixel): il modello riconosce oggetti in immagini fra circa 0,1 e 1 m/pixel. Usa una ripresa più dettagliata (Esri, area più piccola).", 400);
         }
 
         $confidence = max(0.05, min(0.95, (float) ($body['confidence'] ?? 0.25)));
@@ -147,15 +149,10 @@ final class DetectionRunner
                     $all = $silOk
                         ? AircraftCatalog::match((float) $sil['span_m'], (float) $sil['length_m'], $mppMean, 'silhouette', 'ala_fissa', PHP_INT_MAX)
                         : AircraftCatalog::match($side1, $side2, $mppMean, 'box', $d['class'] === 'helicopter' ? 'elicottero' : 'ala_fissa', PHP_INT_MAX);
-                    $matches = array_slice($all, 0, 5);
                     if ($d['class'] === 'plane' && ($guess = TypeClassifier::assess($d['type_guess'] ?? null, $all))) {
                         $o['type_guess'] = $guess;
                     }
-                    $o['candidates'] = array_map(fn($c) => [
-                        'name' => $c['name'], 'maker' => $c['maker'], 'category' => $c['category'],
-                        'compatibility' => $c['compatibility'], 'note' => $c['note'], 'wiki_url' => $c['wiki_url'],
-                        'span_m' => $c['span_m'], 'length_m' => $c['length_m'], 'rotor_m' => $c['rotor_m'],
-                    ], $matches);
+                    $o['candidates'] = Detection::candidates($all);
                 }
                 if ($d['class'] === 'ship') {
                     // Scafo (hull.py): lunghezza e larghezza separate

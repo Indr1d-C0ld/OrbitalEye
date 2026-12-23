@@ -17,6 +17,9 @@ foreach ($q['captures'] as $c) {
     }
 }
 $pct = fn($v) => $v === null ? '—' : round($v * 100) . '%';
+// Con oggetti non ancora giudicati la precisione è un intervallo (vedi DetectionQuality).
+$precision = fn($c) => $c['precision'] === null ? '—'
+    : $pct($c['precision']) . ($c['unreviewed'] ? ' (fra ' . $pct($c['precision_range'][0]) . ' e ' . $pct($c['precision_range'][1]) . ')' : '');
 $share = fn($n, $tot) => $tot ? round($n / $tot * 100) . '%' : '—';
 
 $pageTitle = 'Qualità del rilevamento';
@@ -26,7 +29,7 @@ require __DIR__ . '/partials/nav.php';
 ?>
 
 <div class="panel">
-  <div class="hint">Quanto sbaglia il rilevamento automatico, misurato sulle tue verifiche (✓ / ✗ / ✎ nel pannello del rilevamento di ogni ripresa, 🎯 per gli oggetti non trovati). Si ricalcola sull'ultimo rilevamento di ogni ripresa con il codice attuale: un miglioramento del rilevamento o della tabella dei tipi si vede subito sugli stessi oggetti. <strong>Precisione</strong>: degli oggetti trovati e verificati, quanti erano giusti. <strong>Richiamo</strong>: degli oggetti veri, quanti sono stati trovati — solo sulle riprese segnate come "verifica completa" (<?= (int) $q['complete_captures'] ?> finora).</div>
+  <div class="hint">Quanto sbaglia il rilevamento automatico, misurato sulle tue verifiche (✓ / ✗ / ✎ nel pannello del rilevamento di ogni ripresa, 🎯 per gli oggetti non trovati). Si ricalcola sull'ultimo rilevamento di ogni ripresa con il codice attuale: un miglioramento del rilevamento o della tabella dei tipi si vede subito sugli stessi oggetti. <strong>Precisione</strong>: degli oggetti trovati e verificati, quanti erano giusti; fra parentesi, i valori possibili contando anche gli oggetti non ancora verificati. Sulle riprese con la verifica completa un oggetto non confermato conta come falso. <strong>Richiamo</strong>: degli oggetti veri, quanti sono stati trovati — solo sulle riprese segnate come "verifica completa" (<?= (int) $q['complete_captures'] ?> finora).</div>
 </div>
 
 <?php if (!$q['captures']): ?>
@@ -42,12 +45,12 @@ require __DIR__ . '/partials/nav.php';
     <h2>Per classe</h2>
     <div class="table-responsive">
     <table>
-      <thead><tr><th>Classe</th><th>Giusti</th><th>Falsi</th><th>di cui classe sbagliata</th><th>Sfuggiti</th><th>Precisione</th><th>Richiamo</th></tr></thead>
+      <thead><tr><th>Classe</th><th>Giusti</th><th>Falsi</th><th>di cui classe sbagliata</th><th>Non verificati</th><th>Sfuggiti</th><th>Precisione</th><th>Richiamo</th></tr></thead>
       <tbody>
         <?php foreach (DetectionQuality::GROUPS as $g => $label): $c = $q['classes'][$g]; if (!$c['tp'] && !$c['fp'] && !$c['fn']) continue; ?>
           <tr>
             <td><?= e($label) ?></td><td><?= (int) $c['tp'] ?></td><td><?= (int) $c['fp'] ?></td><td><?= (int) $c['wrong_class'] ?></td>
-            <td><?= (int) $c['fn'] ?></td><td><?= e($pct($c['precision'])) ?></td><td><?= e($pct($c['recall'])) ?></td>
+            <td><?= (int) $c['unreviewed'] ?></td><td><?= (int) $c['fn'] ?></td><td><?= e($precision($c)) ?></td><td><?= e($pct($c['recall'])) ?></td>
           </tr>
         <?php endforeach; ?>
       </tbody>
@@ -60,10 +63,10 @@ require __DIR__ . '/partials/nav.php';
     <div class="hint" style="margin-bottom:8px;">Precisione degli oggetti verificati per fascia di confidenza: aiuta a scegliere la soglia ("Confidenza minima") oltre la quale fidarsi.</div>
     <div class="table-responsive">
     <table>
-      <thead><tr><th>Confidenza</th><th>Giusti</th><th>Falsi</th><th>Precisione</th></tr></thead>
+      <thead><tr><th>Confidenza</th><th>Giusti</th><th>Falsi</th><th>Non verificati</th><th>Precisione</th></tr></thead>
       <tbody>
         <?php foreach ($q['bands'] as $b): if (!$b['tp'] && !$b['fp']) continue; ?>
-          <tr><td><?= round($b['from'] * 100) ?>–<?= round($b['to'] * 100) ?>%</td><td><?= (int) $b['tp'] ?></td><td><?= (int) $b['fp'] ?></td><td><?= e($pct($b['precision'])) ?></td></tr>
+          <tr><td><?= round($b['from'] * 100) ?>–<?= round($b['to'] * 100) ?>%</td><td><?= (int) $b['tp'] ?></td><td><?= (int) $b['fp'] ?></td><td><?= (int) $b['unreviewed'] ?></td><td><?= e($precision($b)) ?></td></tr>
         <?php endforeach; ?>
       </tbody>
     </table>

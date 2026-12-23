@@ -11,6 +11,13 @@
  * Si calcola sull'ULTIMO rilevamento di ogni ripresa con il codice attuale:
  * un miglioramento del rilevatore o della tabella dei tipi si vede subito
  * sugli stessi oggetti verificati.
+ *
+ * Gli oggetti che un nuovo rilevamento trova e nessuno ha ancora giudicato
+ * non si possono ignorare: rilanciandolo con un altro modello sparivano i
+ * falsi già scartati, quelli nuovi non contavano e la precisione saliva da
+ * sola. Sulle riprese verificate per intero sono falsi (ogni oggetto vero vi
+ * è confermato); sulle altre la precisione è un intervallo, da "tutti falsi"
+ * a "tutti giusti".
  */
 final class DetectionQuality
 {
@@ -48,9 +55,9 @@ final class DetectionQuality
         foreach (array_keys(self::GROUPS) as $g) {
             // tp_complete: i giusti sulle sole riprese verificate per
             // intero, le uniche su cui si contano anche gli sfuggiti.
-            $classes[$g] = ['tp' => 0, 'fp' => 0, 'fn' => 0, 'wrong_class' => 0, 'tp_complete' => 0];
+            $classes[$g] = ['tp' => 0, 'fp' => 0, 'fn' => 0, 'wrong_class' => 0, 'tp_complete' => 0, 'unreviewed' => 0];
         }
-        $bands = array_map(fn($b) => ['from' => $b[0], 'to' => min(1.0, $b[1]), 'tp' => 0, 'fp' => 0], self::CONFIDENCE_BANDS);
+        $bands = array_map(fn($b) => ['from' => $b[0], 'to' => min(1.0, $b[1]), 'tp' => 0, 'fp' => 0, 'unreviewed' => 0], self::CONFIDENCE_BANDS);
         $ident = ['sagoma' => self::rankStats(), 'riquadro' => self::rankStats(), 'mar20' => self::rankStats(), 'scafo' => self::rankStats()];
         // Indizio MAR20 con ★ (TypeClassifier): quante volte è stato dato
         // su un velivolo identificato e quante era giusto. Conta anche gli
@@ -70,12 +77,15 @@ final class DetectionQuality
 
             foreach ($objects as $i => $o) {
                 $g = self::group($o['class'] ?? null);
+                $band = self::band((float) ($o['confidence'] ?? 0));
                 if (!isset($matched[$i])) {
                     $row['unreviewed']++;
+                    $key = $isComplete ? 'fp' : 'unreviewed';
+                    $classes[$g][$key]++;
+                    $bands[$band][$key]++;
                     continue;
                 }
                 $r = $reviews[$matched[$i]];
-                $band = self::band((float) ($o['confidence'] ?? 0));
                 if ($r['verdict'] === 'rejected') {
                     $classes[$g]['fp']++;
                     $bands[$band]['fp']++;
@@ -149,16 +159,29 @@ final class DetectionQuality
         }
 
         foreach ($classes as &$c) {
-            $c['precision'] = $c['tp'] + $c['fp'] ? round($c['tp'] / ($c['tp'] + $c['fp']), 3) : null;
+            $c = self::precision($c);
             $c['recall'] = $c['tp_complete'] + $c['fn'] ? round($c['tp_complete'] / ($c['tp_complete'] + $c['fn']), 3) : null;
         }
         unset($c);
         foreach ($bands as &$b) {
-            $b['precision'] = $b['tp'] + $b['fp'] ? round($b['tp'] / ($b['tp'] + $b['fp']), 3) : null;
+            $b = self::precision($b);
         }
         unset($b);
         return ['classes' => $classes, 'bands' => $bands, 'identification' => $ident, 'mar20_star' => $mar20Star, 'captures' => $captures,
             'complete_captures' => count(array_filter($captures, fn($c) => $c['complete']))];
+    }
+
+    /**
+     * Precisione sugli oggetti giudicati, e fra quali valori può stare
+     * contando anche quelli non ancora giudicati.
+     */
+    private static function precision(array $c): array
+    {
+        $judged = $c['tp'] + $c['fp'];
+        $all = $judged + $c['unreviewed'];
+        $c['precision'] = $judged ? round($c['tp'] / $judged, 3) : null;
+        $c['precision_range'] = $judged ? [round($c['tp'] / $all, 3), round(($c['tp'] + $c['unreviewed']) / $all, 3)] : null;
+        return $c;
     }
 
     /**

@@ -79,6 +79,51 @@ test('campi singoli: valore, coppia come angolo, asse sbagliato', () => {
   assert.ok(C.parseAxis('33S VB 12345 67890', 'lon').point, 'MGRS in un campo');
 });
 
+test('MGRS dell\'emisfero sud vicino al salto dei 2000 km', () => {
+  // Prima si accettava un quadrato vicino al polo: longitudini come -117232.
+  point('33HVA9000003600', -36.11212, 14.88889, 1e-3);
+  point('7KAA8090396155', -17.19722, -143.99982, 1e-3);
+  point('32HQF7261984802', -35.34287, 11.99967, 1e-3);
+  point('13FCA0124662757', -53.54640, -107.99999, 1e-3);
+  point('23DNA6023618389', -71.92656, -43.26016, 1e-3);
+  point('21FVC0025957679', -51.8228, -58.4472, 1e-3);
+});
+
+test('UTM: S come fascia o come emisfero', () => {
+  // Mount Pleasant, Falkland: il testo è ambiguo, e lo si dice.
+  const s = point('21S 400260 4257680', 38.46186, -58.14322, 1e-3);
+  assert.match(s.note, /51\.82280° S.*21 SUD/);
+  point('21 SUD 400260 4257680', -51.8228, -58.4472, 1e-3);
+  point('UTM 21F 400260 4257680', -51.8228, -58.4472, 1e-3);
+  assert.strictEqual(C.parsePoint('33S 495000 4140000').note, '', 'Sicilia: l\'altra lettura è mare aperto');
+  // Gradi con l'emisfero, non una zona UTM.
+  point('45 N 7 40', 45, 7 + 40 / 60);
+  point('01 S 36 49', -1, 36 + 49 / 60);
+});
+
+test('gradi e primi con trattini o attaccati (NOTAM, carte)', () => {
+  for (const t of ['37-24-28N 014-54-46E', '372428N 0145446E', '372428N0145446E']) point(t, 37.407778, 14.912778);
+  point('37-24N, 014-54E', 37.4, 14.9);
+  point('3724N 01455E', 37.4, 14.916667);
+  near(C.parseAxis('37-24N', 'lat').value, 37.4, 1e-9, 'un campo');
+  point('41 54 12 30', 41.9, 12.5);
+  point('37.4 e 14.9', 37.4, 14.9);
+  // Un trattino senza emisferi resta un segno.
+  point('37.4077 -14.9129', 37.4077, -14.9129);
+  point('-33.8688,151.2093', -33.8688, 151.2093);
+});
+
+test('link con la longitudine prima, e altri servizi', () => {
+  point('https://yandex.com/maps/?ll=37.617700%2C55.755863&z=12', 55.755863, 37.6177);
+  point('https://yandex.ru/maps/213/moscow/?ll=37.60,55.70&pt=37.6177,55.755863&z=12', 55.755863, 37.6177);
+  point('https://livingatlas.arcgis.com/wayback/#active=1&mapCenter=14.9129%2C37.4077%2C15', 37.4077, 14.9129);
+  point('https://browser.dataspace.copernicus.eu/?zoom=14&lat=37.4077&lng=14.9129&themeId=X', 37.4077, 14.9129);
+  point('https://zoom.earth/#view=37.4077,14.9129,14z', 37.4077, 14.9129);
+  point('http://wikimapia.org/#lang=en&lat=37.4077&lon=14.9129&z=14&m=w', 37.4077, 14.9129);
+  point('https://maps.google.com/?ll=37.4077,14.9129', 37.4077, 14.9129);
+  assert.match(C.parsePoint('https://maps.app.goo.gl/abcd').error, /abbreviato/);
+});
+
 test('area centrata in un punto', () => {
   const b = C.boxAround(37.4077, 14.9129, 1000, 2000);
   near((b[0] + b[2]) / 2, 14.9129, 1e-9, 'centro lon');

@@ -48,6 +48,31 @@ final class PublicationComposer
     }
 
     /**
+     * Porta un'immagine a pixel quadrati a terra, cambiandone la sola altezza
+     * (così mpp_x resta valido). $pixelAspect è Capture::pixelAspect: null o 1 =
+     * già corretta, e i byte tornano intatti.
+     *
+     * Chi vede l'immagine pubblicata non ha modo di sapere che era stirata: un
+     * aereo pubblicato con un'apertura alare del 25% superiore al vero è
+     * un'informazione falsa, con o senza barra di scala.
+     *
+     * @return array{0:string,1:string} byte, tipo MIME
+     */
+    public static function metric(string $bytes, string $mime, ?float $pixelAspect): array
+    {
+        if (!$pixelAspect || $pixelAspect <= 0 || abs($pixelAspect - 1) < 0.005 || !function_exists('imagecreatefromstring')) {
+            return [$bytes, $mime];
+        }
+        $img = self::load($bytes);
+        $img = self::resizeTo($img, imagesx($img), (int) round(imagesy($img) / $pixelAspect));
+        ob_start();
+        $mime === 'image/png' ? imagepng($img, null, 6) : imagejpeg($img, null, 95);
+        $out = ob_get_clean();
+        imagedestroy($img);
+        return [$out, $mime === 'image/png' ? 'image/png' : 'image/jpeg'];
+    }
+
+    /**
      * @param array{title?:string, line?:string, credit?:string, mpp_x?:?float, north_deg?:?float} $info
      *   mpp_x: metri per pixel (asse orizzontale) dell'immagine passata;
      *   north_deg: direzione del nord rispetto all'alto dell'immagine, in

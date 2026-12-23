@@ -5,8 +5,7 @@
  * ampia scaricata "dritta" (nord in alto, come restituita da Sentinel Hub /
  * Esri: sono sempre proiezioni equirettangolari della bbox richiesta, pixel
  * linearmente proporzionali a lon/lat — stessa assunzione già usata altrove
- * nella piattaforma per il calcolo della scala, vedi Capture/meta_json
- * bbox e la correzione di aspect ratio in esri_client.py).
+ * nella piattaforma per il calcolo della scala, vedi Capture/meta_json bbox).
  *
  * Il flusso (vedi api/fetch_capture.php) è: 1) l'utente disegna un
  * rettangolo "di base" e lo ruota visivamente sulla mappa; 2) il server
@@ -19,18 +18,18 @@
  * Convenzione rotazione: gradi, positivo = orario come visto sulla mappa
  * (stessa di CSS/canvas rotate() già usata per l'overlay in analyze.js).
  *
- * Spazio in cui avviene la rotazione: METRICO. L'immagine scaricata ha
- * pixel quadrati in GRADI, ma un grado di longitudine è cos(latitudine)
+ * Spazio in cui avviene la rotazione: METRICO. L'immagine scaricata ha già
+ * pixel quadrati in metri (vedi ImageGrid); se una fonte la restituisce in un
+ * altro rapporto viene prima ricampionata. Un grado di longitudine è cos(latitudine)
  * volte un grado di latitudine (a 37° è il 20% più corto). La mappa invece
  * ruota il rettangolo in proiezione conforme, cioè con le proporzioni reali
  * del terreno. Ruotare nello spazio dei gradi, come si faceva prima,
  * equivaleva sul terreno a una rotazione più un taglio obliquo: l'area
  * salvata non coincideva con il poligono mostrato sulla mappa (centinaia di
  * metri di scarto agli angoli per un chilometro di lato, a 45° di latitudine
- * e di rotazione) e il contenuto usciva deformato in diagonale. Ora
- * l'immagine viene prima ricampionata a pixel quadrati in METRI, poi ruotata
- * e ritagliata: il risultato è esattamente l'area vista sulla mappa, con
- * pixel isotropi (stessa scala sui due assi).
+ * e di rotazione) e il contenuto usciva deformato in diagonale. Il risultato
+ * è esattamente l'area vista sulla mappa, con pixel isotropi (stessa scala
+ * sui due assi).
  */
 final class ImageRotateCrop
 {
@@ -86,63 +85,21 @@ final class ImageRotateCrop
     }
 
     /**
-     * Dato il bbox effettivamente da scaricare (più ampio) e quello
-     * originale del rettangolo di base, calcola la larghezza/altezza in
-     * pixel da richiedere al servizio di fetch: abbastanza dense da coprire
-     * la risoluzione voluta ($baseWidthPx x $baseHeightPx sul rettangolo
-     * originale) su ENTRAMBI gli assi, nello stesso rapporto d'aspetto in
-     * gradi di $fetchBbox.
+     * Dimensioni in pixel da chiedere per l'area allargata $fetchBbox, con la
+     * densità (pixel per metro) che dà $baseWidthPx × $baseHeightPx sul
+     * rettangolo originale, e pixel quadrati a terra (vedi ImageGrid).
      *
-     * Il rapporto d'aspetto deve combaciare con quello di $fetchBbox — non
-     * con quello (spesso diverso, specie dopo l'espansione per la
-     * rotazione) di $rect — altrimenti Esri applica una SUA correzione
-     * indipendente (vedi _adjust_bbox_to_aspect in esri_client.py, pensata
-     * per il caso normale non ruotato) che espande ulteriormente il bbox in
-     * modo non prevedibile da qui: prima di questo fix è capitato che
-     * un'area molto allungata (rapporto 2.5:1) ruotata anche di pochi gradi
-     * desse in uscita un ritaglio 1024×409 invece delle dimensioni
-     * proporzionate al vero rapporto d'aspetto di $rect — non distorto, ma
-     * con una risoluzione reale su un asse molto più bassa del previsto.
-     *
-     * Il risultato è limitato a $maxPx per lato (entrambe le dimensioni
-     * riscalate insieme se serve, mai indipendentemente — vedi sotto):
-     * oltre certi angoli/rapporti d'aspetto molto estremi la risoluzione
-     * finale può quindi risultare inferiore al nominale — limite noto,
-     * accettato per evitare richieste enormi ai provider. La dimensione
-     * FINALE della ripresa salvata resta comunque sempre proporzionata al
-     * vero rapporto d'aspetto di $rect, mai forzata a un valore fisso (vedi
-     * `rotateAndCrop()`: niente ricampionamento a una forma arbitraria, solo
-     * un'eventuale riduzione proporzionale se il ritaglio naturale eccede
-     * `$maxOutputPx`).
+     * Limitate a $maxPx per lato riducendo entrambe dello stesso fattore: con
+     * angoli o proporzioni estreme la risoluzione finale può quindi risultare
+     * inferiore al nominale — limite noto, accettato per evitare richieste
+     * enormi ai provider. La ripresa salvata resta comunque proporzionata a
+     * $rect (vedi rotateAndCrop).
      */
-    public static function scaledFetchSize(array $rect, array $fetchBbox, int $baseWidthPx, int $baseHeightPx, int $maxPx = 2048): array
+    public static function scaledFetchSize(array $rect, array $fetchBbox, int $baseWidthPx, int $baseHeightPx, int $maxPx = ImageGrid::MAX_SIDE): array
     {
-        $rectWidthDeg = $rect[2] - $rect[0];
-        $rectHeightDeg = $rect[3] - $rect[1];
-        $fetchWidthDeg = $fetchBbox[2] - $fetchBbox[0];
-        $fetchHeightDeg = $fetchBbox[3] - $fetchBbox[1];
-
-        // Densità (pixel/grado) voluta su ciascun asse per il rettangolo
-        // originale; si usa la maggiore delle due per non sotto-risolvere
-        // nessuno dei due assi, applicata a ENTRAMBE le dimensioni di
-        // $fetchBbox — così facendo l'aspect ratio richiesto combacia
-        // sempre esattamente con quello di $fetchBbox.
-        $pxPerDegLon = $baseWidthPx / $rectWidthDeg;
-        $pxPerDegLat = $baseHeightPx / $rectHeightDeg;
-        $pxPerDeg = max($pxPerDegLon, $pxPerDegLat);
-
-        $w = $pxPerDeg * $fetchWidthDeg;
-        $h = $pxPerDeg * $fetchHeightDeg;
-
-        // Se il limite scatta, riscala ENTRAMBE le dimensioni dello stesso
-        // fattore invece di limitarle indipendentemente: preserva l'aspect
-        // ratio di $fetchBbox anche sotto clamp (altrimenti si ricrea lo
-        // stesso disallineamento che questa funzione esiste per evitare).
-        $scaleDown = min(1.0, $maxPx / max($w, $h));
-        $w = max(64, (int) round($w * $scaleDown));
-        $h = max(64, (int) round($h * $scaleDown));
-
-        return [$w, $h];
+        [$rectW, $rectH] = ImageGrid::ground($rect);
+        $pxPerM = max($baseWidthPx / $rectW, $baseHeightPx / $rectH);
+        return ImageGrid::sizeForResolution($fetchBbox, 1 / $pxPerM, $maxPx);
     }
 
     /**

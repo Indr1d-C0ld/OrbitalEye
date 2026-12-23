@@ -151,6 +151,7 @@
       // altrimenti restano quelle (assenti o presenti) della modalità
       // precedente fino al prossimo evento che tocchi il canvas.
       if (mode !== 'annotate' && typeof cancelPolyDraft === 'function') cancelPolyDraft();
+      if (mode !== 'measure') disarmShadowMeasure();
       redrawAnnotations();
       renderOverlay();
     });
@@ -335,6 +336,32 @@
     ctx.putImageData(imageData, 0, 0);
   }
 
+  // Pixel della ripresa non quadrati a terra (vedi Capture::pixelAspect): la
+  // vista la mostra con le proporzioni reali, il file resta nella sua griglia.
+  // Annotazioni, misure, testi e sovrapposizione si disegnano quindi nello
+  // spazio della vista e si riportano nella griglia del file: rivedendo la copia
+  // salvata — mostrata anch'essa corretta — cerchi e scritte tornano giusti.
+  const PIXEL_ASPECT = CFG.pixelAspect || 1;
+  function drawInViewSpace(ctx, w, h, draw) {
+    ctx.save();
+    ctx.scale(1, PIXEL_ASPECT);
+    draw(w, h / PIXEL_ASPECT);
+    ctx.restore();
+  }
+
+  // Copia a pixel quadrati, per ciò che esce dalla piattaforma dal browser
+  // (appunti, scaricamento): ciò che si pubblica lo corregge il server.
+  function squarePixels(source) {
+    if (PIXEL_ASPECT === 1) return source;
+    const out = document.createElement('canvas');
+    out.width = source.width;
+    out.height = Math.max(1, Math.round(source.height / PIXEL_ASPECT));
+    const ctx = out.getContext('2d');
+    ctx.imageSmoothingQuality = 'high';
+    ctx.drawImage(source, 0, 0, out.width, out.height);
+    return out;
+  }
+
   function renderAdjustedCanvas() {
     const canvas = document.createElement('canvas');
     canvas.width = imgRight.naturalWidth;
@@ -345,7 +372,7 @@
     // La sovrapposizione (se caricata) va sopra, fuori dalle regolazioni
     // pixel della ripresa base: è un riferimento esterno, non fa parte
     // della ripresa satellitare e non va storto da luminosità/contrasto/ecc.
-    drawOverlayOnto(ctx, canvas.width, canvas.height);
+    drawInViewSpace(ctx, canvas.width, canvas.height, (w, h) => drawOverlayOnto(ctx, w, h));
     // Annotazioni/misurazioni/scala: livello aggiuntivo, incorporato SOLO se
     // l'analista lo sceglie esplicitamente (checkbox "Includi annotazioni/
     // misurazioni/scala") — mai per default, per non far trapelare segni di
@@ -354,7 +381,7 @@
     // lavora dal vivo.
     const includeOverlayLayerEl = $('#an-include-overlay-layer');
     if (includeOverlayLayerEl && includeOverlayLayerEl.checked) {
-      drawOverlayLayer(ctx, canvas.width, canvas.height, false);
+      drawInViewSpace(ctx, canvas.width, canvas.height, (w, h) => drawOverlayLayer(ctx, w, h, false));
     }
     return canvas;
   }
@@ -580,16 +607,25 @@
     redrawAnnotations();
   }
   async function finishPolyDraft() {
-    if (!polyDraft) return;
+    if (!polyDraft || polyDraft.saving) return;
     const min = polyDraft.shape === 'polygon' ? 3 : 2;
     if (polyDraft.points.length < min) { cancelPolyDraft(); return; }
-    const coords = { points: polyDraft.points.map(([cx, cy]) => [cx / canvas.width, cy / canvas.height]) };
-    const shape = polyDraft.shape;
+    const draft = polyDraft;
+    const coords = { points: draft.points.map(([cx, cy]) => [cx / canvas.width, cy / canvas.height]) };
+    const shape = draft.shape;
     const color = currentAnnotateColor;
-    polyDraft = null;
-    const btn = $('#an-annotate-finish-shape');
-    if (btn) btn.style.display = 'none';
-    const id = await createAnnotationServer(coords, color, null, null, shape);
+    // La forma resta sullo schermo finché il server non l'ha salvata: se il
+    // salvataggio fallisce si può riprovare con "Termina forma", senza
+    // ridisegnarla.
+    draft.saving = true;
+    let id;
+    try {
+      id = await createAnnotationServer(coords, color, null, null, shape);
+    } catch (err) {
+      draft.saving = false;
+      return; // errore già segnalato in pagina da persistFetch
+    }
+    if (polyDraft === draft) cancelPolyDraft();
     const a = { id, shape_type: shape, coords, color, label: null, notes: null };
     annotations.push(a);
     redrawAnnotations();
@@ -758,6 +794,8 @@
         m.x1 *= sx; m.y1 *= sy;
         m.x2 *= sx; m.y2 *= sy;
       });
+      // Lo stesso vale per il poligono in corso.
+      if (polyDraft) polyDraft.points = polyDraft.points.map(([x, y]) => [x * sx, y * sy]);
     }
 
     redrawAnnotations();
@@ -790,6 +828,14 @@
       x1: m.x1 / canvas.width, y1: m.y1 / canvas.height,
       x2: m.x2 / canvas.width, y2: m.y2 / canvas.height,
     };
+  }
+  // Rimette una misurazione dov'era, da coordinate frazionarie: è la forma in
+  // cui l'annulla deve ricordarle. In pixel, dopo un ridimensionamento della
+  // finestra indicavano un altro punto del terreno, e quello veniva salvato.
+  function placeMeasure(m, frac) {
+    m.x1 = frac.x1 * canvas.width; m.y1 = frac.y1 * canvas.height;
+    m.x2 = frac.x2 * canvas.width; m.y2 = frac.y2 * canvas.height;
+    m.distanceM = pixelDistance(m.x1, m.y1, m.x2, m.y2).distanceM;
   }
   function measureFromRow(row) {
     const c = row.coords || {};
@@ -849,6 +895,12 @@
   // sono contenuto, solo un aiuto visivo mentre si lavora dal vivo).
   function drawOverlayLayer(ctx, targetW, targetH, includeHandles, opts = {}) {
     const k = targetW / canvas.width;
+    // Scritte sempre dentro l'immagine: vicino al bordo destro (l'altezza da
+    // un'ombra è lunga) o in alto uscivano, anche nella copia salvata.
+    const text = (t, x, y, size) => {
+      const maxX = targetW - ctx.measureText(t).width - 3 * k;
+      ctx.fillText(t, Math.max(3 * k, Math.min(x, maxX)), Math.max(size * k, Math.min(y, targetH - 3 * k)));
+    };
     annotations.forEach((a) => {
       const col = a.color || '#00fff2';
       // ----- Polilinea / poligono -----
@@ -868,7 +920,7 @@
         if (a.label) {
           ctx.font = (11 * k) + 'px "Share Tech Mono", monospace';
           ctx.fillStyle = col;
-          ctx.fillText(a.label, pts[0][0] + 3 * k, pts[0][1] - 4 * k);
+          text(a.label, pts[0][0] + 3 * k, pts[0][1] - 4 * k, 11);
         }
         if (includeHandles && mode === 'annotate') {
           ctx.fillStyle = col;
@@ -890,7 +942,7 @@
         ctx.font = (11 * k) + 'px "Share Tech Mono", monospace';
         ctx.fillStyle = col;
         ctx.shadowBlur = 0;
-        ctx.fillText(a.label, rx + 3 * k, ry - 4 * k);
+        text(a.label, rx + 3 * k, ry - 4 * k, 11);
       }
       // Maniglie d'angolo: visibili solo in modalità Annota, per far capire
       // che un'annotazione già esistente si può ridimensionare/spostare
@@ -936,7 +988,7 @@
       ctx.font = (12 * k) + 'px "Share Tech Mono", monospace';
       ctx.fillStyle = mColor;
       const mLabelText = m.label ? `${m.label} — ${formatDistance(m.distanceM)}` : formatDistance(m.distanceM);
-      ctx.fillText(mLabelText, (x1 + x2) / 2 + 6 * k, (y1 + y2) / 2 - 6 * k);
+      text(mLabelText, (x1 + x2) / 2 + 6 * k, (y1 + y2) / 2 - 6 * k, 12);
       // Maniglie agli estremi: visibili solo in modalità Misura, trascinabili
       // per aggiustare la linea senza doverla cancellare e ridisegnare.
       if (includeHandles && mode === 'measure') {
@@ -1320,39 +1372,12 @@
   // larghezza/altezza dell'immagine richiesta, quindi i "pixel" non sono
   // necessariamente quadrati sul terreno. (mppX/mppY/scaleSource/measurements
   // dichiarati più in alto, vedi commento vicino a "let annotations".)
-  function haversineMeters(lat1, lon1, lat2, lon2) {
-    const R = 6371000;
-    const toRad = (d) => (d * Math.PI) / 180;
-    const dLat = toRad(lat2 - lat1);
-    const dLon = toRad(lon2 - lon1);
-    const a = Math.sin(dLat / 2) ** 2 + Math.cos(toRad(lat1)) * Math.cos(toRad(lat2)) * Math.sin(dLon / 2) ** 2;
-    return 2 * R * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
-  }
-
   function computeGeoScale() {
-    // Scala già risolta/ereditata (riprese derivate: salvate/migliorate/
-    // ritagliate — vedi Capture::resolveMpp lato PHP): preferita alla bbox,
-    // evita di doverla ricalcolare qui e soprattutto evita che si ricada
-    // sulla bbox generica dello studio passata come fallback quando manca
-    // sia questa sia la bbox propria (bug corretto: prima ogni ripresa
-    // derivata non aveva scala propria e finiva su quel fallback, sbagliato
-    // per le sue dimensioni pixel effettive).
-    if (CFG.mppX && CFG.mppY) {
-      mppX = CFG.mppX;
-      mppY = CFG.mppY;
-      scaleSource = 'geo';
-      updateScaleStatus();
-      onScaleKnown();
-      return;
-    }
-    if (!CFG.bbox || !imgLeft.naturalWidth) return;
-    const [minLon, minLat, maxLon, maxLat] = CFG.bbox;
-    const centerLat = (minLat + maxLat) / 2;
-    const centerLon = (minLon + maxLon) / 2;
-    const widthM = haversineMeters(centerLat, minLon, centerLat, maxLon);
-    const heightM = haversineMeters(minLat, centerLon, maxLat, centerLon);
-    mppX = widthM / imgLeft.naturalWidth;
-    mppY = heightM / imgLeft.naturalHeight;
+    // Risolta dal server (Detection::resolveMpp): la stessa per misure,
+    // rilevamento e pubblicazione. Se manca, si calibra a mano.
+    if (!CFG.mppX || !CFG.mppY) return;
+    mppX = CFG.mppX;
+    mppY = CFG.mppY;
     scaleSource = 'geo';
     updateScaleStatus();
     onScaleKnown();
@@ -1492,11 +1517,13 @@
       del.textContent = '✕';
       del.title = 'Rimuovi misurazione';
       del.addEventListener('click', async () => {
+        const frac = measureCoordsFrac(m);
         measurements.splice(i, 1);
         redrawAnnotations();
         renderMeasurementList();
         await withMeasureId(m, (id) => deleteAnnotationServer(id)).catch(() => {});
         pushUndo(async () => {
+          placeMeasure(m, frac);
           measurements.push(m);
           redrawAnnotations();
           renderMeasurementList();
@@ -1527,25 +1554,7 @@
   });
 
   // ---------- Stima altezza da ombra ----------
-  // Elevazione solare (gradi sull'orizzonte) per lat/lon e istante UTC.
-  // Algoritmo solare semplificato (NOAA), precisione ~0.5° — più che
-  // sufficiente vista l'incertezza intrinseca nel tracciare un'ombra.
-  function solarElevationDeg(lat, lon, date) {
-    const rad = Math.PI / 180;
-    const n = date.getTime() / 86400000 + 2440587.5 - 2451545.0; // giorni da J2000
-    const L = (280.460 + 0.9856474 * n) % 360;
-    const g = ((357.528 + 0.9856003 * n) % 360) * rad;
-    const lambda = (L + 1.915 * Math.sin(g) + 0.020 * Math.sin(2 * g)) * rad;
-    const eps = (23.439 - 0.0000004 * n) * rad;
-    const decl = Math.asin(Math.sin(eps) * Math.sin(lambda));
-    const ra = Math.atan2(Math.cos(eps) * Math.sin(lambda), Math.cos(lambda));
-    const gmst = ((18.697374558 + 24.06570982441908 * n) % 24 + 24) % 24;
-    const ha = (gmst * 15 + lon) * rad - ra;
-    const latR = lat * rad;
-    const sinAlt = Math.sin(latR) * Math.sin(decl) + Math.cos(latR) * Math.cos(decl) * Math.cos(ha);
-    return Math.asin(Math.max(-1, Math.min(1, sinAlt))) / rad;
-  }
-
+  // Calcoli in shadow.js: con l'ora ignota l'altezza è un intervallo.
   let shadowMeasureArmed = false;
   const shadowDateEl = $('#an-shadow-date');
   const shadowTimeEl = $('#an-shadow-time');
@@ -1553,21 +1562,25 @@
   const shadowStatusEl = $('#an-shadow-status');
 
   function captureCenterLatLon() {
-    const bb = CFG.geoBbox || CFG.bbox;
+    const bb = CFG.geoBbox;
     if (!bb) return null;
     const [minLon, minLat, maxLon, maxLat] = bb;
     return [(minLat + maxLat) / 2, (minLon + maxLon) / 2];
   }
-  function currentShadowElevation() {
+  function currentShadowSun() {
     const ll = captureCenterLatLon();
-    if (!ll || !shadowDateEl.value) return null;
-    const dt = new Date(shadowDateEl.value + 'T' + (shadowTimeEl.value || '00:00') + ':00Z');
-    if (isNaN(dt.getTime())) return null;
-    return solarElevationDeg(ll[0], ll[1], dt);
+    return ll ? OrbitalShadow.sunRange(ll[0], ll[1], shadowDateEl.value, shadowTimeEl.value) : null;
   }
   function refreshShadowElevLabel() {
-    const el = currentShadowElevation();
-    shadowElevEl.textContent = el === null ? '' : ('sole ' + el.toFixed(1) + '°');
+    const sun = currentShadowSun();
+    shadowElevEl.textContent = sun === null ? '' : 'sole ' + OrbitalShadow.formatSun(sun);
+  }
+  // Fine della misura dell'ombra senza averla tracciata (si passa ad altro):
+  // la prossima misura non deve diventare un'altezza.
+  function disarmShadowMeasure() {
+    if (!shadowMeasureArmed) return;
+    shadowMeasureArmed = false;
+    shadowStatusEl.textContent = '';
   }
   if (shadowDateEl) {
     if (CFG.captureDate && /^\d{4}-\d{2}-\d{2}/.test(CFG.captureDate)) shadowDateEl.value = CFG.captureDate.slice(0, 10);
@@ -1577,11 +1590,11 @@
     refreshShadowElevLabel();
     $('#an-shadow-measure-btn').addEventListener('click', () => {
       if (!captureCenterLatLon()) { shadowStatusEl.textContent = 'Nessuna posizione geografica nota per questa ripresa.'; return; }
-      const el = currentShadowElevation();
-      if (el === null || el < 3) { shadowStatusEl.textContent = 'Sole troppo basso o data/ora non valide: l\'ombra non dà una stima affidabile.'; return; }
-      shadowMeasureArmed = true;
+      const sun = currentShadowSun();
+      if (sun === null || sun[1] < OrbitalShadow.MIN_ELEVATION) { shadowStatusEl.textContent = 'Sole troppo basso o data/ora non valide: l\'ombra non dà una stima affidabile.'; return; }
       const measBtn = $('#an-mode-toggle .mode-btn[data-mode="measure"]');
       if (measBtn && mode !== 'measure') measBtn.click();
+      shadowMeasureArmed = true;
       shadowStatusEl.textContent = 'Traccia la lunghezza dell\'ombra sulla copia di lavoro (dalla base dell\'oggetto alla punta dell\'ombra).';
     });
   }
@@ -1736,8 +1749,9 @@
       const coords = { x: x0 / canvas.width, y: y0 / canvas.height, w: (x1 - x0) / canvas.width, h: (y1 - y0) / canvas.height };
       const label = c.name + '?';
       try {
-        const id = await createAnnotationServer(coords, currentAnnotateColor, label, 'Tipo compatibile con le misure (' + Math.round(c.compatibility * 100) + '%), da confermare', 'rect');
-        const a = { id, shape_type: 'rect', coords, color: currentAnnotateColor, label, notes: null };
+        const notes = 'Tipo compatibile con le misure (' + Math.round(c.compatibility * 100) + '%), da confermare';
+        const id = await createAnnotationServer(coords, currentAnnotateColor, label, notes, 'rect');
+        const a = { id, shape_type: 'rect', coords, color: currentAnnotateColor, label, notes };
         annotations.push(a);
         redrawAnnotations();
         renderAnnotationList();
@@ -1850,9 +1864,16 @@
       }
     }
     completeIn.addEventListener('change', async () => {
+      const unjudged = detections.length - Object.keys(matchReviews()).length;
+      if (completeIn.checked && unjudged > 0
+        && !confirm(`${unjudged} oggett${unjudged === 1 ? 'o' : 'i'} non ancora giudicat${unjudged === 1 ? 'o' : 'i'}: con la verifica completa ${unjudged === 1 ? 'conta come falso' : 'contano come falsi'}. Continuare?`)) {
+        completeIn.checked = false;
+        return;
+      }
       try {
         const data = await reviewRequest({ action: 'complete', capture_id: CFG.captureId, complete: completeIn.checked });
         completeIn.checked = !!data.complete;
+        render(lastDet);
       } catch (err) {
         completeIn.checked = !completeIn.checked;
         status.textContent = 'Errore: ' + err.message;
@@ -1913,8 +1934,17 @@
       reviewBox.style.display = det ? '' : 'none';
       if (det) renderManual(matched);
       if (!det) { summary.innerHTML = ''; list.innerHTML = ''; annotateAll.style.display = 'none'; return; }
+      // Come li contano storico, zone e confronti (VerifiedObjects.php):
+      // senza gli scartati, con la classe confermata e gli aggiunti a mano.
       const counts = {};
-      detections.forEach((d) => { counts[d.label] = (counts[d.label] || 0) + 1; });
+      const add = (label) => { counts[label] = (counts[label] || 0) + 1; };
+      const judged = (r, label) => { if (r.verdict === 'confirmed') add(REVIEW_CLASSES[r.class] || label); };
+      const matchedReviews = new Set(Object.values(matched));
+      detections.forEach((d, i) => {
+        if (matched[i] !== undefined) judged(reviews[matched[i]], d.label);
+        else if (!completeIn.checked) add(d.label);
+      });
+      reviews.forEach((r, j) => { if (!matchedReviews.has(j)) judged(r, ''); });
       summary.innerHTML = Object.keys(counts).length
         ? Object.entries(counts).sort((a, b) => b[1] - a[1]).map(([k, v]) => `<span class="badge badge-cyan">${escHtml(k)}: ${v}</span>`).join(' ')
         : '<span class="hint">Nessun oggetto sopra la soglia di confidenza.</span>';
@@ -2109,10 +2139,12 @@
 
   function renderCropFromSelection(x, y, w, h) {
     const natW = imgRight.naturalWidth, natH = imgRight.naturalHeight;
-    const sx = (x / canvas.width) * natW;
-    const sy = (y / canvas.height) * natH;
-    const sw = (w / canvas.width) * natW;
-    const sh = (h / canvas.height) * natH;
+    // Pixel interi e dentro l'immagine: il frammento salvato corrisponde
+    // esattamente alle coordinate che eredita.
+    const sx = Math.max(0, Math.min(natW - 1, Math.round((x / canvas.width) * natW)));
+    const sy = Math.max(0, Math.min(natH - 1, Math.round((y / canvas.height) * natH)));
+    const sw = Math.max(1, Math.min(natW - sx, Math.round((w / canvas.width) * natW)));
+    const sh = Math.max(1, Math.min(natH - sy, Math.round((h / canvas.height) * natH)));
     lastCropNativeRect = { sx, sy, sw, sh };
 
     const cropCanvas = document.createElement('canvas');
@@ -2136,6 +2168,7 @@
       if (lastCropBlobUrl) URL.revokeObjectURL(lastCropBlobUrl);
       lastCropBlobUrl = URL.createObjectURL(blob);
       lastCropBlob = blob;
+      $('#an-crop-preview').style.aspectRatio = PIXEL_ASPECT === 1 ? '' : String((cropCanvas.width * PIXEL_ASPECT) / cropCanvas.height);
       $('#an-crop-preview').src = lastCropBlobUrl;
       $('#an-crop-result').style.display = '';
       // Un nuovo ritaglio selezionato invalida gli stati di salvataggio/invio
@@ -2158,13 +2191,15 @@
   // Data, fonte e scheda non si disegnano qui: le aggiunge il server solo a
   // ciò che si pubblica (vedi PublicationBuilder), così il frammento resta
   // pulito per la ricerca inversa e per il salvataggio come nuova ripresa.
-  function buildCropBlob() {
+  // square: a pixel quadrati, per copia e scaricamento; altrimenti nella griglia
+  // della ripresa, come serve al server per salvarlo o pubblicarlo.
+  function buildCropBlob(square = false) {
     return new Promise((resolve) => {
       if (!lastCropCanvas) { resolve(null); return; }
       const includeLayerEl = $('#an-crop-include-overlay-layer');
       const includeLayer = !!(includeLayerEl && includeLayerEl.checked && lastCropNativeRect);
       if (!includeLayer) {
-        lastCropCanvas.toBlob(resolve, 'image/png');
+        (square ? squarePixels(lastCropCanvas) : lastCropCanvas).toBlob(resolve, 'image/png');
         return;
       }
       const finalCanvas = document.createElement('canvas');
@@ -2182,14 +2217,15 @@
         // a sinistra, e nel frammento compariva solo se il ritaglio includeva
         // proprio quell'angolo. Viene ridisegnata sul frammento, alla stessa
         // scala e con lo stesso aspetto.
-        drawOverlayLayer(fullLayer.getContext('2d'), fullLayer.width, fullLayer.height, false, { scaleBar: false });
+        const lctx = fullLayer.getContext('2d');
+        drawInViewSpace(lctx, fullLayer.width, fullLayer.height, (w, h) => drawOverlayLayer(lctx, w, h, false, { scaleBar: false }));
         fctx.drawImage(fullLayer, sx, sy, sw, sh, 0, 0, finalCanvas.width, finalCanvas.height);
-        drawScaleBar(fctx, finalCanvas.width, finalCanvas.height, false, {
+        drawInViewSpace(fctx, finalCanvas.width, finalCanvas.height, (w, h) => drawScaleBar(fctx, w, h, false, {
           nativePerTarget: sw / finalCanvas.width,
           unit: imgRight.naturalWidth / canvas.width,
-        });
+        }));
       }
-      finalCanvas.toBlob(resolve, 'image/png');
+      (square ? squarePixels(finalCanvas) : finalCanvas).toBlob(resolve, 'image/png');
     });
   }
 
@@ -2213,7 +2249,7 @@
   });
 
   $('#an-crop-download-btn').addEventListener('click', async () => {
-    const blob = await buildCropBlob();
+    const blob = await buildCropBlob(true);
     if (!blob) return;
     const url = URL.createObjectURL(blob);
     const a = document.createElement('a');
@@ -2239,7 +2275,7 @@
       return;
     }
     try {
-      const blob = await buildCropBlob();
+      const blob = await buildCropBlob(true);
       if (!blob) { status.textContent = 'Errore: impossibile generare l\'immagine.'; return; }
       await navigator.clipboard.write([new ClipboardItem({ 'image/png': blob })]);
       status.textContent = 'Copiato. Ora vai su Google Lens e premi Ctrl+V.';
@@ -2885,14 +2921,22 @@
     return null;
   }
 
+  // Rettangolo da spostare: si prende dal bordo. L'interno di uno grande (una
+  // base intera) resta libero per annotarci dentro: prima ogni nuovo disegno
+  // lì sopra spostava, e salvava, il rettangolo grande. Uno piccolo si prende
+  // ovunque; fra più rettangoli sovrapposti, il più piccolo.
   function hitAnnotationBody(x, y) {
+    const edge = handleHitR();
+    let best = null, bestArea = Infinity;
     for (const a of annotations) {
       if (isPoly(a)) continue;
       const c = a.coords;
       const rx = c.x * canvas.width, ry = c.y * canvas.height, rw = c.w * canvas.width, rh = c.h * canvas.height;
-      if (x >= rx && x <= rx + rw && y >= ry && y <= ry + rh) return a;
+      if (x < rx || x > rx + rw || y < ry || y > ry + rh) continue;
+      if (Math.min(x - rx, rx + rw - x, y - ry, ry + rh - y) > edge) continue;
+      if (rw * rh < bestArea) { best = a; bestArea = rw * rh; }
     }
-    return null;
+    return best;
   }
 
   // Vertice di una polilinea/poligono esistente sotto il cursore (in
@@ -2959,8 +3003,18 @@
       const notes = prompt('Note (opzionale):', '') || '';
 
       const coords = { x: rx / canvas.width, y: ry / canvas.height, w: w / canvas.width, h: h / canvas.height };
-      const id = await createAnnotationServer(coords, currentAnnotateColor, label, notes);
-      const a = { id, coords, color: currentAnnotateColor, label, notes };
+      const color = currentAnnotateColor;
+      let id;
+      for (;;) {
+        try {
+          id = await createAnnotationServer(coords, color, label, notes);
+          break;
+        } catch (err) {
+          // Area, etichetta e note sono già state inserite: non vanno rifatte.
+          if (!confirm(`Annotazione non salvata: ${err.message}. Riprovare?`)) { redrawAnnotations(); return; }
+        }
+      }
+      const a = { id, coords, color, label, notes };
       annotations.push(a);
       redrawAnnotations();
       renderAnnotationList();
@@ -2979,8 +3033,12 @@
 
       if (!mppX || !mppY) {
         const known = prompt('Nessuna scala geografica nota per questa ripresa. Indica la lunghezza reale (in metri) di questa linea per calibrare la scala:', '');
-        const knownM = parseFloat(known);
-        if (!known || isNaN(knownM) || knownM <= 0) { redrawAnnotations(); return; }
+        const knownM = parseM(known); // anche con la virgola: "12,9"
+        if (!knownM) {
+          if (known) window.alert('Lunghezza non valida: scrivi un numero di metri, per esempio 12,9.');
+          redrawAnnotations();
+          return;
+        }
         const { dxPx, dyPx } = pixelDistance(startX, startY, x, y);
         const pixelLenNat = Math.hypot(dxPx, dyPx);
         mppX = mppY = knownM / pixelLenNat;
@@ -2995,12 +3053,12 @@
       // dell'ombra; altezza ≈ ombra × tan(elevazione solare).
       if (shadowMeasureArmed) {
         shadowMeasureArmed = false;
-        const el = currentShadowElevation();
-        if (el !== null && el >= 3 && distanceM) {
-          const heightM = distanceM * Math.tan(el * Math.PI / 180);
-          label = `altezza ≈ ${heightM.toFixed(1)} m (ombra ${formatDistance(distanceM)}, sole ${el.toFixed(1)}°)`;
-          if (shadowStatusEl) shadowStatusEl.textContent = `Altezza stimata ≈ ${heightM.toFixed(1)} m.`;
-        }
+        const sun = currentShadowSun();
+        label = (distanceM && sun && OrbitalShadow.label(distanceM, sun, formatDistance(distanceM))) || '';
+        shadowStatusEl.textContent = label
+          ? `Altezza stimata ≈ ${OrbitalShadow.formatHeight(distanceM, sun)}.`
+            + (shadowTimeEl.value ? '' : ' È un intervallo perché l\'ora dello scatto non è nota: vale per un passaggio fra le 9:30 e le 14 solari del posto. Se la conosci, scrivila e rimisura.')
+          : 'Sole troppo basso o data/ora non valide: nessuna altezza stimata.';
       }
       const m = { x1: startX, y1: startY, x2: x, y2: y, distanceM, color: currentMeasureColor, label };
       measurements.push(m);
@@ -3036,6 +3094,8 @@
         }
         // Disegno polilinea/poligono: ogni clic aggiunge un vertice.
         if (annotateShape === 'polyline' || annotateShape === 'polygon') {
+          dragState = null;
+          if (polyDraft && polyDraft.saving) return;
           if (!polyDraft) polyDraft = { shape: annotateShape, points: [] };
           polyDraft.points.push([x, y]);
           const btn = $('#an-annotate-finish-shape');
@@ -3063,7 +3123,7 @@
       } else if (mode === 'measure') {
         const handleHit = hitMeasureHandle(x, y);
         if (handleHit) {
-          dragState = { type: 'drag-endpoint', m: handleHit.m, end: handleHit.end, prev: { x1: handleHit.m.x1, y1: handleHit.m.y1, x2: handleHit.m.x2, y2: handleHit.m.y2, distanceM: handleHit.m.distanceM } };
+          dragState = { type: 'drag-endpoint', m: handleHit.m, end: handleHit.end, prev: measureCoordsFrac(handleHit.m), prevLabel: handleHit.m.label };
           return;
         }
         dragState = { type: 'draw-measure' };
@@ -3115,7 +3175,9 @@
         redrawAnnotations();
       } else if (dragState.type === 'move') {
         const c = dragState.prevCoords;
-        const newRx = x - dragState.grabDX, newRy = y - dragState.grabDY;
+        // Dentro l'immagine per intero: fuori non ci sono coordinate.
+        const newRx = Math.max(0, Math.min(canvas.width * (1 - c.w), x - dragState.grabDX));
+        const newRy = Math.max(0, Math.min(canvas.height * (1 - c.h), y - dragState.grabDY));
         dragState.ann.coords = { x: newRx / canvas.width, y: newRy / canvas.height, w: c.w, h: c.h };
         redrawAnnotations();
       } else if (dragState.type === 'drag-poly-vertex') {
@@ -3126,6 +3188,8 @@
         if (dragState.end === 1) { m.x1 = x; m.y1 = y; } else { m.x2 = x; m.y2 = y; }
         const { distanceM } = pixelDistance(m.x1, m.y1, m.x2, m.y2);
         m.distanceM = distanceM;
+        // Ombra corretta: l'altezza nell'etichetta va rifatta con lei.
+        if (distanceM) m.label = OrbitalShadow.relabel(m.label, distanceM, formatDistance(distanceM));
         redrawAnnotations();
       } else if (dragState.type === 'move-overlay') {
         overlay.cx = (x - dragState.grabDX) / canvas.width;
@@ -3199,7 +3263,14 @@
           ? { points: a.coords.points.map((p) => p.slice()) }
           : { ...a.coords };
         const prevCoords = state.prevCoords;
-        await updateAnnotationServer(a.id, newCoords, a.label, a.notes);
+        try {
+          await updateAnnotationServer(a.id, newCoords, a.label, a.notes);
+        } catch (err) {
+          // Non salvata: torna dov'è in archivio, invece di sembrare spostata.
+          a.coords = prevCoords;
+          redrawAnnotations();
+          return;
+        }
         redrawAnnotations();
         renderAnnotationList();
         pushUndo(async () => {
@@ -3211,9 +3282,17 @@
       } else if (state.type === 'drag-endpoint') {
         const m = state.m;
         renderMeasurementList();
-        await withMeasureId(m, (id) => updateAnnotationServer(id, measureCoordsFrac(m), m.label || null, null)).catch(() => {});
+        const restore = () => { placeMeasure(m, state.prev); m.label = state.prevLabel; };
+        try {
+          await withMeasureId(m, (id) => updateAnnotationServer(id, measureCoordsFrac(m), m.label || null, null));
+        } catch (err) {
+          restore();
+          redrawAnnotations();
+          renderMeasurementList();
+          return;
+        }
         pushUndo(async () => {
-          Object.assign(m, state.prev);
+          restore();
           await withMeasureId(m, (id) => updateAnnotationServer(id, measureCoordsFrac(m), m.label || null, null));
           redrawAnnotations();
           renderMeasurementList();
@@ -3228,23 +3307,32 @@
       }
     }
 
+    // Punto del trascinamento riportato dentro l'immagine: il mouse può
+    // uscirne, e un ritaglio "oltre il bordo" prendeva le coordinate
+    // dell'immagine intera. La sovrapposizione invece può sporgere.
+    function pointAt(e) {
+      const [x, y] = toCanvasCoords(e);
+      if (mode === 'overlay') return [x, y];
+      return [Math.max(0, Math.min(canvas.width, x)), Math.max(0, Math.min(canvas.height, y))];
+    }
+
     function canInteract() {
       return mode === 'annotate' || mode === 'measure' || mode === 'crop' || mode === 'overlay';
     }
 
     canvas.addEventListener('mousedown', (e) => {
       if (!canInteract()) return;
-      const [x, y] = toCanvasCoords(e);
+      const [x, y] = pointAt(e);
       handleStart(x, y);
     });
     canvas.addEventListener('mousemove', (e) => {
       if (!dragState) return;
-      const [x, y] = toCanvasCoords(e);
+      const [x, y] = pointAt(e);
       handleMove(x, y);
     });
     window.addEventListener('mouseup', (e) => {
       if (!dragState) return;
-      const [x, y] = toCanvasCoords(e);
+      const [x, y] = pointAt(e);
       handleEnd(x, y);
     });
 
@@ -3266,12 +3354,12 @@
       }
       e.preventDefault();
       touchAborted = false;
-      touchPending = toCanvasCoords(e.touches[0]);
+      touchPending = pointAt(e.touches[0]);
     }, { passive: false });
     canvas.addEventListener('touchmove', (e) => {
       if (touchAborted || e.touches.length !== 1) return;
       e.preventDefault();
-      const [x, y] = toCanvasCoords(e.touches[0]);
+      const [x, y] = pointAt(e.touches[0]);
       if (touchPending) { handleStart(touchPending[0], touchPending[1]); touchPending = null; }
       if (dragState) handleMove(x, y);
     }, { passive: false });
@@ -3280,7 +3368,7 @@
         if (e.touches.length === 0) touchAborted = false;
         return;
       }
-      const [x, y] = toCanvasCoords(e.changedTouches[0]);
+      const [x, y] = pointAt(e.changedTouches[0]);
       if (touchPending) { handleStart(touchPending[0], touchPending[1]); touchPending = null; }
       if (dragState) handleEnd(x, y);
     });
@@ -3304,6 +3392,14 @@
     if (!floating || !floatingImg || !previewPanel || !closeBtn || !dragHandle) return;
 
     let dismissed = false;
+
+    // Riempie il riquadro come object-fit: contain, ma con le proporzioni
+    // reali (contain userebbe quelle del file).
+    if (PIXEL_ASPECT !== 1 && imgRight.style.aspectRatio) {
+      const ratio = parseFloat(imgRight.style.aspectRatio);
+      floatingImg.parentElement.style.containerType = 'size';
+      floatingImg.style.cssText += `width:min(100cqw, ${100 * ratio}cqh); height:auto; aspect-ratio:${ratio}; object-fit:fill; margin:0 auto;`;
+    }
 
     function syncImage() {
       floatingImg.src = imgRight.src;

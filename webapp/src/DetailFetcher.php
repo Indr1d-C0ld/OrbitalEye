@@ -10,9 +10,6 @@
  */
 final class DetailFetcher
 {
-    /** Lato massimo, come per ogni scaricamento (vedi CaptureFetcher). */
-    private const MAX_SIDE = 2500;
-
     /**
      * @param array $p capture_id, crop {x, y, w, h} in frazioni della ripresa
      * @param callable|null $progress fn(int $percent, string $message)
@@ -50,19 +47,7 @@ final class DetailFetcher
             $native = 0.5; // metadati assenti: valore tipico delle immagini sub-metriche
         }
 
-        // Pixel alla risoluzione nativa. Esri esporta in gradi (pixel
-        // "quadrati" in longitudine/latitudine) e adatta la bbox al rapporto
-        // larghezza/altezza IN GRADI (vedi _adjust_bbox_to_aspect in
-        // esri_client.py): le dimensioni si chiedono quindi in proporzione a
-        // dLon/dLat — con un rapporto in metri Esri allargherebbe l'area in
-        // altezza (del 41% a 45° di latitudine) e il dettaglio peggiorerebbe.
-        // La densità è quella che porta alla risoluzione nativa l'asse più
-        // grossolano (nord-sud: un grado di latitudine è il più lungo).
-        [$minLon, $minLat, $maxLon, $maxLat] = $geo['bbox'];
-        $lat = deg2rad(($minLat + $maxLat) / 2);
-        $widthM = ($maxLon - $minLon) * 111320 * cos($lat);
-        $heightM = ($maxLat - $minLat) * 111320;
-        [$width, $height] = self::fetchSize($geo['bbox'], $native);
+        [$widthM, $heightM] = ImageGrid::ground($geo['bbox']);
 
         $progress(5, sprintf('Area di %s × %s m, risoluzione nativa %s m/pixel…', self::m($widthM), self::m($heightM), self::num($native)));
         $params = [
@@ -70,8 +55,7 @@ final class DetailFetcher
             'source' => 'esri',
             'bbox' => $geo['bbox'],
             'rotation' => (float) ($geo['rotation'] ?? 0),
-            'width' => $width,
-            'height' => $height,
+            'resolution_m' => $native,
         ];
         if (!empty($meta['wayback']['release'])) {
             $params['wayback_release'] = (int) $meta['wayback']['release'];
@@ -82,46 +66,26 @@ final class DetailFetcher
         // ripiegare su una risoluzione ridotta (esri_client.py).
         $saved = Capture::find((int) $result['capture_id']);
         $mpp = $saved ? Capture::resolveMpp($saved) : null;
-        $effective = $mpp ? max($mpp['mpp_x'], $mpp['mpp_y']) : $heightM / $height;
-        if (abs((float) ($geo['rotation'] ?? 0)) >= 0.01) {
-            // Il ritaglio ruotato ricampiona a pixel quadrati in metri sul
-            // passo dell'asse più fine, la longitudine (vedi
-            // ImageRotateCrop::rotateAndCrop): in latitudine è un
-            // ingrandimento, e il dettaglio vero è quello dei pixel scaricati.
-            $effective /= ImageRotateCrop::lonScale(($minLat + $maxLat) / 2);
-        }
+        $effective = $mpp ? max($mpp['mpp_x'], $mpp['mpp_y']) : $native;
         $result['meters_per_pixel'] = round($effective, 3);
         $result['native_meters_per_pixel'] = $native;
         $result['limited'] = $effective > $native * 1.1;
         return $result;
     }
 
-    /** Pixel da chiedere per $bbox alla risoluzione $native (m/pixel). @return array{int, int} */
-    public static function fetchSize(array $bbox, float $native): array
-    {
-        $pxPerDeg = 111320 / $native;
-        $wantW = ($bbox[2] - $bbox[0]) * $pxPerDeg;
-        $wantH = ($bbox[3] - $bbox[1]) * $pxPerDeg;
-        $scale = min(1.0, self::MAX_SIDE / max($wantW, $wantH));
-        return [max(64, (int) round($wantW * $scale)), max(64, (int) round($wantH * $scale))];
-    }
-
     /** La ripresa Esri d'origine (lei stessa o la sorgente di una copia/ritaglio). */
     private static function esriOrigin(array $capture): ?array
     {
-        $seen = [];
-        while ($capture && !isset($seen[(int) $capture['id']])) {
-            $seen[(int) $capture['id']] = true;
-            $meta = json_decode($capture['meta_json'] ?? '', true) ?: [];
-            if (($capture['source'] ?? '') === 'esri' || !empty($meta['esri_imagery'])) {
-                return ['capture' => $capture, 'meta' => $meta];
+        // Dove una copia o un ritaglio porta solo le acquisizioni, la versione
+        // d'archivio (wayback) è quella della ripresa scaricata.
+        $first = null;
+        foreach (Capture::chain($capture) as [$c, $meta]) {
+            if (($c['source'] ?? '') === 'esri') {
+                return ['capture' => $c, 'meta' => ($first['meta'] ?? []) + $meta];
             }
-            if (empty($meta['source_capture_id'])) {
-                return null;
-            }
-            $capture = Capture::find((int) $meta['source_capture_id']);
+            $first = $first ?? (!empty($meta['esri_imagery']) ? ['capture' => $c, 'meta' => $meta] : null);
         }
-        return null;
+        return $first;
     }
 
     private static function num(float $v): string

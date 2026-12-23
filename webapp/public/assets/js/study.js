@@ -138,8 +138,10 @@
         const res = await fetch('api/upload_capture.php', { method: 'POST', body: new FormData(uploadForm) });
         const data = await res.json();
         if (!res.ok) throw new Error(data.error || 'Errore');
-        status.textContent = 'Caricato. Ricarico la pagina...';
-        setTimeout(() => window.location.reload(), 400);
+        if (!reloadWhenFree(status, 'Caricato.')) {
+          uploadForm.dataset.busy = '';
+          if (submitBtn) submitBtn.disabled = false;
+        }
       } catch (err) {
         status.textContent = 'Errore: ' + err.message;
         uploadForm.dataset.busy = '';
@@ -196,8 +198,10 @@
     try {
       // Lavoro in background: la pagina mostra l'avanzamento (vedi Job.php).
       await runJob('fetch', payload, status);
-      status.textContent = 'Ripresa scaricata. Ricarico la pagina...';
-      setTimeout(() => window.location.reload(), 400);
+      if (!reloadWhenFree(status, 'Ripresa scaricata.')) {
+        form.dataset.busy = '';
+        buttons.forEach((b) => (b.disabled = false));
+      }
     } catch (err) {
       status.textContent = 'Errore: ' + err.message;
       form.dataset.busy = '';
@@ -328,8 +332,10 @@
           zoom: fd.get('zoom'),
           attribution: fd.get('attribution'),
         }, status);
-        status.textContent = 'Ripresa importata. Ricarico la pagina...';
-        setTimeout(() => window.location.reload(), 400);
+        if (!reloadWhenFree(status, 'Ripresa importata.')) {
+          tilesImportForm.dataset.busy = '';
+          submitBtn.disabled = false;
+        }
       } catch (err) {
         status.textContent = 'Errore: ' + err.message;
         tilesImportForm.dataset.busy = '';
@@ -663,7 +669,7 @@
             ? `<button type="button" class="btn btn-sm hist-detect-btn" data-id="${r.capture_id}" title="${r.counts ? 'Ripeti il rilevamento' : 'Esegui il rilevamento automatico'}">${r.counts ? '↻' : '🎯'}</button>`
             : '';
           return `<tr><td>${r.date ? esc(r.date.split('-').reverse().join('/')) : '—'}</td>
-            <td><a href="analyze_capture.php?id=${r.capture_id}" title="Apri nella vista di analisi">${esc(r.label)}</a> <span class="hint">${esc(r.source)}</span></td>
+            <td><a href="analyze_capture.php?id=${r.capture_id}" title="Apri nella vista di analisi">${esc(r.label)}</a> <span class="hint">${esc(r.source)}</span>${r.verification ? ` <span class="badge badge-green" title="I conteggi tengono conto delle tue verifiche">✓ ${esc(r.verification)}</span>` : ''}</td>
             ${cells}<td>${esc(typesText(r.types)) || '<span class="hint">—</span>'}</td><td>${action}</td></tr>`;
         }).join('') + '</tbody></table></div>';
       tableEl.querySelectorAll('.hist-detect-btn').forEach((b) => b.addEventListener('click', async () => {
@@ -835,7 +841,7 @@
         panel.querySelectorAll('.schedule-fields').forEach((el) => (el.style.display = 'none'));
         saveBtn.style.display = 'none';
         loadSchedules();
-        if (!data.warning) setTimeout(() => window.location.reload(), 600);
+        if (!data.warning) reloadWhenFree(status, 'Pianificazione attiva.', 600);
       } catch (err) {
         status.textContent = 'Errore: ' + err.message;
       } finally {
@@ -929,6 +935,7 @@
         close_iterations: 2,
         min_blob_area: $('#opt-minarea').value,
         objects: $('#opt-objects') ? $('#opt-objects').checked : true,
+        mask_clouds: $('#opt-mask-clouds') ? $('#opt-mask-clouds').checked : true,
         overlay_alpha: $('#opt-alpha').value,
         title: $('#result-title') ? $('#result-title').value : '',
         enhance: {
@@ -1037,6 +1044,11 @@
     return `<div class="stat-tile" title="${esc(tip)}"><div class="value" style="font-size:16px;">${esc(label + scale)}</div><div class="label">Confronto</div></div>`;
   }
 
+  function cloudTile(s) {
+    if (s.cloud_excluded_ratio == null) return '';
+    return `<div class="stat-tile" title="Area coperta da nuvole, veli o ombre in una delle due riprese: non confrontata, e non contata nella percentuale."><div class="value">${(s.cloud_excluded_ratio * 100).toFixed(1).replace('.', ',')}%</div><div class="label">Escluso per nuvole</div></div>`;
+  }
+
   // Quanto ci si può fidare della percentuale: lo SSIM sotto il metro e le
   // variazioni su gran parte dell'area vanno dette prima che il numero
   // venga letto o pubblicato come cambiamento reale.
@@ -1049,6 +1061,20 @@
       notes.push('⚠ Confronto pixel per pixel su riprese ad alta risoluzione (' + mpp.toFixed(2).replace('.', ',')
         + ' m/pixel): fra epoche o sensori diversi la trama del terreno e scarti di 1–2 m bastano a far risultare '
         + 'cambiata quasi tutta l\'area. Usa il metodo Automatico o Robusto.');
+    }
+    const unknownClouds = p.clouds_unknown || [];
+    if (unknownClouds.length) {
+      notes.push('⚠ Nuvole non note per ' + (unknownClouds.length === 2 ? 'le due riprese Sentinel-2' : 'la ripresa Sentinel-2 ' + unknownClouds[0])
+        + ' (ritaglio, o scaricata prima che venissero salvate): nuvole e ombre possono risultare come cambiamenti. '
+        + 'Riscaricala per escluderle.');
+    }
+    // Dettaglio reale molto diverso: il servizio porta entrambe a quello più
+    // grossolano, e ciò che si vede solo nella più nitida non viene confrontato.
+    const resA = p.res_a_m, resB = p.res_b_m;
+    if (resA && resB && Math.max(resA, resB) / Math.min(resA, resB) > 2) {
+      const m = (v) => String(Math.round(v * 100) / 100).replace('.', ',') + ' m';
+      notes.push('⚠ Dettaglio reale molto diverso (A ' + m(resA) + ', B ' + m(resB) + '): il confronto avviene al dettaglio '
+        + 'della più grossolana, quindi ciò che è più piccolo non viene visto.');
     }
     if (s.changed_ratio > 0.35) {
       notes.push('⚠ Risulta variata una quota molto ampia dell\'area (' + Math.round(s.changed_ratio * 100) + '%): oltre ai cambiamenti reali '
@@ -1123,9 +1149,11 @@
       hint.textContent = 'Confronto per oggetti non disponibile: ' + (objects.reason || '');
       return;
     }
-    hint.textContent = 'Rilevamento automatico su entrambe le riprese, oggetti con confidenza ≥ '
-      + Math.round(objects.confidence * 100) + '%, abbinati per posizione geografica, categoria e dimensioni. '
-      + 'Un oggetto spostato risulta sparito da un posto e comparso in un altro; verifica a vista prima di trarre conclusioni.'
+    hint.textContent = (objects.verified ? 'Oggetti verificati da te su entrambe le riprese' : 'Rilevamento automatico su entrambe le riprese, corretto con le tue verifiche')
+      + ', confidenza ≥ ' + Math.round(objects.confidence * 100) + '%, abbinati per posizione, categoria e dimensioni. '
+      + '"Rimasto" vuol dire stesso posto e misure compatibili: può essere un altro esemplare. '
+      + 'Un oggetto spostato risulta sparito da un posto e comparso in un altro'
+      + (objects.verified ? '.' : '; verifica a vista prima di trarre conclusioni.')
       + ((objects.notes || []).length ? ' ' + objects.notes.join(' ') : '');
     if (!(objects.objects || []).length) {
       list.innerHTML = '<div class="hint">Nessun velivolo, nave o veicolo rilevato nell\'area comune.</div>';
@@ -1139,7 +1167,8 @@
       div.dataset.objectIndex = i;
       div.innerHTML = `
         <span><span style="color:${st.color}; font-weight:bold;">${st.sign} ${esc(st.label)}</span> — ${esc(o.label)}${esc(size)}`
-        + (o.candidate ? ` <span style="color:var(--text-muted);">(compatibile: ${esc(o.candidate)})</span>` : '')
+        + (o.type ? ` <strong>${esc(o.type)}</strong>` : o.candidate ? ` <span style="color:var(--text-muted);">(compatibile: ${esc(o.candidate)})</span>` : '')
+        + (o.verified ? ' <span class="badge badge-green" title="Confermato nelle tue verifiche">✓</span>' : '')
         + `</span>
         <span style="display:flex; gap:4px; flex-wrap:wrap;">
           <button type="button" class="btn btn-sm" data-object-view="original-a" title="Mostra nella ripresa A (prima)">📷 A</button>
@@ -1220,6 +1249,7 @@
       ${changedTile}
       ${alignTile(result.registration)}
       ${methodTile(result.params)}
+      ${cloudTile(s)}
       ${objectsTile(result.objects)}
     `;
     const relWarn = $('#cmp-reliability-warning');
@@ -1234,6 +1264,7 @@
 
     renderRegionList(result.regions);
     renderObjectChange(result.objects);
+    [stageZoom, swipeZoom].forEach((z) => z.reset());
     setView('overlay');
 
     // Didascalia di default per la condivisione (vedi blocco "Condividi
@@ -1353,7 +1384,9 @@
     if (state.currentView === 'swipe') {
       setView('overlay');
     }
-    if (img.naturalWidth) {
+    // naturalWidth da solo non basta: appena cambiata vista è ancora quello
+    // dell'immagine precedente, e ciò che si disegnava spariva al caricamento.
+    if (img.naturalWidth && !stageLoading) {
       callback();
       return;
     }
@@ -1468,6 +1501,7 @@
     const MIN_SCALE = 1, MAX_SCALE = 8, STEP = 1.25;
     let scale = 1, tx = 0, ty = 0;
     let mode = opts.mode || 'pan';
+    let justPanned = false;
 
     function apply() {
       content.style.transform = `translate(${tx}px, ${ty}px) scale(${scale})`;
@@ -1503,6 +1537,7 @@
     if (opts.enablePan !== false) {
       let panning = false, panStartX = 0, panStartY = 0, startTx = 0, startTy = 0;
       viewport.addEventListener('mousedown', (e) => {
+        justPanned = false;
         if (mode !== 'pan' || scale <= 1.001) return;
         if (opts.excludeSelector && e.target.closest(opts.excludeSelector)) return;
         panning = true;
@@ -1512,6 +1547,7 @@
       });
       window.addEventListener('mousemove', (e) => {
         if (!panning) return;
+        if (Math.hypot(e.clientX - panStartX, e.clientY - panStartY) > 4) justPanned = true;
         tx = startTx + (e.clientX - panStartX);
         ty = startTy + (e.clientY - panStartY);
         clampPan();
@@ -1583,6 +1619,12 @@
       reset() { scale = 1; tx = 0; ty = 0; apply(); },
       setMode(m) { mode = m; viewport.classList.toggle('mode-pan', m === 'pan'); },
       getScale() { return scale; },
+      // Stessa inquadratura in un altro visore della stessa immagine.
+      getView() { return { scale, tx, ty }; },
+      setView(v) { scale = v.scale; tx = v.tx; ty = v.ty; apply(); },
+      // Il gesto appena finito ha spostato l'immagine? Il clic che lo chiude
+      // non è allora un clic (vedi initSwipe).
+      justPanned() { return justPanned; },
       // Centra e ingrandisce lo stage su una regione data in coordinate
       // pixel dell'immagine originale (px, py, pw, ph in natW×natH) — usato
       // per lo "zoom automatico" quando si seleziona una regione rilevata,
@@ -1612,9 +1654,11 @@
     onChange: (s) => { $('#zoom-level').textContent = Math.round(s * 100) + '%'; },
   });
   const swipeZoom = createZoomPan($('#swipe-viewport'), $('#swipe-content'), {
-    enablePan: false,
+    mode: 'pan',
+    excludeSelector: '#swipe-handle',
     onChange: (s) => { $('#zoom-level').textContent = Math.round(s * 100) + '%'; },
   });
+  swipeZoom.setMode('pan');
   let activeZoom = stageZoom;
   // Sposta di default (non Annota): appena apri un confronto vuoi prima
   // esplorarlo/zoomarci dentro, l'annotazione è un'azione volontaria
@@ -1638,9 +1682,20 @@
     btn.addEventListener('click', () => setView(btn.dataset.view));
   });
 
+  // Le riprese scaricate prima delle dimensioni proporzionate al terreno sono
+  // stirate in orizzontale: si mostrano con le proporzioni reali. Le immagini di
+  // un confronto sono tutte nella griglia della ripresa A.
+  function applyAspect(img, captureId) {
+    const c = window.ORBITALEYE.captures.find((cap) => cap.id === parseInt(captureId, 10));
+    img.style.aspectRatio = c && c.display_ratio ? String(c.display_ratio) : '';
+  }
+
   function setView(view) {
     if (!state.currentComparison) return;
     state.currentView = view;
+    highlightedRegion = null;
+    const framing = activeZoom.getView();
+    ['#stage-img', '#swipe-before'].forEach((sel) => applyAspect($(sel), state.currentComparison.captureAId));
     $$('.view-tab-btn').forEach((b) => b.classList.toggle('active', b.dataset.view === view));
 
     const single = $('#stage-single');
@@ -1670,7 +1725,7 @@
       initSwipe();
       activeZoom = swipeZoom;
       $('#mode-toggle').style.display = 'none';
-      $('#stage-hint').textContent = 'Rotellina del mouse o pulsanti +/− per zoomare. Trascina il cursore ↔ per spostare la linea di confronto prima/dopo.';
+      $('#stage-hint').textContent = 'Rotellina del mouse o pulsanti +/− per zoomare, trascina l\'immagine ingrandita per spostarti. Trascina il cursore ↔ (o clicca) per spostare la linea di confronto prima/dopo.';
     } else if (view === 'original-a' || view === 'original-b') {
       // Ripresa satellitare così come usata nel confronto: stessi filtri di
       // enhancement pre-analisi applicati (per A) e stessa correzione
@@ -1689,11 +1744,7 @@
         setView('overlay');
         return;
       }
-      $('#stage-img').src = url;
-      $('#stage-img').onload = () => {
-        resizeCanvas();
-        loadAnnotations();
-      };
+      showOnStage(url);
       activeZoom = stageZoom;
       $('#mode-toggle').style.display = '';
       $('#stage-hint').innerHTML = 'Ripresa satellitare originale, senza overlay/heatmap/filtri di enhancing. Rotellina del mouse per zoomare, trascina per spostarti. Clicca (senza trascinare) dentro un riquadro numerato per ingrandirlo automaticamente.';
@@ -1711,25 +1762,42 @@
         setView('overlay');
         return;
       }
-      $('#stage-img').src = url;
-      $('#stage-img').onload = () => {
-        resizeCanvas();
-        loadAnnotations();
-      };
+      showOnStage(url);
       activeZoom = stageZoom;
       $('#mode-toggle').style.display = '';
       $('#stage-hint').innerHTML = 'Modalità <strong>Annota</strong>: trascina per disegnare un’annotazione. Modalità <strong>Sposta</strong>: trascina per spostare l’immagine quando sei ingrandito. Rotellina del mouse per zoomare (o i pulsanti +/−). Clicca (senza trascinare) dentro un riquadro numerato per ingrandirlo automaticamente.';
     }
-    activeZoom.reset();
+    // Tutte le viste mostrano la stessa area: cambiando vista l'inquadratura
+    // resta, per vedere lo stesso punto prima e dopo.
+    activeZoom.setView(framing);
+  }
+
+  // Riquadro della regione o dell'oggetto scelto: ridisegnato con il resto
+  // (caricamento dell'immagine, annotazioni che arrivano dal server) finché
+  // non si cambia vista o scelta.
+  let highlightedRegion = null;
+  let stageLoading = false;
+  function showOnStage(url) {
+    const img = $('#stage-img');
+    stageLoading = true;
+    img.onload = () => {
+      stageLoading = false;
+      resizeCanvas();
+      loadAnnotations();
+    };
+    img.onerror = () => { stageLoading = false; };
+    img.src = url;
   }
 
   function flashRegion(region) {
     if (state.currentView === 'swipe') return;
-    const img = $('#stage-img');
-    if (!img.naturalWidth) return;
-    const canvas = $('#annotate-canvas');
-    const ctx = canvas.getContext('2d');
+    highlightedRegion = region;
     redrawAnnotations();
+  }
+  function drawHighlightedRegion(ctx, canvas) {
+    const img = $('#stage-img');
+    if (!highlightedRegion || !img.naturalWidth) return;
+    const region = highlightedRegion;
     const scaleX = canvas.width / img.naturalWidth;
     const scaleY = canvas.height / img.naturalHeight;
     ctx.strokeStyle = '#ff2b6d';
@@ -1774,7 +1842,7 @@
       if (!dragging) return;
       swipeSetPct(swipePctFromClientX(e.clientX));
     });
-    wrap.addEventListener('click', (e) => swipeSetPct(swipePctFromClientX(e.clientX)));
+    wrap.addEventListener('click', (e) => { if (!swipeZoom.justPanned()) swipeSetPct(swipePctFromClientX(e.clientX)); });
 
     // Touch: trascina la maniglia con un dito (equivalente del drag mouse).
     handle.addEventListener('touchstart', (e) => {
@@ -1980,6 +2048,7 @@
       }
     });
     drawObjectChange(ctx, canvas);
+    drawHighlightedRegion(ctx, canvas);
   }
 
   function renderAnnotationList() {
@@ -2006,10 +2075,59 @@
       // HTML): un valore non valido viene semplicemente ignorato dal
       // browser, senza poter introdurre altri attributi.
       swatch.style.color = a.color || '';
+      const actions = document.createElement('span');
+      actions.style.display = 'flex';
+      actions.style.gap = '6px';
+      actions.appendChild(swatch);
+      const button = (text, title, cls, onClick) => {
+        const b = document.createElement('button');
+        b.type = 'button';
+        b.className = 'btn btn-sm' + cls;
+        b.textContent = text;
+        b.title = title;
+        b.addEventListener('click', (e) => { e.stopPropagation(); onClick(); });
+        actions.appendChild(b);
+      };
+      button('✎', 'Modifica etichetta e note', '', () => editAnnotation(a));
+      button('✕', 'Elimina annotazione', ' btn-danger', () => removeAnnotation(a));
       div.appendChild(label);
-      div.appendChild(swatch);
+      div.appendChild(actions);
       container.appendChild(div);
     });
+  }
+
+  // Un'annotazione sbagliata su un confronto non si poteva correggere né togliere.
+  async function annotationRequest(url, options, failure) {
+    try {
+      const res = await fetch(url, options);
+      if (res.ok) return true;
+      const data = await res.json().catch(() => ({}));
+      alert(failure + ': ' + (data.error || 'errore ' + res.status));
+    } catch (err) {
+      alert(failure + ': servizio non raggiungibile.');
+    }
+    return false;
+  }
+  async function editAnnotation(a) {
+    const label = prompt('Etichetta annotazione:', a.label || '');
+    if (label === null) return;
+    const notes = prompt('Note (opzionale):', a.notes || '') ?? a.notes;
+    const ok = await annotationRequest('api/annotations.php', {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ id: a.id, coords: a.coords, label, notes }),
+    }, 'Modifica non salvata');
+    if (!ok) return;
+    Object.assign(a, { label, notes });
+    redrawAnnotations();
+    renderAnnotationList();
+  }
+  async function removeAnnotation(a) {
+    if (!confirm('Eliminare questa annotazione?')) return;
+    if (!await annotationRequest('api/annotations.php?id=' + a.id, { method: 'DELETE' }, 'Annotazione non eliminata')) return;
+    annotations = annotations.filter((x) => x !== a);
+    redrawAnnotations();
+    renderAnnotationList();
   }
 
   // Converte le coordinate del mouse (pixel sullo schermo) in coordinate
@@ -2048,7 +2166,9 @@
       const endY = Math.max(0, Math.min(canvas.height, rawY));
       const x = Math.min(startX, endX), y = Math.min(startY, endY);
       const w = Math.abs(endX - startX), h = Math.abs(endY - startY);
-      if (w < 6 || h < 6) { redrawAnnotations(); return; }
+      // Soglia in pixel dello schermo: a 8× un velivolo occupa pochi pixel del canvas.
+      const zoom = stageZoom.getScale();
+      if (w * zoom < 6 || h * zoom < 6) { redrawAnnotations(); return; }
 
       const label = prompt('Etichetta annotazione (es. "Nuova struttura"):', '');
       if (label === null) { redrawAnnotations(); return; }
@@ -2293,6 +2413,7 @@
         if (seq !== enhanceSeq) return; // risposta superata
         lastPreviewPath = data.relative_path;
         lastSteps = steps;
+        ['#enhance-img-before', '#enhance-img-after'].forEach((sel) => applyAspect($(sel), currentCaptureId));
         $('#enhance-img-before').src = currentOriginalUrl;
         $('#enhance-img-after').src = data.url + '&_=' + Date.now(); // evita cache su rielaborazioni successive
         $('#enhance-preview-row').style.display = '';
@@ -2321,8 +2442,7 @@
         });
         const data = await res.json();
         if (!res.ok) throw new Error(data.error || 'Errore');
-        status.textContent = 'Salvata come nuova ripresa. Ricarico la pagina...';
-        setTimeout(() => window.location.reload(), 500);
+        reloadWhenFree(status, 'Salvata come nuova ripresa.', 500);
       } catch (err) {
         status.textContent = 'Errore: ' + err.message;
       }
@@ -2354,6 +2474,7 @@
       else spectralTitle.insertBefore(document.createTextNode(titleText), spectralTitle.firstChild);
       $('#spectral-hint').textContent = HINTS[mode] || '';
       $('#spectral-result-title').textContent = (TITLES[mode] || 'Risultato') + ' — ' + (label || ('ripresa #' + captureId));
+      ['#spectral-img-before', '#spectral-img-after'].forEach((sel) => applyAspect($(sel), captureId));
       $('#spectral-img-before').src = capture ? window.ORBITALEYE.mediaBase + encodeURIComponent(capture.relative_path) : '';
       $('#spectral-img-after').src = '';
       $('#spectral-save-label').value = '';
@@ -2406,8 +2527,7 @@
         });
         const data = await res.json();
         if (!res.ok) throw new Error(data.error || 'Errore');
-        status.textContent = 'Salvata come nuova ripresa. Ricarico la pagina...';
-        setTimeout(() => window.location.reload(), 500);
+        reloadWhenFree(status, 'Salvata come nuova ripresa.', 500);
       } catch (err) {
         status.textContent = 'Errore: ' + err.message;
       }
@@ -2531,13 +2651,17 @@
 
     async function loadPointsForPair() {
       if (!state.selectedA || !state.selectedB) return;
+      const [a, b] = [state.selectedA, state.selectedB];
+      let points = [];
       try {
-        const res = await fetch(`api/control_points.php?capture_a_id=${state.selectedA}&capture_b_id=${state.selectedB}`);
+        const res = await fetch(`api/control_points.php?capture_a_id=${a}&capture_b_id=${b}`);
         const data = await res.json();
-        state.manualControlPoints = Array.isArray(data.points) ? data.points : [];
-      } catch (e) {
-        state.manualControlPoints = [];
-      }
+        if (Array.isArray(data.points)) points = data.points;
+      } catch (e) { /* nessun punto */ }
+      // Coppia cambiata mentre si aspettava: i punti di un'altra coppia
+      // allineerebbero queste riprese nel posto sbagliato.
+      if (state.selectedA !== a || state.selectedB !== b) return;
+      state.manualControlPoints = points;
       updateStatusText();
     }
 
@@ -2606,8 +2730,10 @@
       const nat = target === 'a' ? natA : natB;
       if (!nat.w) return;
       const factor = spec === 'fit' ? (Math.min(1, scroll.clientWidth / nat.w) || 1) : parseFloat(spec);
+      const capture = window.ORBITALEYE.captures.find((c) => c.id === (editorPair || {})[target]);
+      const ratio = (capture && capture.display_ratio) || nat.w / nat.h;
       img.style.width = Math.round(nat.w * factor) + 'px';
-      img.style.height = Math.round(nat.h * factor) + 'px';
+      img.style.height = Math.round((nat.w * factor) / ratio) + 'px';
       $$('.cp-zoom-btn[data-target="' + target + '"]').forEach((b) => b.classList.toggle('active', b.dataset.zoom === spec));
       // Slider e pulsanti restano sincronizzati indipendentemente da quale dei
       // due ha innescato il cambio di zoom (slider trascinato o preset cliccato).
@@ -2711,6 +2837,7 @@
         });
         const data = await res.json();
         if (!res.ok) throw new Error(data.error || 'Errore');
+        ['#cp-preview-aligned', '#cp-preview-blend'].forEach((sel) => applyAspect($(sel), editorPair.a));
         $('#cp-preview-aligned').src = data.urls.aligned_b + '&_=' + Date.now();
         $('#cp-preview-blend').src = data.urls.blend + '&_=' + Date.now();
         $('#cp-preview-row').style.display = '';

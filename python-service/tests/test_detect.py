@@ -22,6 +22,54 @@ class TilesTest(unittest.TestCase):
         kept = detect._suppress_fragments([full, other, fragment])
         self.assertEqual(kept, [full, other])
 
+    def test_pezzo_tagliato_dal_tassello_soppresso(self):
+        # Un aereo a 45 gradi, intero in un tassello; in quello accanto se ne
+        # vede metà, e il riquadro del pezzo è dritto: metà gli resta fuori.
+        whole = {"rect": ((500.0, 500.0), (120.0, 110.0), 45.0), "confidence": 0.9, "cls": 0, "cut": False}
+        piece = {"rect": ((540.0, 460.0), (80.0, 160.0), 0.0), "confidence": 0.6, "cls": 0, "cut": True}
+        covered = detect._covered(piece, whole)
+        self.assertGreater(covered, detect.CUT_CONTAINED)
+        self.assertLess(covered, detect.CONTAINED)
+        self.assertEqual(detect._suppress_fragments([whole, piece]), [whole])
+        # Anche se il pezzo è più sicuro dell'aereo intero.
+        sure = dict(piece, confidence=0.95)
+        self.assertEqual(detect._suppress_fragments([sure, whole]), [whole])
+        # Un riquadro non tagliato, coperto altrettanto, è un aereo vicino.
+        beside = dict(piece, cut=False)
+        self.assertEqual(detect._suppress_fragments([whole, beside]), [whole, beside])
+        # Senza l'aereo intero il pezzo è tutto ciò che si sa: resta.
+        self.assertEqual(detect._suppress_fragments([piece]), [piece])
+
+    def test_riquadri_tagliati_dal_proprio_tassello(self):
+        import numpy as np
+        # Righe come da _infer_tile: cx, cy, w, h, angolo, confidenza, classe.
+        rows = np.array([
+            [30, 500, 60, 100, 0, 0.9, 0],                # arriva al lato sinistro
+            [500, 500, 100, 100, 0, 0.9, 0],              # in mezzo
+            [980, 500, 100, 40, np.pi / 4, 0.9, 0],       # ruotato, lato destro
+            [500, 990, 100, 60, 0, 0.9, 0],               # lato in basso
+        ], np.float32)
+        # Tassello interno di un'immagine 3000 per 1024: conta solo dove
+        # l'immagine continua, quindi non in basso.
+        self.assertEqual(detect._cut_by_tile(rows, 640, 0, 3000, 1024).tolist(), [1, 0, 1, 0])
+        # Primo tassello: a sinistra c'è il bordo dell'immagine, non un taglio.
+        self.assertEqual(detect._cut_by_tile(rows, 0, 0, 3000, 3000).tolist(), [0, 0, 1, 1])
+        # Immagine in un solo tassello: nulla è tagliato.
+        self.assertEqual(detect._cut_by_tile(rows, 0, 0, 1024, 1024).tolist(), [0, 0, 0, 0])
+
+    def test_fra_intero_e_pezzo_sovrapposti_resta_l_intero(self):
+        import numpy as np
+        # Stesso aereo in due tasselli: il pezzo, più sicuro, copre quasi tutto.
+        rows = np.array([
+            [500, 500, 100, 100, 0, 0.7, 0, 0],
+            [510, 500, 80, 100, 0, 0.9, 0, 1],
+        ], np.float32)
+        found = detect._candidates(rows, 0.25)
+        self.assertEqual([(round(d["confidence"], 2), d["cut"]) for d in found], [(0.7, False)])
+        # Fra due interi resta il più sicuro, come prima.
+        rows[:, 7] = 0
+        self.assertEqual([round(d["confidence"], 2) for d in detect._candidates(rows, 0.25)], [0.9])
+
     def test_nave_dentro_un_porto_non_soppressa(self):
         # Il porto (area) contiene la nave: non è un suo frammento, e viceversa.
         ship_c = [n for n, _ in detect.CLASSES].index("ship")

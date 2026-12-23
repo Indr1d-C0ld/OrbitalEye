@@ -3,12 +3,14 @@
  * campi dell'area (map-picker.js), in qualunque formato comune:
  *  - gradi decimali, anche con la virgola: 37.4077 · 37,4077 · -14.91
  *  - gradi, minuti, secondi: 37°24'27.6"N · 37 24 27.6 N · N 37° 24′ 27″
- *  - gradi e minuti decimali: 37°24.46'N · 37 24.46 N
+ *  - gradi e minuti decimali: 37°24.46'N · 37 24.46 N · 37-24.46N
+ *  - forma compatta di NOTAM e carte: 372428N0145446E · 3724N 01455E
  *  - emisfero con N/S/E/W (O = ovest) prima o dopo, oppure il segno
  *  - coppie lat, lon (o lon, lat se l'emisfero o i valori lo dicono)
- *  - UTM: 33S 495000 4140000 · 33N 495000E 4140000N
+ *  - UTM: 33S 495000 4140000 · 33N 495000E 4140000N · UTM 21 SUD 400260 4257680
  *  - MGRS/USNG: 33SVB1234567890 · 33S VB 12345 67890 (centro del quadrato)
- *  - link di Google Maps, OpenStreetMap, Bing, Apple Maps e geo:
+ *  - link di Google Maps, Google Earth, OpenStreetMap, Bing, Apple Maps,
+ *    Yandex, Copernicus Browser, Zoom Earth, Wikimapia, Esri Wayback e geo:
  *
  * Tutto nel browser, nessuna richiesta esterna. Le funzioni restituiscono
  * { ok: true, ... } oppure { ok: false, error: 'messaggio' }.
@@ -20,7 +22,9 @@ const OrbitalCoords = (() => {
 
   /** Simboli di gradi/minuti/secondi uniformati, maiuscole, spazi semplici. */
   function normalize(text) {
-    return String(text)
+    // "37.4 e 14.9": la congiunzione italiana, non l'emisfero est.
+    const plain = /[NSWO]/i.test(text) ? String(text) : String(text).replace(/(\d[°'"]?)\s+e\s+([-+]?\d)/, '$1, $2');
+    return plain
       .replace(/[   ]/g, ' ')
       .replace(/[º˚ᵒ]/g, '°')
       .replace(/''|[″”“]/g, '"')
@@ -49,6 +53,31 @@ const OrbitalCoords = (() => {
   }
 
   const HEMI = { N: 'lat', S: 'lat', E: 'lon', W: 'lon', O: 'lon' };
+
+  /**
+   * Scritture in cui il trattino o le cifre attaccate separano gradi, minuti e
+   * secondi: 37-24-28N 014-54-46E, 372428N0145446E, 37 24 14 54.
+   */
+  function expand(s) {
+    // Compatta: due cifre di gradi per la latitudine, tre per la longitudine.
+    const lat = '(\\d{2})(\\d{2})(\\d{2}(?:\\.\\d+)?)?\\s*([NS])', lon = '(\\d{3})(\\d{2})(\\d{2}(?:\\.\\d+)?)?\\s*([EWO])';
+    const packed = s.match(new RegExp(`^${lat}[\\s,;/]*${lon}$`));
+    if (packed) {
+      const [, d1, m1, s1 = '0', h1, d2, m2, s2 = '0', h2] = packed;
+      return `${d1} ${m1} ${s1} ${h1} ${d2} ${m2} ${s2} ${h2}`;
+    }
+    const one = s.match(new RegExp(`^(?:${lat}|${lon})$`));
+    if (one) return one[4] ? `${one[1]} ${one[2]} ${one[3] || 0} ${one[4]}` : `${one[5]} ${one[6]} ${one[7] || 0} ${one[8]}`;
+    // Quattro interi e nient'altro: gradi e primi di due coordinate.
+    const four = s.match(/^(-?\d{1,3}) (\d{1,2}) (-?\d{1,3}) (\d{1,2})$/);
+    if (four) return `${four[1]}° ${four[2]}', ${four[3]}° ${four[4]}'`;
+    // Con l'emisfero scritto un trattino fra due cifre non è un segno, e
+    // nemmeno quello dopo la lettera ("37.4N - 14.9E").
+    if (/[NSEWO]/.test(s)) {
+      return s.replace(/(\d)-(?=\d)/g, '$1 ').replace(/([\d°'"]\s*[NSEWO])\s*-\s*(?=\d)/g, '$1 ');
+    }
+    return s;
+  }
 
   /**
    * Coordinate (una o più) in un testo già normalizzato, senza UTM/MGRS.
@@ -177,6 +206,16 @@ const OrbitalCoords = (() => {
     return { lat: lat * 180 / Math.PI, lon: (zone - 1) * 6 - 180 + 3 + lon * 180 / Math.PI };
   }
 
+  /** Nord UTM (metri, contati come nell'emisfero della latitudine) sul meridiano centrale. */
+  function northingAt(latDeg) {
+    const p = latDeg * Math.PI / 180;
+    const m = A * ((1 - E2 / 4 - 3 * E2 * E2 / 64 - 5 * E2 ** 3 / 256) * p
+      - (3 * E2 / 8 + 3 * E2 * E2 / 32 + 45 * E2 ** 3 / 1024) * Math.sin(2 * p)
+      + (15 * E2 * E2 / 256 + 45 * E2 ** 3 / 1024) * Math.sin(4 * p)
+      - (35 * E2 ** 3 / 3072) * Math.sin(6 * p));
+    return K0 * m + (latDeg < 0 ? 10000000 : 0);
+  }
+
   /** Il punto cade nella fascia di latitudine della lettera (C–X)? */
   function inBand(lat, band) {
     const i = BANDS.indexOf(band);
@@ -185,22 +224,43 @@ const OrbitalCoords = (() => {
     return lat >= south - 0.5 && lat <= north + 0.5;
   }
 
+  // Zone UTM con terre emerse fra 50° e 58° sud: Patagonia e Falkland, Georgia
+  // e Sandwich Australi, Bouvet, Heard, isole a sud della Nuova Zelanda.
+  const SOUTH_LAND = [18, 19, 20, 21, 24, 25, 26, 31, 43, 57, 58, 59];
+
   function parseUtm(s) {
-    const m = s.match(/^(\d{1,2})\s*([C-HJ-NP-X])\s+(\d{1,7}(?:\.\d+)?)\s*(?:M?E)?\s*[,;]?\s+(\d{1,8}(?:\.\d+)?)\s*(?:M?N)?$/);
+    const m = s.match(/^(?:UTM\s*)?(?:ZON[AE]\s*)?(\d{1,2})\s*(NORD|NORTH|SUD|SOUTH|[C-HJ-NP-X])\s+(\d{1,7}(?:\.\d+)?)\s*(?:M?E)?\s*[,;]?\s+(\d{1,8}(?:\.\d+)?)\s*(?:M?N)?$/);
     if (!m) return null;
+    const e = parseFloat(m[3]), n = parseFloat(m[4]);
+    // "45 N 7 40", "37 S 14 54": gradi con l'emisfero, non metri.
+    if (e < 1000 && n < 1000) return null;
     const zone = parseInt(m[1], 10);
     if (zone < 1 || zone > 60) return { ok: false, error: 'zona UTM fra 1 e 60' };
-    const letter = m[2];
-    const e = parseFloat(m[3]), n = parseFloat(m[4]);
     if (e < 100000 || e > 900000) return { ok: false, error: 'est UTM fuori dalla zona (100000–900000 m)' };
+    if (m[2].length > 1) {
+      const north = m[2][0] === 'N';
+      const p = utmToLatLon(zone, north, e, n);
+      return inRange(p.lat, p.lon) && (north ? p.lat >= 0 : p.lat < 0) ? { ok: true, lat: p.lat, lon: p.lon, format: 'UTM', note: '' }
+        : { ok: false, error: 'coordinate UTM incoerenti con la zona o l\'emisfero' };
+    }
+    const letter = m[2];
     // La lettera è la fascia di latitudine (C–X) o, nella notazione più
     // semplice, l'emisfero (N/S): S è anche la fascia 32–40° nord, si
-    // sceglie quella in cui il punto cade davvero.
+    // sceglie quella in cui il punto cade davvero. Fra 50° e 58° sud il nord
+    // va bene per entrambe: si legge come fascia e, dove l'altra lettura non
+    // è mare aperto, la si dice.
+    let note = '';
+    if (letter === 'S' && SOUTH_LAND.includes(zone)) {
+      const other = utmToLatLon(zone, false, e, n);
+      if (inBand(utmToLatLon(zone, true, e, n).lat, 'S') && other.lat < 0 && other.lat > -80) {
+        note = `S letta come fascia 32–40° nord; se è l'emisfero sud (${format(other.lat, other.lon)}) scrivi "${zone} SUD"`;
+      }
+    }
     const tries = letter === 'N' ? [true] : letter === 'S' ? [true, false] : [BANDS.indexOf(letter) >= BANDS.indexOf('N')];
     for (const north of tries) {
       const p = utmToLatLon(zone, north, e, n);
       const ok = letter === 'N' ? p.lat >= 0 : (letter === 'S' && !north) ? p.lat < 0 : inBand(p.lat, letter);
-      if (ok && inRange(p.lat, p.lon)) return { ok: true, lat: p.lat, lon: p.lon, format: 'UTM' };
+      if (ok && inRange(p.lat, p.lon)) return { ok: true, lat: p.lat, lon: p.lon, format: 'UTM', note };
     }
     return { ok: false, error: 'coordinate UTM incoerenti con la zona o la fascia' };
   }
@@ -209,6 +269,8 @@ const OrbitalCoords = (() => {
   const ROWS = 'ABCDEFGHJKLMNPQRSTUV';
 
   function parseMgrs(s) {
+    // "21 SUD 400260 4257680": l'emisfero in una coppia UTM, non il quadrato UD.
+    if (/^\d{1,2}\s*SUD\s+\d{6}(\.\d+)?\s*(M?E)?[\s,;]+\d/.test(s)) return null;
     const compact = s.replace(/\s+/g, '');
     const m = compact.match(/^(\d{1,2})([C-HJ-NP-X])([A-HJ-NP-Z])([A-HJ-NP-V])(\d*)$/);
     if (!m) return null;
@@ -228,11 +290,17 @@ const OrbitalCoords = (() => {
     const e = (col + 1) * 100000 + (prec ? parseInt(digits.slice(0, prec), 10) * unit : 0) + unit / 2;
     const n0 = row * 100000 + (prec ? parseInt(digits.slice(prec), 10) * unit : 0) + unit / 2;
     const north = BANDS.indexOf(band) >= BANDS.indexOf('N');
-    // Il nord MGRS si ripete ogni 2000 km: quello che cade nella fascia.
-    for (let k = 0; k < 10; k++) {
-      const p = utmToLatLon(zone, north, e, n0 + k * 2000000);
-      if (inBand(p.lat, band)) return { ok: true, lat: p.lat, lon: p.lon, format: 'MGRS' };
-    }
+    // Il nord MGRS si ripete ogni 2000 km e una fascia ne copre al più 1300:
+    // vale quello più vicino al centro della fascia. Provarli tutti fino al
+    // primo "nella fascia" ne accettava uno vicino al polo, dove le formule
+    // non valgono più: longitudine -117232 per un punto della Namibia.
+    const south = -80 + 8 * BANDS.indexOf(band);
+    const middle = (northingAt(south) + northingAt(south === 72 ? 84 : south === -8 ? -1e-9 : south + 8)) / 2;
+    const p = utmToLatLon(zone, north, e, n0 + Math.round((middle - n0) / 2000000) * 2000000);
+    // Le zone sono larghe 6°, fino a 12° attorno a Norvegia e Svalbard; il
+    // centro di un quadrato di 100 km può stare poco oltre il bordo.
+    const offAxis = Math.abs(p.lon - ((zone - 1) * 6 - 177));
+    if (inBand(p.lat, band) && offAxis <= (band === 'V' || band === 'X' ? 9 : 5)) return { ok: true, lat: p.lat, lon: ((p.lon + 540) % 360) - 180, format: 'MGRS' };
     return { ok: false, error: 'MGRS: quadrato incoerente con la fascia di latitudine' };
   }
 
@@ -244,7 +312,15 @@ const OrbitalCoords = (() => {
     let text = s;
     try { text = decodeURIComponent(s); } catch (e) { /* lasciato com'è */ }
     const num = '(-?\\d{1,3}(?:\\.\\d+)?)';
-    const patterns = [
+    // Yandex ed Esri Wayback mettono prima la longitudine, tutti gli altri la
+    // latitudine: con l'ordine sbagliato Mosca finiva in Iran.
+    const host = (s.match(/^https?:\/\/([^/?#]+)/i) || ['', ''])[1].toLowerCase();
+    const patterns = /(^|\.)yandex\.[a-z.]+$/.test(host) ? [
+      [new RegExp(`[?&](?:whatshere|poi)\\[point\\]=${num},\\s*${num}`, 'i'), 2, 1], // il punto scelto
+      [new RegExp(`[?&]pt=${num},\\s*${num}`, 'i'), 2, 1], // il segnaposto
+      [new RegExp(`[?&]ll=${num},\\s*${num}`, 'i'), 2, 1], // il centro della vista
+    ] : [
+      [new RegExp(`[?&#]mapCenter=${num},\\s*${num}`, 'i'), 2, 1], // Esri Wayback
       [new RegExp(`!3d${num}!4d${num}`), 1, 2], // Google: il luogo segnato
       [new RegExp(`[?&](?:q|query|ll|sll|center|destination|daddr)=${num},\\s*${num}`, 'i'), 1, 2],
       [new RegExp(`@${num},${num}`), 1, 2], // Google: centro della vista
@@ -252,6 +328,8 @@ const OrbitalCoords = (() => {
       [new RegExp(`#map=\\d+(?:\\.\\d+)?/${num}/${num}`), 1, 2], // OpenStreetMap: vista
       [new RegExp(`[?&]cp=${num}~${num}`, 'i'), 1, 2], // Bing
       [new RegExp(`^geo:${num},${num}`, 'i'), 1, 2],
+      [new RegExp(`[?&#]lat=${num}&(?:lng|lon)=${num}`, 'i'), 1, 2], // Copernicus Browser, Wikimapia
+      [new RegExp(`[?&#]view=${num},${num}`, 'i'), 1, 2], // Zoom Earth
     ];
     for (const [re, li, lo] of patterns) {
       const m = text.match(re);
@@ -260,6 +338,7 @@ const OrbitalCoords = (() => {
         if (inRange(lat, lon)) return { ok: true, lat, lon, format: 'link' };
       }
     }
+    if (/(^|\.)goo\.gl$|^g\.co$/.test(host)) return { ok: false, error: 'link abbreviato: aprilo nel browser e copia l\'indirizzo completo' };
     return { ok: false, error: 'nessuna coordinata riconosciuta nel link (per Google Maps usa il link della barra degli indirizzi o di un luogo segnato)' };
   }
 
@@ -275,8 +354,8 @@ const OrbitalCoords = (() => {
     if (url) return url.ok ? { ...url, note: '' } : url;
     const s = normalize(text);
     const grid = parseMgrs(s) || parseUtm(s);
-    if (grid) return grid.ok ? { ...grid, note: grid.format === 'MGRS' ? 'centro del quadrato MGRS' : '' } : grid;
-    const t = tokens(decimalCommas(s, true));
+    if (grid) return grid.ok ? { ...grid, note: grid.format === 'MGRS' ? 'centro del quadrato MGRS' : grid.note } : grid;
+    const t = tokens(expand(decimalCommas(s, true)));
     if (t.error) return { ok: false, error: t.error };
     if (t.length !== 2) {
       return { ok: false, error: t.length === 1 ? 'serve anche la seconda coordinata (latitudine e longitudine)' : 'formato non riconosciuto' };
@@ -304,7 +383,7 @@ const OrbitalCoords = (() => {
       const p = parsePoint(raw);
       return p.ok ? { ok: true, point: { lat: p.lat, lon: p.lon }, note: p.note } : p;
     }
-    const t = tokens(decimalCommas(s, false));
+    const t = tokens(expand(decimalCommas(s, false)));
     if (t.error) return { ok: false, error: t.error };
     if (t.length === 2) {
       const r = assignPair(t[0], t[1]);

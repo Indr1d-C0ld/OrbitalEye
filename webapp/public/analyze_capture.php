@@ -14,28 +14,16 @@ if (!$study) {
     exit('Studio non trovato');
 }
 
-// Scala reale (metri/pixel) per il calcolo delle misurazioni: preferisce
-// mpp_x/mpp_y già risolti/ereditati (vedi Capture::resolveMpp — riprese
-// derivate: salvate/migliorate/ritagliate) o la bbox geografica propria
-// della ripresa (Sentinel Hub/Esri la salvano al momento del download).
-// Solo se nessuna delle due è disponibile ricade sulla bbox GENERICA dello
-// studio: approssimazione ragionevole solo per una ripresa scaricata
-// direttamente per quell'area, MAI usata per una derivata (non c'è
-// garanzia corrisponda ancora alle sue dimensioni pixel effettive — bug
-// reale corretto qui: prima ogni ripresa derivata ricadeva su questo
-// fallback, producendo misure sbagliate, spesso di molto per un ritaglio).
-// Assente del tutto solo per caricamenti manuali mai derivati o riprese
-// scaricate prima che il download salvasse la bbox: in quel caso lo
-// strumento di misura chiede una calibrazione manuale.
+// Scala reale (metri/pixel) per le misurazioni: quella della ripresa o della
+// sua sorgente (vedi Detection::resolveMpp). Un'immagine caricata a mano non ne
+// ha una finché l'analista non la calibra: l'area dello studio non dice quale
+// area copra la fotografia.
 $captureMeta = json_decode($capture['meta_json'] ?? '', true);
-$measureMpp = Capture::resolveMpp($capture);
-$measureBbox = null;
-if (!$measureMpp && empty($captureMeta['source_capture_id']) && !empty($study['bbox_json'])) {
-    $measureBbox = json_decode($study['bbox_json'], true);
-}
+$measureMpp = Detection::resolveMpp($capture);
 // Bbox geografica "grezza" (indipendente dalla risoluzione della scala):
 // serve lato client alla stima altezza da ombra (centro area -> lat/lon).
-// Preferisce quella propria della ripresa, poi quella dello studio.
+// Preferisce quella propria della ripresa, poi quella dello studio (per
+// l'altezza del sole basta sapere all'incirca dove si è).
 // Riferimento geografico risolto anche per le riprese derivate (vedi
 // Capture::resolveGeoRef); l'area dello studio resta solo come ripiego per
 // le riprese originali caricate a mano, mai per copie o ritagli.
@@ -44,6 +32,11 @@ $geoBbox = $geoRef['bbox'] ?? null;
 $isDerived = is_array($captureMeta) && !empty($captureMeta['source_capture_id']);
 if (!$geoBbox && !$isDerived && !empty($study['bbox_json'])) {
     $geoBbox = array_map('floatval', json_decode($study['bbox_json'], true));
+}
+// Ora del passaggio, anche per le copie e i ritagli di una ripresa Sentinel.
+$passDatetime = null;
+foreach (Capture::chain($capture) as [, $m]) {
+    $passDatetime = $passDatetime ?? $m['s2_pass']['datetime'] ?? $m['s1_pass']['datetime'] ?? null;
 }
 $captureRotation = $geoRef ? (float) $geoRef['rotation'] : (is_array($captureMeta) ? (float) ($captureMeta['rotation'] ?? 0) : 0.0);
 $rotationModel = $geoRef['rotation_model'] ?? (is_array($captureMeta) ? ($captureMeta['rotation_model'] ?? null) : null);
@@ -66,16 +59,7 @@ $esriNoticeVisible = $imagery['is_esri'];
 // volte meno dettagliata delle immagini Esri che la compongono.
 $detailNativeRes = null;
 if ($imagery['is_esri'] && $geoRef && $measureMpp) {
-    $native = null;
-    for ($c = $capture, $seen = []; $c && !isset($seen[$c['id']]); $c = !empty($m['source_capture_id']) ? Capture::find((int) $m['source_capture_id']) : null) {
-        $seen[$c['id']] = true;
-        $m = json_decode($c['meta_json'] ?? '', true) ?: [];
-        if (!empty($m['esri_imagery']['acquisitions'][0]['resolution_m'])) {
-            $native = (float) $m['esri_imagery']['acquisitions'][0]['resolution_m'];
-            break;
-        }
-    }
-    $native = $native ?: 0.5;
+    $native = Capture::sensorResolution($capture) ?: 0.5;
     if (($measureMpp['mpp_x'] + $measureMpp['mpp_y']) / 2 > $native * 1.5) {
         $detailNativeRes = round($native, 2);
     }
@@ -123,7 +107,7 @@ require __DIR__ . '/partials/nav.php';
       <button type="button" class="btn btn-sm" id="an-zoom-reset" title="Ripristina zoom e posizione">Reset</button>
     </div>
   </div>
-  <div class="hint" style="margin-bottom:10px;">Rotellina del mouse per zoomare (i due riquadri restano sincronizzati sulla stessa area, per confrontare a colpo d'occhio originale e copia di lavoro). Modalità <strong>Sposta</strong>: trascina per spostarti quando sei ingrandito. Modalità <strong>Annota</strong>: trascina per disegnarne una nuova, trascina un angolo o l'interno di una già esistente per ridimensionarla/spostarla. Modalità <strong>Misura</strong>: trascina per disegnarne una nuova, trascina un estremo di una già esistente per aggiustarla. Modalità <strong>Ritaglia</strong>: trascina per selezionare un frammento da usare in una ricerca inversa per immagini. Modalità <strong>Sovrapponi</strong>: agisci direttamente sull'immagine sovrapposta — trascina il corpo per spostarla, gli angoli (cerchi) per ridimensionarla, i quadratini a metà lato per inclinarla, il cerchietto in alto per ruotarla, il cerchietto sulla guida in basso per l'opacità (gli slider dedicati più sotto restano per il controllo fine, tutti sincronizzati con le maniglie). <strong>↶ Annulla</strong> (o Ctrl+Z) disfa l'ultima azione.</div>
+  <div class="hint" style="margin-bottom:10px;">Rotellina del mouse per zoomare (i due riquadri restano sincronizzati sulla stessa area, per confrontare a colpo d'occhio originale e copia di lavoro). Modalità <strong>Sposta</strong>: trascina per spostarti quando sei ingrandito. Modalità <strong>Annota</strong>: trascina per disegnarne una nuova, trascina un angolo di una già esistente per ridimensionarla o il suo bordo per spostarla. Modalità <strong>Misura</strong>: trascina per disegnarne una nuova, trascina un estremo di una già esistente per aggiustarla. Modalità <strong>Ritaglia</strong>: trascina per selezionare un frammento da usare in una ricerca inversa per immagini. Modalità <strong>Sovrapponi</strong>: agisci direttamente sull'immagine sovrapposta — trascina il corpo per spostarla, gli angoli (cerchi) per ridimensionarla, i quadratini a metà lato per inclinarla, il cerchietto in alto per ruotarla, il cerchietto sulla guida in basso per l'opacità (gli slider dedicati più sotto restano per il controllo fine, tutti sincronizzati con le maniglie). <strong>↶ Annulla</strong> (o Ctrl+Z) disfa l'ultima azione.</div>
   <div class="tag-row" style="margin-bottom:10px; align-items:center;">
     <label style="display:flex; align-items:center; gap:6px; margin:0; font-size:12px; color:var(--text-secondary);">
       Colore annotazioni <input type="color" id="an-annotate-color" value="#00fff2" title="Colore delle prossime annotazioni disegnate (quelle già esistenti si ricolorano dalla lista Annotazioni più sotto)">
@@ -153,7 +137,7 @@ require __DIR__ . '/partials/nav.php';
       <div class="viewer-stage" id="an-stage-left">
         <div class="zoom-viewport" id="an-viewport-left">
           <div class="zoom-content" id="an-content-left">
-            <img id="an-img-left" src="<?= e(storage_url($capture['relative_path'])) ?>" alt="">
+            <img id="an-img-left" src="<?= e(storage_url($capture['relative_path'])) ?>" style="<?= e(Capture::displayStyle($capture)) ?>" alt="">
           </div>
         </div>
       </div>
@@ -163,7 +147,7 @@ require __DIR__ . '/partials/nav.php';
       <div class="viewer-stage" id="an-stage-right">
         <div class="zoom-viewport" id="an-viewport-right">
           <div class="zoom-content" id="an-content-right">
-            <img id="an-img-right" src="<?= e(storage_url($capture['relative_path'])) ?>" alt="">
+            <img id="an-img-right" src="<?= e(storage_url($capture['relative_path'])) ?>" style="<?= e(Capture::displayStyle($capture)) ?>" alt="">
             <img id="an-overlay-img" src="" alt="" style="display:none; position:absolute; pointer-events:none; transform-origin:center center;">
             <canvas id="an-annotate-canvas"></canvas>
           </div>
@@ -351,7 +335,7 @@ require __DIR__ . '/partials/nav.php';
   </div>
 
   <div style="margin-top:14px; padding-top:12px; border-top:1px solid var(--line);">
-    <h3>Stima altezza da ombra <span class="info-tip" tabindex="0" data-tip="Tecnica IMINT: altezza ≈ lunghezza dell'ombra × tan(elevazione solare). Serve la data/ora di acquisizione (UTC) e la posizione (presa dal centro dell'area). Per Esri l'ora reale non è nota: inseriscila tu se puoi, altrimenti la stima è indicativa. Assume terreno pianeggiante e ombra proiettata su piano orizzontale.">?</span></h3>
+    <h3>Stima altezza da ombra <span class="info-tip" tabindex="0" data-tip="Tecnica IMINT: altezza ≈ lunghezza dell'ombra × tan(elevazione solare). Servono la data e l'ora di acquisizione (UTC) e la posizione (presa dal centro dell'area). Per Esri l'ora non è nota: se la conosci scrivila, altrimenti l'altezza è un intervallo, calcolato per un passaggio fra le 9:30 e le 14 solari del posto, le ore tipiche dei satelliti ottici. Assume terreno pianeggiante e ombra proiettata su piano orizzontale.">?</span></h3>
     <div class="grid grid-2" style="margin-bottom:8px;">
       <div class="field">
         <label>Data acquisizione (UTC)</label>
@@ -359,7 +343,7 @@ require __DIR__ . '/partials/nav.php';
       </div>
       <div class="field">
         <label>Ora acquisizione (UTC) <span id="an-shadow-elev" class="val" style="margin-left:auto;"></span></label>
-        <input type="time" id="an-shadow-time" value="10:00">
+        <input type="time" id="an-shadow-time" title="Lasciala vuota se non la conosci: l'altezza sarà un intervallo">
       </div>
     </div>
     <button type="button" class="btn btn-primary btn-sm" id="an-shadow-measure-btn">📐 Misura un'ombra</button>
@@ -535,18 +519,19 @@ window.ORBITALEYE_ANALYZE = {
   studyId: <?= (int)$study['id'] ?>,
   captureId: <?= (int)$capture['id'] ?>,
   imageUrl: <?= json_encode(storage_url($capture['relative_path'])) ?>,
-  bbox: <?= $measureBbox ? json_encode(array_map('floatval', $measureBbox)) : 'null' ?>,
   // Scala reale già risolta (metri/pixel, per asse) se disponibile —
   // preferita alla bbox qui sopra quando presente (vedi Capture::resolveMpp
   // lato PHP e computeGeoScale() in analyze.js).
+  // Larghezza/altezza a terra di un pixel, 1 se è quadrato (Capture::pixelAspect).
+  pixelAspect: <?= json_encode(Capture::pixelAspect($capture) ?? 1) ?>,
   mppX: <?= $measureMpp ? json_encode($measureMpp['mpp_x']) : 'null' ?>,
   mppY: <?= $measureMpp ? json_encode($measureMpp['mpp_y']) : 'null' ?>,
   // Data di acquisizione (per la stima altezza da ombra: pre-compila il
   // campo data; l'ora resta da inserire, non nota per Esri).
   captureDate: <?= json_encode($capture['capture_date'] ?? null) ?>,
-  // Metri/pixel medi con cui il server decide se il rilevamento automatico
-  // è possibile (vedi Detection::resolveMpp, fino a 2 m/pixel).
-  detectMpp: <?php $dm = Detection::resolveMpp($capture); echo $dm ? json_encode(($dm['mpp_x'] + $dm['mpp_y']) / 2) : 'null'; ?>,
+  // Dettaglio reale con cui il server decide se il rilevamento automatico
+  // è possibile (vedi Detection::resolution, fino a 2 m).
+  detectMpp: <?= json_encode(Detection::resolution($capture)) ?>,
   // Verifica dei rilevamenti (DetectionReview): tipi della tabella dei
   // velivoli e classi che si possono indicare come vere.
   aircraftTypes: <?= json_encode(array_column(AircraftCatalog::types(), 'name')) ?>,
@@ -554,7 +539,7 @@ window.ORBITALEYE_ANALYZE = {
   reviewTypes: <?= json_encode(DetectionReview::typesByClass()) ?>,
   // Data e ora esatte del passaggio, se note (Sentinel): l'ora pre-compila
   // la stima dell'altezza da ombra.
-  captureDatetime: <?= json_encode($captureMeta['s2_pass']['datetime'] ?? $captureMeta['s1_pass']['datetime'] ?? null) ?>,
+  captureDatetime: <?= json_encode($passDatetime) ?>,
   // Bbox geografica grezza (per centro area -> lat/lon nella stima ombra).
   geoBbox: <?= $geoBbox ? json_encode(array_map('floatval', $geoBbox)) : 'null' ?>,
   // Georeferenza propria della ripresa (non il riquadro dello studio usato
@@ -570,6 +555,7 @@ window.ORBITALEYE_ANALYZE = {
   rotationModel: <?= json_encode($rotationModel) ?>,
 };
 </script>
+<script src="assets/js/shadow.js?v=<?= @filemtime(__DIR__ . '/assets/js/shadow.js') ?: time() ?>"></script>
 <script src="assets/js/analyze.js?v=<?= @filemtime(__DIR__ . '/assets/js/analyze.js') ?: time() ?>"></script>
 
 <?php require __DIR__ . '/partials/footer.php'; ?>

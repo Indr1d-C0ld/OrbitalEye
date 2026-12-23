@@ -44,6 +44,12 @@ NMS_IOU = 0.4
 # un'altra classe) è un suo frammento: oggetto tagliato al bordo di un
 # tassello, o lo stesso oggetto classificato in due modi in due tasselli.
 CONTAINED = 0.6
+# Un riquadro tagliato dal bordo del proprio tassello è quasi sempre un pezzo:
+# grazie alla sovrapposizione, un oggetto più piccolo di OVERLAP sta intero in
+# un altro tassello. Per un oggetto in diagonale il pezzo è un rettangolo
+# dritto che esce in parte dal riquadro ruotato di quello intero, e ne resta
+# coperto solo per il 40–60%: basta questa quota perché sia lo stesso oggetto.
+CUT_CONTAINED = 0.3
 # Classi "d'area" (impianti e strutture): un porto contiene navi, un ponte
 # veicoli, un piazzale aerei. Non sono frammenti degli oggetti che contengono
 # né viceversa: la soppressione dei frammenti vale solo fra classi dello
@@ -134,6 +140,23 @@ def _infer_tile(net, tile: np.ndarray, conf: float):
     return np.column_stack([o[:, 0], o[:, 1], o[:, 2], o[:, 3], o[:, 4 + len(CLASSES)], cf[keep], cls[keep]]).astype(np.float32)
 
 
+def _cut_by_tile(t: np.ndarray, ox: int, oy: int, W: int, H: int) -> np.ndarray:
+    """Quali riquadri (righe di _infer_tile, pixel del tassello) arrivano a un
+    lato del tassello che non è anche il bordo dell'immagine: 1 se tagliati."""
+    cos, sin = np.abs(np.cos(t[:, 4])), np.abs(np.sin(t[:, 4]))
+    ex, ey = (t[:, 2] * cos + t[:, 3] * sin) / 2, (t[:, 2] * sin + t[:, 3] * cos) / 2
+    cut = np.zeros(len(t), bool)
+    if ox > 0:
+        cut |= t[:, 0] - ex < EDGE_TOL
+    if ox + INPUT < W:
+        cut |= t[:, 0] + ex > INPUT - EDGE_TOL
+    if oy > 0:
+        cut |= t[:, 1] - ey < EDGE_TOL
+    if oy + INPUT < H:
+        cut |= t[:, 1] + ey > INPUT - EDGE_TOL
+    return cut.astype(np.float32)
+
+
 def _tile_count(w: int, h: int) -> int:
     return len(_tile_origins(h)) * len(_tile_origins(w))
 
@@ -153,10 +176,15 @@ def _covered(d: dict, by: dict) -> float:
 
 
 def _suppress_fragments(dets: list) -> list:
-    """Toglie i riquadri contenuti per lo più in uno più sicuro (vedi
-    CONTAINED), anche di un'altra classe ma dello stesso gruppo (vedi
+    """Toglie i pezzi di oggetti già presenti: i riquadri tagliati dal proprio
+    tassello (cut) coperti in parte da uno intero, anche meno sicuro (vedi
+    CUT_CONTAINED), e i riquadri contenuti per lo più in uno più sicuro (vedi
+    CONTAINED). Vale anche fra classi diverse, ma dello stesso gruppo (vedi
     AREA_CLASSES). dets: lista di dict con rect ((cx, cy), (w, h), gradi),
-    confidence e cls (indice della classe), ordinata per confidenza."""
+    confidence, cls (indice della classe) e cut, ordinata per confidenza."""
+    whole = [d for d in dets if not d.get("cut")]
+    dets = [d for d in dets if not d.get("cut")
+            or not any(_is_area(d) == _is_area(k) and _covered(d, k) > CUT_CONTAINED for k in whole)]
     kept = []
     for d in dets:
         if not any(_is_area(d) == _is_area(k) and _covered(d, k) > CONTAINED for k in kept):
@@ -165,13 +193,16 @@ def _suppress_fragments(dets: list) -> list:
 
 
 def _run_tiles(net, work: np.ndarray, conf: float):
-    """Inferenza su tutti i tasselli: array (N, 7) in pixel di work, o None."""
+    """Inferenza su tutti i tasselli: array (N, 8) in pixel di work, o None.
+    Le prime sette colonne sono quelle di _infer_tile, l'ottava dice se il
+    riquadro è tagliato dal proprio tassello (vedi _cut_by_tile)."""
     H, W = work.shape[:2]
     found = []
     for oy in _tile_origins(H):
         for ox in _tile_origins(W):
             t = _infer_tile(net, work[oy:oy + INPUT, ox:ox + INPUT], conf)
             if len(t):
+                t = np.column_stack([t, _cut_by_tile(t, ox, oy, W, H)])
                 t[:, 0] += ox
                 t[:, 1] += oy
                 found.append(t)
@@ -179,16 +210,21 @@ def _run_tiles(net, work: np.ndarray, conf: float):
 
 
 def _candidates(allt, conf: float) -> list:
-    """Soppressione dei doppioni (sovrapposizione fra riquadri vicini), per classe."""
+    """Soppressione dei doppioni (sovrapposizione fra riquadri vicini), per
+    classe. Fra un riquadro intero e uno tagliato dal proprio tassello resta
+    quello intero, anche se meno sicuro: le sue misure sono quelle giuste."""
     out = []
     if allt is None:
         return out
     for c in np.unique(allt[:, 6]).astype(int):
         sub = allt[allt[:, 6] == c]
         boxes = [((float(r[0]), float(r[1])), (float(r[2]), float(r[3])), float(math.degrees(r[4]))) for r in sub]
-        idx = cv2.dnn.NMSBoxesRotated(boxes, sub[:, 5].tolist(), conf, NMS_IOU)
+        # Un intero (confidenza + 1) viene sempre prima di un pezzo.
+        order = sub[:, 5] + (1 - sub[:, 7])
+        idx = cv2.dnn.NMSBoxesRotated(boxes, order.tolist(), conf, NMS_IOU)
         for i in np.array(idx).flatten():
-            out.append({"rect": boxes[i], "confidence": float(sub[i, 5]), "row": sub[i], "cls": int(c)})
+            out.append({"rect": boxes[i], "confidence": float(sub[i, 5]), "row": sub[i], "cls": int(c),
+                        "cut": bool(sub[i, 7])})
     return out
 
 
@@ -337,7 +373,7 @@ def detect(image: np.ndarray, mpp: float | None, conf: float = 0.25, variant: st
     detections = []
     for cand in _suppress_fragments(candidates):
         c = cand["cls"]
-        cx, cy, bw, bh, ang, cf, _ = cand["row"]
+        cx, cy, bw, bh, ang, cf = cand["row"][:6]
         cx, cy, bw, bh = cx / upscale, cy / upscale, bw / upscale, bh / upscale
         pts = cv2.boxPoints(((float(cx), float(cy)), (float(bw), float(bh)), float(math.degrees(ang))))
         detections.append({

@@ -76,6 +76,7 @@ final class PublicationBuilder
                 $format = 'card';
             }
             [$bytes, $mime, $width] = self::uploadedImage($upload);
+            [$bytes, $mime] = PublicationComposer::metric($bytes, $mime, Capture::pixelAspect($capture));
             $info = ImageryAttribution::forCapture($capture);
             // Solo la scala della ripresa stessa (o ereditata), mai quella
             // ricavata dall'area dello studio: su un'immagine pubblicata una
@@ -120,6 +121,7 @@ final class PublicationBuilder
                 ? 'Nessun confronto salvato per questo studio: esegui e salva un confronto prima di condividere un riepilogo.'
                 : 'Confronto non trovato', 404);
         }
+        $comparison = ObjectChange::refresh($comparison);
         $view = (string) ($p['view'] ?? 'overlay');
         $view = $kind === 'study' ? 'overlay' : (self::VIEW_ALIASES[$view] ?? $view);
         // La scheda affiancata non usa la vista (prende sempre le due riprese
@@ -130,17 +132,20 @@ final class PublicationBuilder
                 : 'Vista non condivisibile.');
         }
         $paths = json_decode($comparison['result_paths_json'], true) ?: [];
-        $read = function (string $key) use ($paths): array {
+        $capA = Capture::find((int) $comparison['capture_a_id']);
+        $capB = Capture::find((int) $comparison['capture_b_id']);
+        // Le immagini del confronto sono tutte nella griglia di A.
+        $aspect = $capA ? Capture::pixelAspect($capA) : null;
+        $read = function (string $key) use ($paths, $aspect): array {
             $rel = $paths[$key] ?? null;
             $bytes = $rel ? @file_get_contents(Config::storageRoot() . '/' . $rel) : false;
             if ($bytes === false) {
                 throw new PublicationException('Immagine del confronto non disponibile su disco', 404);
             }
             $size = getimagesizefromstring($bytes);
-            return [$bytes, $size['mime'] ?? 'image/png', (int) ($size[0] ?? 0)];
+            [$bytes, $mime] = PublicationComposer::metric($bytes, $size['mime'] ?? 'image/png', $aspect);
+            return [$bytes, $mime, (int) ($size[0] ?? 0)];
         };
-        $capA = Capture::find((int) $comparison['capture_a_id']);
-        $capB = Capture::find((int) $comparison['capture_b_id']);
         $infoA = $capA ? ImageryAttribution::forCapture($capA) : null;
         $infoB = $capB ? ImageryAttribution::forCapture($capB) : null;
         $pair = ImageryAttribution::forCaptures(array_filter(['Prima' => $capA, 'Dopo' => $capB]));

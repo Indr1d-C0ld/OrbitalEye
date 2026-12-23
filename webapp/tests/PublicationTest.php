@@ -99,9 +99,9 @@ function pd_rows_map(array $rows): array
 }
 
 /** Ripresa Esri di prova, 1000×800 su ~0,9 × 0,9 km. */
-function pd_capture(): int
+function pd_capture(int $width = 1000, int $height = 800): int
 {
-    return Capture::create(test_study(), 'Base', 'esri', '2024-01-27', 'raw/inesistente.jpg', 1000, 800, [
+    return Capture::create(test_study(), 'Base', 'esri', '2024-01-27', 'raw/inesistente.jpg', $width, $height, [
         'bbox' => [14.90, 37.40, 14.91, 37.408],
         'fetched_at' => '2026-10-14T22:59:14+02:00',
         'wayback' => ['release_date' => '2024-03-07'],
@@ -206,7 +206,7 @@ test('pubblicazione: firma attiva se non indicata, riquadro solo se chiesto', fu
     if (!PublicationComposer::available()) {
         return;
     }
-    $cap = pd_capture();
+    $cap = pd_capture(...ImageGrid::size([14.90, 37.40, 14.91, 37.408]));
     $file = tempnam(sys_get_temp_dir(), 'oe');
     file_put_contents($file, $orig = test_jpeg(1000, 800));
     $upload = ['error' => UPLOAD_ERR_OK, 'size' => filesize($file), 'tmp_name' => $file];
@@ -218,5 +218,34 @@ test('pubblicazione: firma attiva se non indicata, riquadro solo se chiesto', fu
     $withData = getimagesizefromstring($build(['signature' => '0', 'telemetry' => '1']));
     assert_same(1000, $withData[0]);
     assert_true($withData[1] > 900, 'riquadro dei dati tecnici assente');
+    // Ripresa scaricata prima delle dimensioni proporzionate: si corregge.
+    $old = PublicationBuilder::build(['kind' => 'capture', 'ref_id' => pd_capture(), 'format' => 'none'], $upload)['media'][0][0];
+    [$w, $h] = getimagesizefromstring($old);
+    assert_same(1000, $w);
+    assert_near(800 / cos(deg2rad(37.404)), $h, 2, 'proporzioni reali');
     unlink($file);
+});
+
+test('immagine pubblicata: una ripresa stirata esce con le proporzioni reali', function () {
+    if (!function_exists('imagecreatefromstring')) {
+        return;
+    }
+    // Un quadrato a terra occupa 80 px in orizzontale e 64 in verticale con
+    // pixel larghi 0,8 volte la loro altezza.
+    $img = imagecreatetruecolor(400, 400);
+    imagefilledrectangle($img, 100, 100, 179, 163, imagecolorallocate($img, 255, 255, 255));
+    ob_start();
+    imagepng($img);
+    [$bytes, $mime] = PublicationComposer::metric(ob_get_clean(), 'image/png', 0.8);
+    $out = imagecreatefromstring($bytes);
+    assert_same('image/png', $mime);
+    assert_same([400, 500], [imagesx($out), imagesy($out)], 'cambia la sola altezza: la barra di scala resta valida');
+    $white = fn(int $x, int $y) => (imagecolorat($out, $x, $y) & 0xFF) > 128;
+    $w = $h = 0;
+    for ($i = 0; $i < 400; $i++) { $w += $white($i, 165) ? 1 : 0; }
+    for ($i = 0; $i < 500; $i++) { $h += $white(140, $i) ? 1 : 0; }
+    assert_near($w, $h, 1, 'il quadrato torna quadrato');
+    // Già corretta: i byte non cambiano.
+    $jpg = test_jpeg(50, 50);
+    assert_same([$jpg, 'image/jpeg'], PublicationComposer::metric($jpg, 'image/jpeg', null));
 });

@@ -122,6 +122,168 @@ final class Capture
     }
 
     /**
+     * Rapporto fra larghezza e altezza a terra di un pixel (mpp_x / mpp_y) se
+     * l'immagine è deformata, null se i pixel sono già quadrati o la scala non
+     * è nota.
+     *
+     * Le riprese scaricate prima di ImageGrid hanno pixel quadrati in gradi, non
+     * in metri: il file resta com'è (è il documento originale, e misure,
+     * annotazioni e rilevamenti vi si riferiscono), e le proporzioni si
+     * correggono quando lo si mostra (displayStyle) o lo si pubblica
+     * (PublicationComposer::metric).
+     */
+    public static function pixelAspect(array $capture): ?float
+    {
+        $mpp = self::resolveMpp($capture);
+        if (!$mpp || $mpp['mpp_x'] <= 0 || $mpp['mpp_y'] <= 0) {
+            return null;
+        }
+        // Ruotata nello spazio dei gradi (vecchio modello, vedi
+        // ImageRotateCrop): la deformazione è obliqua, uno stiramento lungo gli
+        // assi dell'immagine non la corregge.
+        $geo = self::resolveGeoRef($capture);
+        if ($geo && abs($geo['rotation']) >= 0.01 && $geo['rotation_model'] !== ImageRotateCrop::ROTATION_MODEL) {
+            return null;
+        }
+        $r = $mpp['mpp_x'] / $mpp['mpp_y'];
+        return abs($r - 1) < 0.01 ? null : $r;
+    }
+
+    /** Larghezza/altezza con cui mostrare l'immagine (o una vista nella sua
+     * griglia, come i risultati di un confronto); null se va bene com'è. */
+    public static function displayRatio(array $capture): ?float
+    {
+        $r = self::pixelAspect($capture);
+        if (!$r || empty($capture['width']) || empty($capture['height'])) {
+            return null;
+        }
+        return round((int) $capture['width'] * $r / (int) $capture['height'], 5);
+    }
+
+    /** displayRatio come stile CSS di un <img>, vuoto se non serve. */
+    public static function displayStyle(?array $capture): string
+    {
+        $r = $capture ? self::displayRatio($capture) : null;
+        return $r ? sprintf('aspect-ratio:%.5F;object-fit:fill;', $r) : '';
+    }
+
+    /** Ripresa Sentinel-2, o una sua copia o ritaglio. */
+    public static function isSentinel2(array $capture): bool
+    {
+        foreach (self::chain($capture) as [$c]) {
+            if (($c['source'] ?? '') === 'sentinelhub') {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    /**
+     * La ripresa da cui questa deriva, null se è un'originale. Se è stata
+     * eliminata si usa ciò che ne è stato conservato (vedi delete): provenienza,
+     * data, risoluzione e scala di una copia non devono sparire con l'originale.
+     */
+    public static function source(array $capture): ?array
+    {
+        $meta = json_decode($capture['meta_json'] ?? '', true) ?: [];
+        if (empty($meta['source_capture_id'])) {
+            return null;
+        }
+        $id = (int) $meta['source_capture_id'];
+        $kept = $meta['deleted_source'] ?? null;
+        return self::find($id) ?? (is_array($kept) ? [
+            'id' => $id,
+            'study_id' => $capture['study_id'] ?? null,
+            'label' => $kept['label'] ?? null,
+            'source' => $kept['source'] ?? '',
+            'capture_date' => $kept['capture_date'] ?? null,
+            'relative_path' => null,
+            'width' => $kept['width'] ?? null,
+            'height' => $kept['height'] ?? null,
+            'meta_json' => json_encode($kept['meta'] ?? []),
+        ] : null);
+    }
+
+    /** La ripresa e le sue sorgenti, dalla più vicina: [ripresa, metadati decodificati]. */
+    public static function chain(array $capture): array
+    {
+        $out = [];
+        for ($c = $capture; $c && !isset($out[(int) ($c['id'] ?? 0)]); $c = self::source($c)) {
+            $out[(int) ($c['id'] ?? 0)] = [$c, json_decode($c['meta_json'] ?? '', true) ?: []];
+        }
+        return array_values($out);
+    }
+
+    /** Conserva nelle riprese derivate ciò che serve della sorgente che sta per
+     * essere eliminata (vedi source). */
+    private static function keepInDerived(array $capture): void
+    {
+        $meta = json_decode($capture['meta_json'] ?? '', true) ?: [];
+        unset($meta['nir_relative_path']); // il file viene eliminato con lei
+        $kept = [
+            'label' => $capture['label'], 'source' => $capture['source'], 'capture_date' => $capture['capture_date'],
+            'width' => $capture['width'], 'height' => $capture['height'], 'meta' => $meta,
+        ];
+        $db = Database::get();
+        $rows = $db->query("SELECT id, meta_json FROM captures WHERE meta_json LIKE '%source_capture_id%'")->fetchAll();
+        $update = $db->prepare('UPDATE captures SET meta_json = :m WHERE id = :id');
+        foreach ($rows as $r) {
+            $m = json_decode($r['meta_json'], true) ?: [];
+            if ((int) ($m['source_capture_id'] ?? 0) === (int) $capture['id'] && (int) $r['id'] !== (int) $capture['id']) {
+                $update->execute([':m' => json_encode($m + ['deleted_source' => $kept]), ':id' => $r['id']]);
+            }
+        }
+    }
+
+    /** Risoluzione del sensore in metri (dai metadati della fonte), null se non nota. */
+    public static function sensorResolution(array $capture): ?float
+    {
+        foreach (self::chain($capture) as [$c, $meta]) {
+            $res = (float) ($meta['esri_imagery']['acquisitions'][0]['resolution_m'] ?? 0);
+            if ($res > 0) {
+                return $res;
+            }
+            if (in_array($c['source'] ?? '', ['sentinelhub', 'sentinel1'], true)) {
+                return 10.0;
+            }
+        }
+        return null;
+    }
+
+    /**
+     * Dettaglio reale della ripresa, in metri: il maggiore fra il pixel e il
+     * sensore. Un'area Esri senza immagini ad alta risoluzione scaricata a 0,5
+     * m/pixel è un ingrandimento di foto a 15 m, e come tale va trattata.
+     *
+     * @param array|null $mpp scala già risolta (es. Detection::resolveMpp)
+     */
+    public static function effectiveResolution(array $capture, ?array $mpp = null): ?float
+    {
+        $mpp = $mpp ?? self::resolveMpp($capture);
+        $pixel = $mpp ? ($mpp['mpp_x'] + $mpp['mpp_y']) / 2 : null;
+        $sensor = self::sensorResolution($capture);
+        return $pixel === null ? $sensor : max($pixel, $sensor ?? 0.0);
+    }
+
+    /**
+     * File con le nuvole di una ripresa Sentinel-2 (la coppia Rosso+NIR, vedi
+     * python-service/app/core/clouds.py): il proprio o, per una copia a
+     * immagine intera, quello della sorgente. Null se non c'è.
+     */
+    public static function cloudPath(array $capture): ?string
+    {
+        foreach (self::chain($capture) as [$c, $meta]) {
+            if (!empty($meta['crop']) || (int) $c['width'] !== (int) $capture['width'] || (int) $c['height'] !== (int) $capture['height']) {
+                return null;
+            }
+            if (!empty($meta['nir_relative_path'])) {
+                return (string) $meta['nir_relative_path'];
+            }
+        }
+        return null;
+    }
+
+    /**
      * Riferimento geografico di una ripresa: ['bbox' => [minLon,minLat,
      * maxLon,maxLat], 'rotation' => gradi, 'rotation_model' => ...], oppure
      * null se non è noto.
@@ -157,7 +319,7 @@ final class Capture
             // ritaglio (dimensioni diverse, nessuna bbox propria) non è
             // georeferenziabile e viene lasciato tale, invece di ereditare per
             // errore l'area dell'intera sorgente.
-            $source = self::find((int) $meta['source_capture_id']);
+            $source = self::source($capture);
             if (!$source || (int) $source['width'] !== (int) $capture['width']
                 || (int) $source['height'] !== (int) $capture['height']) {
                 return null;
@@ -346,6 +508,7 @@ final class Capture
             Comparison::deleteResultFiles($cmp['result_paths_json']);
         }
 
+        self::keepInDerived($capture);
         self::deleteOwnedFiles($capture);
 
         $stmt = Database::get()->prepare('DELETE FROM captures WHERE id = :id');

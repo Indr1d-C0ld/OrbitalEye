@@ -61,7 +61,7 @@ final class CaptureFetcher
     /**
      * @param array $params Body JSON di api/fetch_capture.php: study_id,
      *   source ('sentinelhub' = Sentinel-2, 'sentinel1', 'esri'), bbox, width,
-     *   height, rotation; per le fonti Copernicus pass_datetime (un passaggio
+     *   height (pixel sul lato corto) o resolution_m (metri per pixel), rotation; per le fonti Copernicus pass_datetime (un passaggio
      *   preciso) oppure date_from/date_to (il migliore del periodo, con
      *   max_cloud_coverage sull'area per Sentinel-2 e relative_orbit
      *   facoltativa per Sentinel-1); per Esri wayback_release facoltativo
@@ -101,14 +101,18 @@ final class CaptureFetcher
         if (!in_array($source, ['sentinelhub', 'sentinel1', 'esri', 'tiles'], true)) {
             throw new CaptureFetchException('Fonte non valida');
         }
-        // Limiti coerenti con quelli delle fonti (Sentinel Hub rifiuta oltre
-        // 2500px per lato; Esri ha un tetto di complessità non documentato,
-        // gestito con i tentativi a risoluzione ridotta in esri_client.py).
-        // Senza questo controllo un valore assurdo — o negativo — veniva
-        // inoltrato tale e quale al servizio di analisi, che tentava di
-        // allocare l'immagine richiesta.
-        $width = max(64, min((int) ($params['width'] ?? 1024), 2500));
-        $height = max(64, min((int) ($params['height'] ?? 1024), 2500));
+        // Dimensioni proporzionate all'area in metri (vedi ImageGrid): alla
+        // risoluzione chiesta (resolution_m, vedi DetailFetcher) oppure con
+        // tanti pixel sul lato corto quanti ne indica il maggiore fra width e
+        // height. Limiti coerenti con quelli delle fonti (Sentinel Hub rifiuta
+        // oltre 2500px per lato; Esri ha un tetto di complessità non
+        // documentato, gestito in esri_client.py): senza, un valore assurdo — o
+        // negativo — arrivava tale e quale al servizio di analisi.
+        $rect = [$minLon, $minLat, $maxLon, $maxLat];
+        $side = max(64, min(max((int) ($params['width'] ?? 0), (int) ($params['height'] ?? 0)) ?: ImageGrid::DEFAULT_SIDE, ImageGrid::MAX_SIDE));
+        [$width, $height] = !empty($params['resolution_m'])
+            ? ImageGrid::sizeForResolution($rect, (float) $params['resolution_m'])
+            : ImageGrid::size($rect, $side);
 
         // Rotazione dell'area di interesse (vedi map-picker.js + ImageRotateCrop.php):
         // $bbox resta sempre il rettangolo "di base" (non ruotato) scelto
@@ -130,11 +134,10 @@ final class CaptureFetcher
                 max(-180.0, $fetchBbox[0]), max(-90.0, $fetchBbox[1]),
                 min(180.0, $fetchBbox[2]), min(90.0, $fetchBbox[3]),
             ];
-            [$fetchWidth, $fetchHeight] = ImageRotateCrop::scaledFetchSize([$minLon, $minLat, $maxLon, $maxLat], $fetchBbox, $width, $height);
+            [$fetchWidth, $fetchHeight] = ImageRotateCrop::scaledFetchSize($rect, $fetchBbox, $width, $height);
         }
 
         $client = new PythonServiceClient();
-        $rect = [$minLon, $minLat, $maxLon, $maxLat];
 
         if ($source === 'sentinelhub' || $source === 'sentinel1') {
             $progress(10, 'Ricerca del passaggio nel catalogo Copernicus…');
@@ -167,9 +170,7 @@ final class CaptureFetcher
 
             if (abs($rotation) >= 0.01) {
                 try {
-                    // Sentinel Hub non applica correzioni di aspect ratio (a
-                    // differenza di Esri sotto): la bbox effettivamente coperta
-                    // è sempre esattamente quella richiesta, $fetchBbox.
+                    // Sentinel Hub copre sempre esattamente la bbox richiesta.
                     $cropped = self::applyRotationToStoredImage($result['relative_path'], $fetchBbox, $rect, $rotation);
                     $result['relative_path'] = $cropped['relative_path'];
                     $result['width'] = $cropped['width'];
@@ -318,10 +319,9 @@ final class CaptureFetcher
                 throw new CaptureFetchException($e->getMessage(), 502, $e);
             }
 
-            // Bbox EFFETTIVAMENTE coperta dall'immagine scaricata: Esri, se
-            // l'aspect ratio richiesto non combacia, la espande ulteriormente
-            // per evitare distorsioni (vedi _adjust_bbox_to_aspect in
-            // esri_client.py) — è quella (non $fetchBbox) il vero riferimento
+            // Bbox EFFETTIVAMENTE coperta dall'immagine scaricata: può superare
+            // quella richiesta per l'arrotondamento a pixel interi (vedi
+            // fit_bbox_to_size in esri_client.py) — è quella il vero riferimento
             // geografico dei pixel scaricati, necessario per un ritaglio
             // ruotato accurato.
             $actualFetchedBbox = $result['bbox'] ?? $fetchBbox;

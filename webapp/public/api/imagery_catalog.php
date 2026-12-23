@@ -49,13 +49,9 @@ try {
 
     if ($action === 'wayback_imagery') {
         $release = (int) ($body['release'] ?? 0);
-        $width = max(64, min((int) ($body['width'] ?? 1024), 2500));
-        $height = max(64, min((int) ($body['height'] ?? 1024), 2500));
-        // Stessa scala che avrà la ripresa: la bbox viene allargata al
-        // rapporto d'aspetto dell'immagine (vedi esri_client.py), quindi i
-        // gradi per pixel sono uguali sui due assi.
-        $degPerPx = max(($maxLon - $minLon) / $width, ($maxLat - $minLat) / $height);
-        $mpp = $degPerPx * 111320 * cos(deg2rad(($minLat + $maxLat) / 2));
+        // Stessa scala che avrà la ripresa (vedi CaptureFetcher).
+        [$width] = ImageGrid::size($bbox);
+        $mpp = ImageGrid::ground($bbox)[0] / $width;
         $imagery = EsriWayback::imageryFor($release, $bbox, $mpp);
         $info = ImageryAttribution::forCapture([
             'id' => 0, 'source' => 'esri', 'capture_date' => null,
