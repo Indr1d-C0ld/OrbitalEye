@@ -216,3 +216,36 @@ test('oggetti: lo stesso C-130 con apertura e lunghezza scambiate, o con un\'ala
     vo_save($b, [vo_plane(100, 100, [43.6, 34.9], [30.0, 41.9]), vo_plane(200, 100, [43.5, 33.6], [30.0, 40.8])]);
     assert_same([0, 0, 2], array_slice(vo_counts($a, $b), 0, 3));
 });
+
+test('tipi compatibili: tutti quelli che le misure non distinguono, mai uno solo', function () {
+    $c = fn(array $l) => array_map(fn($n, $v) => ['name' => $n, 'compatibility' => $v], array_keys($l), $l);
+    $names = fn(?array $l) => $l === null ? null : array_column($l, 'name');
+    // Aereo di linea a Roswell, dalla sagoma: in testa c'è un bombardiere.
+    assert_same(['Tu-22M', 'Airbus A321'], $names(Detection::plausible($c(['Tu-22M' => 0.79, 'Airbus A321' => 0.6, 'Boeing 737-800' => 0.25]))));
+    // Uno solo in vista: si mostra anche il secondo.
+    assert_same(['B-1 Lancer', 'Boeing 757-200'], $names(Detection::plausible($c(['B-1 Lancer' => 0.45, 'Boeing 757-200' => 0.1, 'E-3 Sentry' => 0.05]))));
+    assert_same(['Su-24'], $names(Detection::plausible($c(['Su-24' => 0.38]))));
+    // Più di tre alla pari: le misure non dicono niente.
+    assert_same([], Detection::plausible($c(['P-3 Orion' => 0.99, 'Embraer E190' => 0.94, 'Dash 8 Q400' => 0.92, 'Bombardier Global 6000' => 0.78, 'H-6' => 0.76])));
+    assert_same(null, Detection::plausible([]));
+    assert_same(null, Detection::plausible([['name' => 'senza misura'], 'guasto']));
+});
+
+test('oggetti: nel confronto e nel report il tipo confermato, i compatibili o "non determinabile"', function () {
+    [$a, $b] = [vo_capture(), vo_capture()];
+    $plane = fn(float $x, array $l) => vo_obj('plane', $x, 100, 44.0, 36.0) + ['candidates' => array_map(fn($n, $v) => ['name' => $n, 'compatibility' => $v], array_keys($l), $l)];
+    vo_save($a, []);
+    vo_save($b, [$plane(100, ['Tu-22M' => 0.79, 'Airbus A321' => 0.6]), $plane(200, ['A' => 0.9, 'B' => 0.8, 'C' => 0.7, 'D' => 0.6]), vo_obj('plane', 300, 100, 44.0, 36.0)]);
+    $r = ObjectChange::forCaptures($a, $b, Detection::forCapture((int) $a['id']), Detection::forCapture((int) $b['id']), VO_ALIGNED);
+    $texts = array_map([ObjectChange::class, 'typeText'], $r['objects']);
+    sort($texts);
+    assert_same(['Tu-22M 79%, Airbus A321 60%', 'non determinabile dalle misure', '—'], $texts);
+    assert_true(!array_filter($r['objects'], fn($o) => array_key_exists('candidate', $o)));
+    // Tagliato dal bordo della ripresa: le sue misure sono quelle di un pezzo.
+    vo_save($b, [$plane(5, ['Tu-22M' => 0.9, 'B-1 Lancer' => 0.8])]);
+    $cut = ObjectChange::forCaptures($a, $b, Detection::forCapture((int) $a['id']), Detection::forCapture((int) $b['id']), VO_ALIGNED);
+    assert_same('non determinabile dalle misure', ObjectChange::typeText($cut['objects'][0]));
+    assert_same('Airbus A321 (confermato)', ObjectChange::typeText(['type' => 'Airbus A321', 'compatible' => []]));
+    // Confronti salvati con le regole di prima, se non si possono rifare.
+    assert_same('—', ObjectChange::typeText(['type' => null, 'candidate' => 'Tu-22M']));
+});

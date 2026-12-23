@@ -398,6 +398,10 @@ tr:hover td { background: rgba(0,255,242,0.03); }
 .btn-danger:hover { background: rgba(255,59,87,0.12); }
 .btn-sm { padding: 5px 10px; font-size: 11px; }
 .btn:disabled { opacity: 0.4; cursor: not-allowed; }
+/* Pulsanti affiancati che riempiono la riga; se non ci stanno vanno a capo,
+   invece di uscire dal riquadro. */
+.btn-row { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 4px; }
+.btn-row > .btn { flex: 1 1 auto; justify-content: center; text-align: center; padding-left: 5px; padding-right: 5px; letter-spacing: 0; }
 
 input[type=text], input[type=password], input[type=number], input[type=date], input[type=search], textarea, select {
     background: var(--bg-void);

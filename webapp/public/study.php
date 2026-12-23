@@ -404,39 +404,39 @@ require __DIR__ . '/partials/nav.php';
             <div title="<?= e($ci && $ci['date_label'] ? ucfirst($ci['date_label']) : 'Data dell\'immagine non nota') ?>">
               📅 <?= $ci && $ci['date'] ? format_date_it($ci['date']) : format_date_it($c['capture_date']) ?> · <?= e(Capture::sourceLabel($c)) ?>
             </div>
-            <div style="display:flex; gap:4px; margin-top:6px;">
-              <a class="btn btn-sm" style="flex:1; text-align:center;" href="export_capture.php?id=<?= (int)$c['id'] ?>" onclick="event.stopPropagation();" title="Scarica il file immagine originale">⬇ Scarica</a>
-              <button type="button" class="btn btn-sm btn-danger" style="flex:1;"
+            <div class="btn-row" style="margin-top:6px;">
+              <a class="btn btn-sm" href="export_capture.php?id=<?= (int)$c['id'] ?>" onclick="event.stopPropagation();" title="Scarica il file immagine originale">⬇ Scarica</a>
+              <button type="button" class="btn btn-sm btn-danger"
                 onclick="event.stopPropagation(); deleteEntity('capture', <?= (int)$c['id'] ?>, null, <?= e(json_encode($confirmMsg)) ?>)">
                 Elimina
               </button>
             </div>
-            <div style="display:flex; gap:4px; margin-top:4px;">
-              <button type="button" class="btn btn-sm" style="flex:1;"
+            <div class="btn-row">
+              <button type="button" class="btn btn-sm"
                 onclick="event.stopPropagation(); openEnhancePanel(<?= (int)$c['id'] ?>, <?= e(json_encode(storage_url($c['relative_path']))) ?>, <?= e(json_encode($c['label'] ?: ('Ripresa #' . $c['id']))) ?>)"
                 title="Applica filtri di miglioramento (elaborati lato server) a questa sola ripresa, senza eseguire un confronto">
                 ✨ Migliora
               </button>
-              <a class="btn btn-sm" style="flex:1; text-align:center;" href="analyze_capture.php?id=<?= (int)$c['id'] ?>" onclick="event.stopPropagation();"
+              <a class="btn btn-sm" href="analyze_capture.php?id=<?= (int)$c['id'] ?>" onclick="event.stopPropagation();"
                 title="Apri la vista di analisi dedicata: zoom/panning approfondito, regolazioni in tempo reale (luminosità, contrasto, saturazione, nitidezza) e annotazioni, su questa sola ripresa.">
                 🔬 Analizza
               </a>
             </div>
             <?php if ($hasNir): ?>
-              <div style="display:flex; gap:4px; margin-top:4px;">
-                <button type="button" class="btn btn-sm" style="flex:1;"
+              <div class="btn-row">
+                <button type="button" class="btn btn-sm"
                   onclick="event.stopPropagation(); openSpectralPanel(<?= (int)$c['id'] ?>, 'ndvi', <?= e(json_encode($c['label'] ?: ('Ripresa #' . $c['id']))) ?>)"
                   title="NDVI: evidenzia la vegetazione (verde = densa/in salute, giallo/bruno = scarsa o assente) a partire dalla banda infrarossa scaricata con questa ripresa.">
                   🌿 NDVI
                 </button>
-                <button type="button" class="btn btn-sm" style="flex:1;"
+                <button type="button" class="btn btn-sm"
                   onclick="event.stopPropagation(); openSpectralPanel(<?= (int)$c['id'] ?>, 'false_color_ir', <?= e(json_encode($c['label'] ?: ('Ripresa #' . $c['id']))) ?>)"
                   title="Falso colore infrarosso: la vegetazione viva appare in rosso acceso, utile per distinguere vegetazione reale da superfici solo apparentemente verdi (o viceversa).">
                   🌈 Falso colore IR
                 </button>
               </div>
-              <div style="display:flex; gap:4px; margin-top:4px;">
-                <button type="button" class="btn btn-sm" style="flex:1;"
+              <div class="btn-row">
+                <button type="button" class="btn btn-sm"
                   onclick="event.stopPropagation(); openSpectralPanel(<?= (int)$c['id'] ?>, 'ndwi', <?= e(json_encode($c['label'] ?: ('Ripresa #' . $c['id']))) ?>)"
                   title="NDWI: evidenzia i corpi d'acqua (blu = acqua, bruno/grigio = terra/vegetazione) a partire dalla stessa banda infrarossa usata per l'NDVI.">
                   💧 NDWI

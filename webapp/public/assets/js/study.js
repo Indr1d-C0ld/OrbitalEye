@@ -1154,6 +1154,7 @@
       + '"Rimasto" vuol dire stesso posto e misure compatibili: può essere un altro esemplare. '
       + 'Un oggetto spostato risulta sparito da un posto e comparso in un altro'
       + (objects.verified ? '.' : '; verifica a vista prima di trarre conclusioni.')
+      + ((objects.objects || []).some((o) => (o.compatible || []).length) ? ' I tipi compatibili vengono dalle sole misure, che tipi molto diversi possono avere quasi uguali.' : '')
       + ((objects.notes || []).length ? ' ' + objects.notes.join(' ') : '');
     if (!(objects.objects || []).length) {
       list.innerHTML = '<div class="hint">Nessun velivolo, nave o veicolo rilevato nell\'area comune.</div>';
@@ -1167,7 +1168,10 @@
       div.dataset.objectIndex = i;
       div.innerHTML = `
         <span><span style="color:${st.color}; font-weight:bold;">${st.sign} ${esc(st.label)}</span> — ${esc(o.label)}${esc(size)}`
-        + (o.type ? ` <strong>${esc(o.type)}</strong>` : o.candidate ? ` <span style="color:var(--text-muted);">(compatibile: ${esc(o.candidate)})</span>` : '')
+        + (o.type ? ` <strong>${esc(o.type)}</strong>` : o.compatible
+          ? ` <span style="color:var(--text-muted);">(${o.compatible.length
+            ? 'compatibili per misure: ' + o.compatible.map((c) => `${esc(c.name)} ${Math.round(c.compatibility * 100)}%`).join(', ')
+            : 'tipo non determinabile dalle misure'})</span>` : '')
         + (o.verified ? ' <span class="badge badge-green" title="Confermato nelle tue verifiche">✓</span>' : '')
         + `</span>
         <span style="display:flex; gap:4px; flex-wrap:wrap;">

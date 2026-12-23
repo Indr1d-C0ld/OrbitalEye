@@ -65,8 +65,11 @@ final class ObjectChange
     /** Correlazione minima perché un allineamento dalle sole coordinate valga come riuscito (ECC_MIN_CORRELATION in registration.py). */
     private const MIN_GEO_CONFIDENCE = 0.5;
 
+    /** Un riquadro a meno di questa distanza (frazione) dal bordo dell'immagine può essere tagliato. */
+    private const BORDER = 0.002;
+
     /** Versione delle regole: cambiandola, i confronti salvati si ricalcolano (vedi refresh). */
-    private const RULES = 3;
+    private const RULES = 4;
 
     /** Margine (frazione) entro il bordo dell'altra ripresa perché un oggetto conti come "nell'area comune". */
     private const EDGE_MARGIN = 0.01;
@@ -384,7 +387,9 @@ final class ObjectChange
                 'type' => $o['type_name'] ?? null,
                 'size_m' => $o['size_m'] ?? null,
                 'measured' => self::measured($o),
-                'candidate' => $o['candidates'][0]['name'] ?? null,
+                // Un oggetto tagliato dal bordo della ripresa è misurato a metà: nessun tipo.
+                'compatible' => self::atImageBorder($o) && !empty($o['candidates']) ? []
+                    : Detection::plausible(is_array($o['candidates'] ?? null) ? $o['candidates'] : []),
                 'n' => $o['n'] ?? null,
                 'lonlat' => Capture::fracToLonLat($geoA, $cx, $cy),
                 'common' => $ox >= -self::EDGE_MARGIN && $ox <= 1 + self::EDGE_MARGIN && $oy >= -self::EDGE_MARGIN && $oy <= 1 + self::EDGE_MARGIN,
@@ -393,6 +398,17 @@ final class ObjectChange
             ];
         }
         return $out;
+    }
+
+    /** Il riquadro arriva al bordo della sua ripresa? (in frazioni, prima di riportarlo su A) */
+    private static function atImageBorder(array $o): bool
+    {
+        foreach (is_array($o['polygon'] ?? null) ? $o['polygon'] : [] as $p) {
+            if (self::isPoint($p) && (min($p[0], $p[1]) < self::BORDER || max($p[0], $p[1]) > 1 - self::BORDER)) {
+                return true;
+            }
+        }
+        return false;
     }
 
     private static function isPoint($p): bool
@@ -519,15 +535,29 @@ final class ObjectChange
             // studio, che incorpora tutti i confronti; per loro basta il centro.
             'polygon' => $status === 'unchanged' ? [] : $main['polygon'],
             'size_m' => $main['size_m'],
-            // Tipo confermato dall'analista; il primo compatibile per misure è solo un indizio.
+            // Tipo confermato dall'analista.
             'type' => $main['type'],
             'verified' => $main['verified'],
-            'candidate' => $main['candidate'],
+            // Tipi che le misure non distinguono fra loro: [] se sono troppi, null se non ce ne sono.
+            'compatible' => $main['compatible'],
             'confidence' => $main['confidence'],
             'a_n' => $a['n'] ?? null,
             'b_n' => $b['n'] ?? null,
             'distance_m' => $distance,
         ];
+    }
+
+    /** Tipo di un oggetto del confronto, come lo scrive il report: confermato, compatibili per misure o non determinabile. */
+    public static function typeText(array $o): string
+    {
+        if (!empty($o['type'])) {
+            return $o['type'] . ' (confermato)';
+        }
+        if (!isset($o['compatible'])) {
+            return '—';
+        }
+        return implode(', ', array_map(fn($c) => $c['name'] . ' ' . round($c['compatibility'] * 100) . '%', $o['compatible']))
+            ?: 'non determinabile dalle misure';
     }
 
     private static function distanceM(array $p, array $q): float

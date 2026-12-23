@@ -186,15 +186,15 @@ final class ExportBuilder
                 }
                 $size = !empty($o['size_m']) ? str_replace('.', ',', $o['size_m'][0] . '×' . $o['size_m'][1]) . ' m' : '—';
                 $rows .= '<tr><td>' . (int) $o['n'] . '</td><td>' . $e($statusLabels[$o['status']] ?? $o['status']) . '</td><td>' . $e($o['label'])
-                    . '</td><td>' . $e($size) . '</td><td>' . $e(!empty($o['type']) ? $o['type'] . ' (confermato)' : ($o['candidate'] ?? '—')) . '</td></tr>';
+                    . '</td><td>' . $e($size) . '</td><td>' . $e(ObjectChange::typeText($o)) . '</td></tr>';
             }
             if ($rows === '') {
                 $rows = '<tr><td colspan="5" class="muted">Nessun oggetto comparso o sparito.</td></tr>';
             }
             $objectsHtml = '<h2>Oggetti comparsi e spariti</h2><div class="panel"><p>' . $e(ucfirst($objects['summary'] ?? '')) . '.</p>'
                 . '<p class="muted">' . (!empty($objects['verified']) ? 'Oggetti verificati dall\'analista su entrambe le riprese' : 'Rilevamento automatico su entrambe le riprese') . ' (confidenza minima ' . $e(round(($objects['confidence'] ?? 0) * 100)) . '%), '
-                . 'oggetti abbinati per posizione, categoria e dimensioni: "rimasto" vuol dire stesso posto e misure compatibili, non per forza lo stesso esemplare. I riquadri includono margine e ombra: le dimensioni sono un limite superiore e il tipo compatibile solo un indizio. ' . $e(implode(' ', $objects['notes'] ?? [])) . '</p>'
-                . '<table><thead><tr><th>#</th><th>Stato</th><th>Oggetto</th><th>Dimensioni</th><th>Tipo confermato, o primo compatibile per dimensioni</th></tr></thead><tbody>' . $rows . '</tbody></table></div>';
+                . 'oggetti abbinati per posizione, categoria e dimensioni: "rimasto" vuol dire stesso posto e misure compatibili, non per forza lo stesso esemplare. I riquadri includono margine e ombra: le dimensioni sono un limite superiore. I tipi compatibili vengono dalle sole misure, che tipi molto diversi possono avere quasi uguali. ' . $e(implode(' ', $objects['notes'] ?? [])) . '</p>'
+                . '<table><thead><tr><th>#</th><th>Stato</th><th>Oggetto</th><th>Dimensioni</th><th>Tipo confermato, o compatibili per misure</th></tr></thead><tbody>' . $rows . '</tbody></table></div>';
         }
 
         $regionsRows = '';

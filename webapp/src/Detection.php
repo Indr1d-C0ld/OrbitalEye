@@ -7,6 +7,9 @@
  */
 final class Detection
 {
+    /** Oltre questo numero di tipi alla pari le misure non dicono niente (vedi plausible). */
+    private const MAX_PLAUSIBLE = 3;
+
     /** Lati della sagoma rispetto al riquadro: BOX_MIN_RATIO e BOX_MAX_RATIO in silhouette.py. */
     private const SILHOUETTE_MIN_RATIO = 0.75;
     private const SILHOUETTE_MAX_RATIO = 1.3;
@@ -171,5 +174,29 @@ final class Detection
     {
         $keys = array_flip(['name', 'maker', 'category', 'compatibility', 'note', 'wiki_url', 'span_m', 'length_m', 'rotor_m']);
         return array_map(fn($c) => array_intersect_key($c, $keys), array_slice($matches, 0, 5));
+    }
+
+    /**
+     * I tipi che le misure non distinguono dal primo della lista: quelli con
+     * almeno metà della sua compatibilità, e comunque il secondo. Il primo da
+     * solo inganna: un A321 e un Tu-22M hanno quasi le stesse misure, e in testa
+     * può finire quello sbagliato. Lista vuota se sono più di tre: succede quasi
+     * sempre con i lati del riquadro, che comprendono margine e ombra.
+     *
+     * @param array $candidates tipi compatibili di un oggetto, dal migliore
+     * @return array<int,array{name:string,compatibility:float}>|null null senza tipi compatibili
+     */
+    public static function plausible(array $candidates): ?array
+    {
+        $list = array_values(array_filter($candidates, fn($c) => is_array($c) && isset($c['name'], $c['compatibility'])));
+        if (!$list) {
+            return null;
+        }
+        $peers = array_filter($list, fn($c) => $c['compatibility'] >= $list[0]['compatibility'] / 2);
+        if (count($peers) > self::MAX_PLAUSIBLE) {
+            return [];
+        }
+        return array_map(fn($c) => ['name' => (string) $c['name'], 'compatibility' => (float) $c['compatibility']],
+            array_slice($list, 0, max(2, count($peers))));
     }
 }

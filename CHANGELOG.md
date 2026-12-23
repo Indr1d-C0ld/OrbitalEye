@@ -4,6 +4,25 @@ Registro delle modifiche sincronizzate dal deployment live a questo repo.
 Ogni voce elenca i file toccati e cosa/perché è cambiato — stesso dettaglio
 riportato nel messaggio del commit corrispondente.
 
+## 2026-12-23 (2) — Tipi nel confronto fra due date, pulsanti delle riprese
+
+- **webapp/src/Detection.php**, **webapp/src/ObjectChange.php**: l'elenco degli
+  oggetti comparsi e spariti mostrava un solo tipo compatibile, il primo per
+  misure. Ma un A321 e un Tu-22M hanno quasi le stesse misure: fra gli aerei di
+  linea di Roswell il bombardiere era in testa 24 volte su 110. Ora si vedono
+  tutti i tipi che le misure non distinguono, fino a tre, con la compatibilità;
+  se sono di più, o se l'aereo è tagliato dal bordo della ripresa, il tipo è
+  "non determinabile dalle misure". Per le navi è il caso normale: le classi
+  compatibili restano nella vista di analisi. I confronti salvati si aggiornano
+  alla prima apertura.
+- **webapp/public/assets/js/study.js**, **webapp/src/ExportBuilder.php**: lo stesso
+  nella pagina dello studio e nel report esportato.
+- **webapp/public/study.php**, **webapp/public/assets/css/style.css**: i pulsanti
+  delle riprese ("Analizza", "Elimina") vanno a capo se non ci stanno, invece di
+  uscire dal riquadro (telefono e finestre fra 1366 e 1440 pixel).
+- **webapp/tests/VerifiedObjectsTest.php**: test sui tipi compatibili.
+- **README.md**: descrizione del confronto per oggetti.
+
 ## 2026-12-23 — Correttezza: proporzioni, date, confronti, conteggi, misure, coordinate
 
 Revisione di tutto ciò che la piattaforma afferma come un dato: scala, date,
