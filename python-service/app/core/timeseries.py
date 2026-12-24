@@ -10,7 +10,7 @@ Ottico, un punto per giorno con dati, sui soli pixel senza nuvole né neve:
   ndwi  acqua                      (B03-B08)/(B03+B08)
   ndmi  umidità di piante e suolo  (B8A-B11)/(B8A+B11)
   nbr   bruciato                   (B8A-B12)/(B8A+B12)
-  water quota di pixel d'acqua     (ndwi > 0)
+  water quota di pixel d'acqua     (ndwi > 0 e B11 < 0,15: vedi spectral.WATER_SWIR_MAX)
 Radar, un punto per passaggio, separato per orbita relativa perché da orbite
 diverse la stessa area restituisce valori diversi: vv e vh medi, in decibel.
 
@@ -23,7 +23,7 @@ import logging
 import math
 from datetime import datetime
 
-from . import quota
+from . import quota, spectral
 from .sentinelhub_client import (
     PASS_WINDOW,
     SentinelHubError,
@@ -92,13 +92,13 @@ function evaluatePixel(samples) {
     var ndwi = normDiff(s.B03, s.B08);
     return {
       ndvi: [code(normDiff(s.B08, s.B04))], ndwi: [code(ndwi)], ndmi: [code(normDiff(s.B8A, s.B11))],
-      nbr: [code(normDiff(s.B8A, s.B12))], water: [ndwi > 0 ? 1 : 0],
+      nbr: [code(normDiff(s.B8A, s.B12))], water: [ndwi > 0 && s.B11 < __WATER_SWIR__ ? 1 : 0],
       dataMask: [BAD.indexOf(s.SCL) >= 0 ? 0 : 1]
     };
   }
   return { ndvi: [0], ndwi: [0], ndmi: [0], nbr: [0], water: [0], dataMask: [0] };
 }
-""".replace("__SCALE__", str(S2_SCALE))
+""".replace("__SCALE__", str(S2_SCALE)).replace("__WATER_SWIR__", str(spectral.WATER_SWIR_MAX))
 
 _EVALSCRIPT_S1_MEAN = """
 //VERSION=3

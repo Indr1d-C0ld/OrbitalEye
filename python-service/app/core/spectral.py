@@ -164,6 +164,9 @@ _NDMI_LUT = _lut([  # BGR: bruno secco, chiaro, blu umido
 # Sotto questa riflettanza (somma delle due bande) c'è acqua o ombra piena: il
 # rapporto fra due valori quasi nulli è rumore, e si mostra come zona muta.
 DARK_LEVELS = 12
+# L'acqua assorbe tutto a 1,6 µm: 0,01 di riflettanza, anche se torbida, contro lo
+# 0,2-0,4 del cemento chiaro e dei tetti bianchi, che per il solo NDWI sarebbero acqua.
+WATER_SWIR_MAX = 0.15
 DARK_COLOR = (75, 60, 50)
 
 

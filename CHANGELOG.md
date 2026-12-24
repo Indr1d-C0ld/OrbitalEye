@@ -4,6 +4,32 @@ Registro delle modifiche sincronizzate dal deployment live a questo repo.
 Ogni voce elenca i file toccati e cosa/perché è cambiato — stesso dettaglio
 riportato nel messaggio del commit corrispondente.
 
+## 2026-12-24 (6) — Il cemento chiaro non è acqua
+
+L'acqua era riconosciuta dal solo NDWI positivo (verde più riflettente
+dell'infrarosso). Cemento chiaro e tetti bianchi passano quella prova: nella serie di
+un aeroporto risultava in media il 12% di "acqua", con punte del 22%, e ne nascevano
+falsi allarmi. A 1,6 µm la differenza è netta: l'acqua riflette 0,01, anche se
+torbida, il cemento 0,36. Ora serve anche quella banda, sotto 0,15.
+
+Misurato su Copernicus: sul piazzale l'acqua scende dal 12,3 allo 0,02%; al centro del
+Trasimeno resta il 99,99% e nella laguna di Comacchio il 99,93%. Riletta la serie di tre
+anni, i passaggi sopra il 4% passano da 289 a 4 su 336, e i 10 falsi allarmi sull'acqua
+spariscono. Restano le ombre nette, che anche a 1,6 µm sono scure.
+
+- **python-service/app/core/spectral.py**: la soglia, WATER_SWIR_MAX.
+- **app/core/timeseries.py**: la quota d'acqua delle serie usa il nuovo criterio. Il
+  costo non cambia, la banda era già letta.
+- **app/core/index_change.py**: lo stesso per "acqua comparsa e ritirata" nel confronto
+  fra due riprese, quando hanno le onde corte. Bruciato e vegetazione non cambiano.
+- **tests/test_monitor.py**: due test nuovi, con le riflettanze misurate; in quello
+  dell'allagamento l'acqua ha ora la riflettanza vera a 1,6 µm.
+- **README.md**: come si misura l'acqua.
+
+Le serie già salvate tengono i valori vecchi: se l'area ha piazzali o tetti chiari
+conviene eliminarle e ricrearle, o il passaggio al nuovo criterio può sembrare acqua
+che si ritira.
+
 ## 2026-12-24 (5) — Ricerca dei passaggi Sentinel-2 di nuovo funzionante
 
 La voce (2) di oggi, "Sentinel nel tempo", aveva introdotto un errore: il calcolo

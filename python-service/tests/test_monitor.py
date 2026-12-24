@@ -93,6 +93,7 @@ class IndexChangeTest(unittest.TestCase):
     def test_allagamento_e_nuvole(self):
         a = self.scene(0.08, 0.06, 0.30, 0.30, 0.15)
         b = self.scene(0.08, 0.06, 0.02, 0.02, 0.01)
+        b["swir"][:, :, 1] = 3  # l'acqua a 1,6 µm è quasi nera
         valid = np.full((20, 20), 255, np.uint8)
         valid[:5] = 0
         out = index_change.analyse(a, b, valid, None)
@@ -100,6 +101,19 @@ class IndexChangeTest(unittest.TestCase):
         # L'acqua ha un NBR qualunque: non deve risultare bruciata.
         self.assertEqual(out["stats"]["burn"]["burned"]["share"], 0.0)
         self.assertEqual(tuple(int(v) for v in out["maps"]["burn_change"][0, 0]), (70, 70, 70))
+
+    def test_piazzale_chiaro_non_e_acqua(self):
+        """Riflettanze vere di un piazzale di cemento: NDWI positivo, ma a 1,6 µm riflette."""
+        soil = self.scene(0.08, 0.10, 0.25, 0.28, 0.25)
+        concrete = self.scene(0.36, 0.34, 0.30, 0.32, 0.33)
+        concrete["swir"][:, :, 1] = round(0.36 * 255)
+        full = np.full((20, 20), 255, np.uint8)
+        for a, b in ((soil, concrete), (concrete, soil), (concrete, concrete)):
+            water = index_change.analyse(a, b, full, None)["stats"]["water"]
+            self.assertEqual({v["share"] for v in water.values()}, {0.0})
+        # Senza onde corte non si può distinguere: resta il solo NDWI.
+        water = index_change.analyse(soil, {**concrete, "swir": None}, full, None)["stats"]["water"]
+        self.assertEqual(water["after"]["share"], 1.0)
 
     def test_neve_non_e_un_incendio(self):
         snow = self.scene(0.8 / 2.5, 0.32, 0.75, 0.75, 0.08)
@@ -178,6 +192,15 @@ class EvalscriptTest(unittest.TestCase):
         self.assertEqual((clear["water"], clear["dataMask"]), (0, 1))
         for scl in (0, 1, 3, 8, 9, 10, 11):
             self.assertEqual(self.series([("2026-01-01T10:00:00Z", refl(**self.S2, SCL=scl))])["dataMask"], 0, scl)
+
+    def test_acqua_vera_e_piazzale_chiaro(self):
+        """Medie misurate da Copernicus su un lago, una laguna torbida e un piazzale di cemento."""
+        def water(b03, b08, b11):
+            return self.series([("2026-01-01T10:00:00Z", refl(**{**self.S2, "B03": b03, "B08": b08, "B11": b11}, SCL=4))])["water"]
+        self.assertEqual(water(0.105, 0.028, 0.012), 1)
+        self.assertEqual(water(0.074, 0.026, 0.008), 1)
+        self.assertEqual(water(0.328, 0.303, 0.357), 0)
+        self.assertEqual(water(0.05, 0.4, 0.05), 0)  # vegetazione
 
     def test_due_passaggi_nello_stesso_giorno(self):
         other = {**self.S2, "B08": 0.04, "SCL": 4}
