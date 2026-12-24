@@ -25,6 +25,8 @@ final class AppSettings
         // 'full' o 'minimal' (senza nomi degli studi).
         'telegram_alert_chat_id' => '',
         'telegram_alert_detail' => 'full',
+        // Chiave gratuita di NASA FIRMS, per i punti di calore delle date passate (vedi Hotspots).
+        'firms_map_key' => '',
         // Fonti a tasselli personali, in JSON (vedi TileSources).
         'tile_sources' => '[]',
     ];
@@ -68,7 +70,7 @@ final class AppSettings
     public static function redact(string $text): string
     {
         $s = self::all();
-        foreach (['sentinelhub_client_secret', 'esri_api_key', 'telegram_bot_token'] as $key) {
+        foreach (['sentinelhub_client_secret', 'esri_api_key', 'telegram_bot_token', 'firms_map_key'] as $key) {
             if ($s[$key] !== '') {
                 $text = str_replace([$s[$key], rawurlencode($s[$key]), urlencode($s[$key])], '***', $text);
             }

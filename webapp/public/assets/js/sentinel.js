@@ -2,40 +2,7 @@
 document.addEventListener('DOMContentLoaded', () => {
   const CFG = window.SENTINEL;
   const $ = (s) => document.querySelector(s);
-  const node = (tag, text, cls) => {
-    const e = document.createElement(tag);
-    if (text !== undefined) e.textContent = text;
-    if (cls) e.className = cls;
-    return e;
-  };
-  const it = (date) => (date ? date.split('-').reverse().join('/') : '—');
-  const num = (v, d) => v.toLocaleString('it-IT', { minimumFractionDigits: d, maximumFractionDigits: d });
-  const area = (m2) => (m2 >= 1e6 ? num(m2 / 1e6, 2) + ' km²' : m2 >= 10000 ? num(m2 / 10000, 1) + ' ha' : num(m2, 0) + ' m²');
-  const units = (u) => num(Math.ceil(u), 0) + ' unità Copernicus';
-
-  async function api(url, body, method) {
-    const res = await fetch(url, body ? { method: method || 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) } : undefined);
-    let data;
-    try { data = await res.json(); } catch (e) { throw new Error('risposta non valida dal server (HTTP ' + res.status + ')'); }
-    if (!res.ok) throw new Error(data.error || 'Errore ' + res.status);
-    return data;
-  }
-
-  /** Tabella da righe di celle: testo o nodo. */
-  function table(head, rows) {
-    const t = node('table'), tr = node('tr');
-    head.forEach((h) => tr.appendChild(node('th', h)));
-    t.appendChild(node('thead')).appendChild(tr);
-    const body = t.appendChild(node('tbody'));
-    rows.forEach((cells) => {
-      const r = body.appendChild(node('tr'));
-      cells.forEach((c) => {
-        const td = r.appendChild(node('td'));
-        if (c instanceof Node) td.appendChild(c); else td.textContent = c;
-      });
-    });
-    return t;
-  }
+  const { node, it, num, area, units, api, table } = PAGE;
 
   // Riaprendo la pagina si ritrovano i lavori ancora in corso: senza, si
   // rilancerebbero, pagandoli due volte.
@@ -302,17 +269,7 @@ document.addEventListener('DOMContentLoaded', () => {
 
     function ensureMap() {
       if (map) return;
-      map = L.map('damage-map', { attributionControl: true });
-      const esri = (name) => L.tileLayer(`https://server.arcgisonline.com/ArcGIS/rest/services/${name}/MapServer/tile/{z}/{y}/{x}`,
-        { attribution: 'Tiles © Esri', maxZoom: 19 });
-      layers.sat = esri('World_Imagery');
-      layers.street = esri('World_Street_Map');
-      base();
-    }
-    function base() {
-      const on = $('#damage-sat').checked;
-      map.removeLayer(on ? layers.street : layers.sat);
-      (on ? layers.sat : layers.street).addTo(map).bringToBack();
+      map = PAGE.map('damage-map', $('#damage-sat'));
     }
 
     /** Finché una mappa non è letta non se ne mostra un'altra al suo posto. */
@@ -433,7 +390,6 @@ document.addEventListener('DOMContentLoaded', () => {
     threshold.addEventListener('change', paint);
     $('#damage-control').addEventListener('change', paint);
     $('#damage-opacity').addEventListener('input', (e) => { if (layers.overlay) layers.overlay.setOpacity(e.target.value / 100); });
-    $('#damage-sat').addEventListener('change', base);
     $('#damage-delete').addEventListener('click', guarded(async () => {
       const m = maps.find((x) => x.id === +select.value);
       if (!m || !window.confirm(`Eliminare la mappa "${m.title}"?`)) return;

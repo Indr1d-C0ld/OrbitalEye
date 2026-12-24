@@ -80,6 +80,10 @@ require __DIR__ . '/partials/nav.php';
     </div>
     <div class="tag-row">
     <a class="btn btn-sm" href="sentinel.php?id=<?= (int)$study['id'] ?>" title="Serie temporali di vegetazione, acqua e radar, con avviso quando qualcosa cambia; danni agli edifici dal radar dopo un evento">🛰 Sentinel nel tempo</a>
+    <a class="btn btn-sm" href="sources.php?id=<?= (int)$study['id'] ?>" title="Passaggi dei satelliti, aerei, punti di calore, navi dal radar e cronologia di tutte le fonti">⌖ Fonti incrociate</a>
+    <a class="btn btn-sm" href="objects.php?id=<?= (int)$study['id'] ?>" title="Ogni velivolo, nave o mezzo seguito di ripresa in ripresa">📈 Oggetti nel tempo</a>
+    <a class="btn btn-sm" href="animation.php?id=<?= (int)$study['id'] ?>" title="Video e GIF dalle riprese dello studio o da quarant'anni di archivio Landsat">🎞 Animazioni</a>
+    <a class="btn btn-sm" href="report.php?study_id=<?= (int)$study['id'] ?>" title="Rapporto di analisi con giudizi, fonti e affidabilità">📄 Rapporti</a>
     <button class="btn btn-danger btn-sm" data-delete="study" data-id="<?= (int)$study['id'] ?>" data-redirect="index.php">Elimina studio</button>
     </div>
   </div>
@@ -741,6 +745,15 @@ require __DIR__ . '/partials/nav.php';
         <label>Opacità overlay <span class="info-tip" tabindex="0" data-tip="Trasparenza del colore usato per evidenziare le zone di cambiamento nell'immagine overlay. Valori più alti rendono l'evidenziazione più marcata.">?</span><span class="val" id="val-alpha" style="margin-left:auto;"><?= e($defaults['default_overlay_alpha']) ?></span></label>
         <input type="range" id="opt-alpha" min="0.05" max="0.9" step="0.05" value="<?= e($defaults['default_overlay_alpha']) ?>">
       </div>
+      <?php if ($studyZones = array_filter(StudyZone::forStudy($studyId), fn($z) => count($z['polygon'] ?? []) >= 3)): ?>
+      <div class="field">
+        <label>Solo in una zona <span class="info-tip" tabindex="0" data-tip="Limita differenze, conteggi e oggetti a una zona di conteggio dello studio, di qualunque forma: un piazzale, un molo, un isolato. La ripresa A deve avere le coordinate. L'allineamento e i colori si calcolano comunque su tutta l'area comune.">?</span></label>
+        <select id="opt-zone">
+          <option value="">Tutta l'area comune</option>
+          <?php foreach ($studyZones as $z): ?><option value="<?= (int) $z['id'] ?>"><?= e($z['name']) ?></option><?php endforeach; ?>
+        </select>
+      </div>
+      <?php endif; ?>
       <div class="checkbox-row field">
         <input type="checkbox" id="opt-objects" checked>
         <label style="margin:0;">Confronta anche gli oggetti (velivoli, navi, veicoli) <span class="info-tip" tabindex="0" data-tip="Usa il rilevamento automatico su entrambe le riprese (lo esegue se manca) e confronta gli oggetti trovati per posizione geografica, categoria e dimensioni: comparsi, spariti, rimasti. Non risente di ombre, colori o trama del terreno. Solo per riprese georiferite più dettagliate di 2 m/pixel; un oggetto spostato di qualche decina di metri risulta sparito da un posto e comparso in un altro.">?</span></label>
@@ -926,7 +939,7 @@ require __DIR__ . '/partials/nav.php';
           <tr>
             <td><?= format_datetime_it($cmp['created_at']) ?></td>
             <td><?= e($cmp['title'] ?: '—') ?> <?= $cmp['is_saved_to_library'] ? '<span class="badge badge-green">libreria</span>' : '' ?></td>
-            <td><?= isset($stats['changed_ratio']) ? round($stats['changed_ratio'] * 100, 2) . '%' : '—' ?></td>
+            <td><?= isset($stats['changed_ratio']) ? round($stats['changed_ratio'] * 100, 2) . '%' : '—' ?><?php if ($zoneName = json_decode($cmp['params_json'] ?? '', true)['zone_name'] ?? null): ?><div class="hint">zona <?= e($zoneName) ?></div><?php endif; ?></td>
             <td><?= $stats['num_regions'] ?? '—' ?></td>
             <td>
               <button class="btn btn-sm" data-load-comparison="<?= (int)$cmp['id'] ?>">Apri</button>

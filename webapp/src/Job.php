@@ -29,6 +29,8 @@ final class Job
             'import_geotiff' => fn(array $p, callable $progress) => GeoTiff::run($p, $progress),
             'series' => fn(array $p, callable $progress) => AreaSeries::run($p, $progress),
             'damage' => fn(array $p, callable $progress) => DamageMap::run($p, $progress),
+            'ships' => fn(array $p, callable $progress) => ShipScan::run($p, $progress),
+            'animation' => fn(array $p, callable $progress) => Animation::run($p, $progress),
             'verify_custody' => fn(array $p, callable $progress) => Custody::verifyAll($p, $progress),
         ];
     }
@@ -198,6 +200,8 @@ final class Job
 
     /** Durata massima di un lavoro: oltre, è bloccato (un servizio che non risponde). */
     private const MAX_RUNNING = 1200;
+    /** La ricerca negli archivi e la composizione hanno ciascuna un quarto d'ora. */
+    private const MAX_RUNNING_OF = ['animation' => 2100];
 
     /**
      * Un lavoro "in esecuzione" il cui processo non esiste più (server
@@ -212,8 +216,8 @@ final class Job
         if ($row['status'] === 'running') {
             if (!empty($row['pid']) && !self::processAlive((int) $row['pid'], (int) $row['id'])) {
                 $error = 'Lavoro interrotto (processo terminato prima della fine): riprova.';
-            } elseif (!empty($row['started_at']) && strtotime($row['started_at'] . ' UTC') < time() - self::MAX_RUNNING) {
-                $error = 'Lavoro interrotto: durava da oltre ' . intdiv(self::MAX_RUNNING, 60) . ' minuti. Riprova.';
+            } elseif (!empty($row['started_at']) && strtotime($row['started_at'] . ' UTC') < time() - ($max = self::MAX_RUNNING_OF[$row['type']] ?? self::MAX_RUNNING)) {
+                $error = 'Lavoro interrotto: durava da oltre ' . intdiv($max, 60) . ' minuti. Riprova.';
             }
         } elseif ($row['status'] === 'queued' && strtotime($row['created_at'] . ' UTC') < time() - 120) {
             $error = 'Lavoro mai partito: riprova.';

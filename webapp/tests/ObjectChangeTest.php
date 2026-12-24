@@ -48,6 +48,16 @@ test('oggetti: rimasto, sparito e comparso', function () {
     assert_same('aerei: 1 comparso, 1 sparito, 1 rimasto', ObjectChange::summary($r));
 });
 
+test('oggetti: limitati a una zona', function () {
+    $zone = [[0.4, 0.4], [0.6, 0.4], [0.6, 0.6], [0.4, 0.6]];
+    $r = ObjectChange::compare(oc_capture(1, OC_BBOX), oc_capture(2, OC_BBOX),
+        // Il secondo sta sul confine: dentro in A, un metro fuori in B. È rimasto.
+        oc_det([oc_obj('plane', 0.5, 0.5), oc_obj('plane', 0.599, 0.5), oc_obj('plane', 0.2, 0.2)]),
+        oc_det([oc_obj('plane', 0.601, 0.5), oc_obj('plane', 0.8, 0.8)]), null, true, $zone);
+    assert_same(['disappeared:plane', 'unchanged:plane'], oc_statuses($r));
+    assert_true(!array_key_exists('_other', $r['objects'][0]));
+});
+
 test('oggetti: stessa piazzola ma dimensioni diverse = sostituito', function () {
     $r = ObjectChange::compare(oc_capture(1, OC_BBOX), oc_capture(2, OC_BBOX),
         oc_det([oc_obj('plane', 0.5, 0.5, 18.0)]),     // un caccia

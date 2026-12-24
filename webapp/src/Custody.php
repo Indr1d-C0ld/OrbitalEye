@@ -39,6 +39,7 @@ final class Custody
         'restored' => 'File di nuovo integro',
         'metadata' => 'Metadati aggiornati',
         'exported' => 'Esportata',
+        'issued' => 'Rapporto emesso',
         'deleted' => 'Eliminata',
         'checked_all' => 'Verifica generale',
     ];
@@ -435,7 +436,13 @@ final class Custody
                 $tot[$k] += $r[$k];
             }
         }
-        self::log('checked_all', ['study_id' => $studyId ?: null, 'detail' => sprintf('%d riprese: %d file integri, %d alterati, %d mancanti',
+        $progress(99, 'Verifica dei rapporti emessi…');
+        $issues = IntelReport::verifyIssues($studyId);
+        foreach ($issues as $k => $n) {
+            $tot[$k] += $n;
+        }
+        $tot['reports'] = array_sum($issues);
+        self::log('checked_all', ['study_id' => $studyId ?: null, 'detail' => sprintf('%d riprese' . ($tot['reports'] ? " e {$tot['reports']} rapporti emessi" : '') . ': %d file integri, %d alterati, %d mancanti',
             $tot['captures'], $tot['ok'], $tot['altered'], $tot['missing']) . ($tot['unreadable'] ? ", {$tot['unreadable']} illeggibili" : '')]);
         return $tot;
     }
@@ -449,7 +456,7 @@ final class Custody
     {
         $rows = Database::get()->query("SELECT capture_id, SUM(size_bytes) AS bytes, MIN(COALESCE(checked_at, recorded_at)) AS seen FROM custody_files
             GROUP BY capture_id HAVING seen < datetime('now', '-" . max(0, $days) . " days') ORDER BY seen LIMIT 5000")->fetchAll();
-        $tot = ['captures' => 0, 'ok' => 0, 'altered' => 0, 'missing' => 0];
+        $tot = ['captures' => 0] + IntelReport::verifyIssues(0, $days);
         $read = 0;
         foreach ($rows as $r) {
             if ($read > 0 && $read + (int) $r['bytes'] > $maxBytes) {
@@ -471,12 +478,17 @@ final class Custody
         $r = Database::get()->query("SELECT COUNT(*) AS files, COUNT(DISTINCT capture_id) AS captures, COALESCE(SUM(size_bytes), 0) AS bytes,
             SUM(basis = 'creation') AS at_creation, SUM(check_result = 'altered') AS altered, SUM(check_result = 'missing') AS missing,
             SUM(checked_at IS NULL) AS unchecked, MAX(checked_at) AS last_check FROM custody_files")->fetch();
-        return array_map(fn($v) => is_numeric($v) ? (int) $v : $v, $r);
+        $r = array_map(fn($v) => is_numeric($v) ? (int) $v : $v, $r);
+        foreach (['altered', 'missing'] as $k) {
+            $r[$k] += (int) Database::get()->query("SELECT COUNT(*) FROM report_issues WHERE check_result = '$k'")->fetchColumn();
+        }
+        return $r;
     }
 
     public static function problems(): int
     {
-        return (int) Database::get()->query("SELECT COUNT(*) FROM custody_files WHERE check_result IN ('altered', 'missing')")->fetchColumn();
+        return (int) Database::get()->query("SELECT (SELECT COUNT(*) FROM custody_files WHERE check_result IN ('altered', 'missing'))
+            + (SELECT COUNT(*) FROM report_issues WHERE check_result IN ('altered', 'missing'))")->fetchColumn();
     }
 
     // ---------- Fatti da registrare altrove ----------

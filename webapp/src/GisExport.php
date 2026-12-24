@@ -138,6 +138,45 @@ final class GisExport
         ];
     }
 
+    /** Navi di un passaggio radar (vedi ShipScan). */
+    /** Manda il file al browser. */
+    public static function send(array $export, string $format, string $name): never
+    {
+        header('Content-Type: ' . ($format === 'geojson' ? 'application/geo+json' : 'application/vnd.google-earth.kml+xml'));
+        header('Content-Disposition: attachment; filename="' . $name . '.' . $format . '"');
+        echo $format === 'geojson' ? self::geoJson($export) : self::kml($export);
+        exit;
+    }
+
+    public static function forShips(array $scan): array
+    {
+        $when = gmdate('d/m/Y H:i', strtotime($scan['pass_at'])) . ' UTC';
+        $layer = fn(bool $fixed, string $color) => array_map(fn($s) => self::feature('Point', [[$s['lon'], $s['lat']]], ($fixed ? 'Punto fisso' : 'Nave') . ' ~' . $s['length_m'] . ' m', null, $color,
+            ['length_m' => $s['length_m'], 'width_m' => $s['width_m'], 'axis_deg' => $s['axis_deg'], 'contrast_db' => $s['contrast_db'], 'near_shore' => $s['near_shore'] ?: null, 'seen_at' => $scan['pass_at']]),
+            array_values(array_filter($scan['ships'], fn($s) => $s['fixed'] === $fixed)));
+        return [
+            'title' => 'Navi dal radar, ' . $when,
+            'warning' => 'Echi radar forti sull\'acqua il ' . $when . ': rilevamento automatico, non verificato. Le misure hanno un errore di 20-30 m. Contiene dati Copernicus Sentinel modificati; costa: ESA WorldCover 2021.',
+            'layers' => self::layers([
+                'area' => ['Area cercata', [self::feature('Polygon', StudyArea::ring($scan['bbox']), 'Area cercata', null, '#8a99a8')]],
+                'ships' => ['Navi', $layer(false, '#00e5ff')],
+                'fixed' => ['Già presenti nei passaggi prima (boe, piattaforme, navi ferme)', $layer(true, '#9aa4b2')],
+            ]),
+        ];
+    }
+
+    /** Punti di calore (vedi Hotspots). */
+    public static function forHotspots(array $study, array $points): array
+    {
+        return [
+            'title' => 'Punti di calore — ' . $study['title'],
+            'warning' => 'Fonte NASA FIRMS (VIIRS): ogni punto è il centro di un pixel di circa 375 m in cui qualcosa era molto più caldo dei dintorni, non la posizione esatta né la causa.',
+            'layers' => self::layers(['hotspots' => ['Punti di calore', array_map(fn($h) => self::feature('Point', [[(float) $h['lon'], (float) $h['lat']]],
+                gmdate('d/m/Y H:i', strtotime($h['time'])) . ' UTC', null, '#ff5a1f',
+                ['time' => $h['time'], 'satellite' => $h['satellite'], 'frp_mw' => (float) $h['frp_mw'], 'confidence' => $h['confidence'], 'night' => (bool) $h['night']]), $points)]]),
+        ];
+    }
+
     /** Toglie i livelli vuoti. */
     private static function layers(array $layers): array
     {
@@ -279,6 +318,13 @@ final class GisExport
             $sum += $p[0] * $q[1] - $q[0] * $p[1];
         }
         return $sum / 2;
+    }
+
+    public static function distanceM(array $p, array $q): float
+    {
+        $dx = ($q[0] - $p[0]) * 111320 * cos(deg2rad(($p[1] + $q[1]) / 2));
+        $dy = ($q[1] - $p[1]) * 111320;
+        return hypot($dx, $dy);
     }
 
     public static function areaM2(array $points): float

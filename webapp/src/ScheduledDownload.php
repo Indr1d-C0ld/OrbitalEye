@@ -212,13 +212,18 @@ final class ScheduledDownload
      */
     public static function stalledSince(): ?string
     {
-        $row = Database::get()->query('SELECT COUNT(*) AS n, MAX(last) AS last FROM (
-            SELECT COALESCE(last_run_at, created_at) AS last FROM scheduled_downloads WHERE is_active = 1
-            UNION ALL SELECT created_at FROM area_series WHERE watch = 1)')->fetch();
+        $row = Database::get()->query('SELECT COUNT(*) AS n, MAX(last) AS last, SUM(source) AS sources FROM (
+            SELECT COALESCE(last_run_at, created_at) AS last, 0 AS source FROM scheduled_downloads WHERE is_active = 1
+            UNION ALL SELECT created_at, 0 FROM area_series WHERE watch = 1
+            UNION ALL SELECT created_at, 1 FROM source_watches)')->fetch();
         if (!(int) $row['n']) {
             return null;
         }
         $last = max((string) AppSettings::get(self::HEARTBEAT), (string) $row['last']);
+        if ((int) $row['sources'] === (int) $row['n']) {
+            // Solo fonti incrociate: basta il giro ogni quarto d'ora.
+            $last = max($last, SourceWatch::lastRun());
+        }
         return $last < gmdate('Y-m-d H:i:s', time() - 26 * 3600) ? $last : null;
     }
 }

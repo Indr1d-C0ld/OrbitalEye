@@ -59,11 +59,7 @@ final class Study
     {
         $pdo = Database::get();
 
-        $comparisons = $pdo->prepare('SELECT result_paths_json FROM comparisons WHERE study_id = :id');
-        $comparisons->execute([':id' => $id]);
-        $results = $comparisons->fetchAll();
-
-        $damage = DamageMap::resultFiles($id);
+        $results = ResultFiles::all($id);
 
         // Tutte le riprese dello studio spariscono insieme: si passano i
         // rispettivi id come "da ignorare" così un file condiviso fra due
@@ -77,12 +73,10 @@ final class Study
             foreach ($rows as $row) {
                 Custody::recordDeletion($row);
             }
+            IntelReport::recordDeletion('r.study_id', $id);
             $pdo->prepare('DELETE FROM studies WHERE id = :id')->execute([':id' => $id]);
         });
-        foreach ($results as $row) {
-            Comparison::deleteResultFiles($row['result_paths_json']);
-        }
-        foreach ($damage as $paths) {
+        foreach ($results as $paths) {
             Comparison::deleteResultFiles($paths);
         }
         foreach ($rows as $row) {

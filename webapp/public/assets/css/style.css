@@ -405,6 +405,7 @@ tr:hover td { background: rgba(0,255,242,0.03); }
 .btn-danger:hover { background: rgba(255,59,87,0.12); }
 .btn-sm { padding: 5px 10px; font-size: 11px; }
 .btn:disabled { opacity: 0.4; cursor: not-allowed; }
+a.btn:not([href]) { opacity: 0.4; pointer-events: none; }
 /* Pulsanti affiancati che riempiono la riga; se non ci stanno vanno a capo,
    invece di uscire dal riquadro. */
 .btn-row { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 4px; }
@@ -846,3 +847,50 @@ code.k { color: var(--amber); }
 .series-tip strong { color: var(--text-primary); font-size: 13px; }
 #damage-map { height: 520px; max-height: 75vh; border: 1px solid var(--line); background: var(--bg-void); }
 .damage-overlay { image-rendering: pixelated; }
+
+/* ---------- Fonti incrociate, animazioni, rapporti ---------- */
+#sources-map { height: 460px; max-height: 70vh; margin-top: 12px; border: 1px solid var(--line); background: var(--bg-void); }
+.key-round { width: 10px; height: 10px; border-radius: 50%; }
+.plane-icon svg { display: block; fill: #00fff2; stroke: #060a10; stroke-width: 1.2; }
+.plane-icon.military svg { fill: #ff2b6d; }
+.scroll-box { max-height: 380px; overflow: auto; margin-bottom: 10px; border-bottom: 1px solid var(--line-bright); }
+.scroll-box:empty { display: none; }
+.scroll-box > .table-responsive { overflow: visible; }
+.scroll-box thead th { position: sticky; top: 0; background: var(--bg-panel); z-index: 1; }
+.text-danger { color: var(--danger); }
+.hint.text-danger { font-size: 12.5px; }
+.text-warning { color: var(--amber); }
+.timeline-lane { fill: var(--text-secondary); font-size: 11px; }
+.timeline-mark { cursor: pointer; }
+.timeline-dot { fill: #1f9fb0; stroke: var(--bg-panel); stroke-width: 2; }
+.timeline-mark:hover .timeline-dot, .timeline-mark:focus-visible .timeline-dot { fill: var(--cyan); }
+.timeline-mark:focus { outline: none; }
+.timeline-tip { white-space: normal; max-width: 280px; }
+.presence { position: relative; display: inline-block; width: 13px; height: 13px; border-radius: 2px; vertical-align: middle; border: 1px solid transparent; }
+.presence.on { background: #1f9fb0; }
+.presence.off { border-color: var(--line-bright); }
+.presence.out { height: 1px; background: var(--text-muted); border: 0; }
+.presence-box { max-height: 620px; }
+.presence-table td { white-space: nowrap; }
+.presence-table td.presence-cell { text-align: center; padding-left: 3px; padding-right: 3px; }
+.presence-table thead th { vertical-align: bottom; }
+.presence-date { padding: 6px 3px !important; text-align: center; }
+.presence-date span { writing-mode: vertical-rl; transform: rotate(180deg); white-space: nowrap; }
+.sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+.month { text-transform: none; letter-spacing: normal; margin: 0; }
+.animation-list { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 380px), 1fr)); gap: 20px; }
+.animation-card { min-width: 0; border: 1px solid var(--line); border-radius: var(--radius); padding: 12px; }
+.animation-card video, .animation-card img { display: block; width: 100%; height: auto; max-height: 460px; object-fit: contain; background: #000; margin-bottom: 10px; }
+.report-sticky { position: sticky; top: 0; z-index: 30; padding: 12px 20px; }
+/* Sotto i 1000px in alto c'è la barra del menu (65px, fissa): niente deve finirci sotto. */
+@media (max-width: 1000px) {
+    .report-sticky { top: 65px; }
+    .panel[id], .animation-card { scroll-margin-top: 75px; }
+}
+.date-pair { display: flex; flex-wrap: wrap; gap: 8px; }
+.date-pair input { flex: 1 1 130px; min-width: 0; }
+.report-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; }
+.judgment { border: 1px solid var(--line-bright); border-radius: var(--radius); padding: 14px; margin-bottom: 14px; }
+#report-form .checkbox-row { text-transform: none; letter-spacing: normal; margin-bottom: 4px; }
+.rating-row { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 4px 0; font-size: 13px; }
+.rating-row select { width: 80px; flex: none; }

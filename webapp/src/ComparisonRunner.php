@@ -136,6 +136,8 @@ final class ComparisonRunner
         // Scala reale (metri/pixel) per esprimere le aree delle regioni
         // cambiate in m²: si prende dalla ripresa A (il diff avviene alla sua
         // risoluzione, B viene allineata su A) — vedi Capture::resolveMpp.
+        $zone = !empty($body['zone_id']) ? self::zoneOnCapture((int) $body['zone_id'], $captureA) : null;
+
         $mpp = Capture::resolveMpp($captureA);
         if (!$mpp && ($mppB = Capture::resolveMpp($captureB))
             && (int) $captureA['width'] > 0 && (int) $captureA['height'] > 0
@@ -173,6 +175,7 @@ final class ComparisonRunner
             'enhance_b' => $enhanceSteps,
             'control_points' => $controlPoints,
             'geo_points' => $geoPoints ?? [],
+            'zone' => $zone['points'] ?? null,
         ];
 
         $progress(15, $geoPoints ? 'Allineamento dalle coordinate e confronto…' : 'Allineamento e confronto…');
@@ -192,6 +195,9 @@ final class ComparisonRunner
             }
         }
         $payload['clouds_unknown'] = $cloudsUnknown;
+        if ($zone) {
+            $payload['zone_name'] = $zone['name'];
+        }
 
         // Confronto per oggetti (vedi ObjectChange): facoltativo, e un suo
         // problema non deve far perdere il confronto per pixel già fatto.
@@ -199,7 +205,7 @@ final class ComparisonRunner
         // diretto di api/compare.php non si ritrova minuti di rilevamento.
         $objects = null;
         if (!empty($body['objects'])) {
-            $objects = self::objectChange($captureA, $captureB, $result['registration'] ?? [], $progress);
+            $objects = self::objectChange($captureA, $captureB, $result['registration'] ?? [], $progress, $zone['points'] ?? null);
         }
 
         $progress(90, 'Salvataggio…');
@@ -233,9 +239,28 @@ final class ComparisonRunner
                 'res_a_m' => $payload['res_a_m'],
                 'res_b_m' => $payload['res_b_m'],
                 'clouds_unknown' => $cloudsUnknown,
+                'zone_name' => $zone['name'] ?? null,
             ],
             'urls' => array_map(fn($p) => storage_url($p), $result['paths']),
         ];
+    }
+
+    /**
+     * Zona di conteggio a cui limitare il confronto, in frazioni della ripresa A.
+     * @return array{name:string, points:array}
+     */
+    private static function zoneOnCapture(int $zoneId, array $capture): array
+    {
+        $zone = StudyZone::find($zoneId);
+        if (!$zone || $zone['study_id'] !== (int) $capture['study_id']) {
+            throw new ComparisonException('Zona non trovata: potrebbe essere stata eliminata.', 404);
+        }
+        $geo = Capture::resolveGeoRef($capture);
+        if (!$geo) {
+            throw new ComparisonException('Per limitare il confronto a una zona serve che la ripresa A abbia le coordinate.');
+        }
+        $points = array_map(fn($p) => array_map(fn($v) => round($v, 6), Capture::lonLatToFrac($geo, $p[0], $p[1])), $zone['polygon']);
+        return ['name' => $zone['name'], 'points' => $points];
     }
 
     /**
@@ -276,7 +301,7 @@ final class ComparisonRunner
      * rilevamenti già fatti e lancia quelli che mancano (soglia predefinita).
      * Se non si può fare, lo dice invece di fallire.
      */
-    private static function objectChange(array $captureA, array $captureB, array $registration, callable $progress): array
+    private static function objectChange(array $captureA, array $captureB, array $registration, callable $progress, ?array $zone = null): array
     {
         if (!Capture::resolveGeoRef($captureA) || (empty($registration['b_to_a']) && !Capture::resolveGeoRef($captureB))) {
             return ['available' => false, 'reason' => 'Servono riprese georiferite: senza coordinate non si può sapere dove si trovano gli oggetti dell\'una nell\'altra.'];
@@ -315,7 +340,7 @@ final class ComparisonRunner
         }
         $progress(88, 'Confronto degli oggetti…');
         try {
-            return ObjectChange::forCaptures($captureA, $captureB, $dets[0], $dets[1], $registration);
+            return ObjectChange::forCaptures($captureA, $captureB, $dets[0], $dets[1], $registration, $zone);
         } catch (Throwable $e) {
             // Il confronto per pixel è già fatto (e i suoi file scritti):
             // non va perso per un rilevamento salvato in forma inattesa.

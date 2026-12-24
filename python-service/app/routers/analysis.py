@@ -114,6 +114,8 @@ class CompareRequest(BaseModel):
     # register_geo): allineamento dalle coordinate, rifinito con ECC.
     geo_points: list[ControlPoint] = Field(default_factory=list)
     geo_refine: bool = True
+    # Zona a cui limitare il risultato: vertici in frazioni della ripresa A.
+    zone: list[tuple[float, float]] | None = Field(None, min_length=3, max_length=500)
 
 
 def _clear_mask(relative_path: str | None, shape: tuple, mpp: float | None):
@@ -284,6 +286,17 @@ def compare(req: CompareRequest):
         mpp_x=req.mpp_x, mpp_y=req.mpp_y, scale_m=req.analysis_scale_m, valid_mask=valid_mask,
         res_a_m=req.res_a_m, res_b_m=req.res_b_m,
     )
+    zone_line = None
+    if req.zone:
+        # Solo adesso: colori e nitidezza si uniformano meglio su tutta l'area comune.
+        zone_line = np.array([[np.clip(x, -10, 11) * w, np.clip(y, -10, 11) * h] for x, y in req.zone]).round().astype(np.int32)
+        valid_mask = cv2.bitwise_and(valid_mask, cv2.fillPoly(np.zeros((h, w), np.uint8), [zone_line], 255))
+        if cv2.countNonZero(valid_mask) == 0:
+            raise HTTPException(status_code=400, detail="La zona scelta è fuori dall'area confrontabile delle due riprese, o coperta dalle nuvole.")
+        if excluded is not None:
+            excluded = cv2.bitwise_and(excluded, cv2.fillPoly(np.zeros((h, w), np.uint8), [zone_line], 255))
+            seen = cv2.countNonZero(excluded) + cv2.countNonZero(valid_mask)
+            cloud_ratio = round(cv2.countNonZero(excluded) / seen, 4)
     threshold = diffmod.effective_threshold(diff_map, req.threshold, req.use_otsu, valid_mask, req.diff_method)
     mask = diffmod.apply_threshold(diff_map, threshold=threshold, valid_mask=valid_mask)
     mask = diffmod.clean_mask(
@@ -296,6 +309,8 @@ def compare(req: CompareRequest):
     mask = cv2.bitwise_and(mask, valid_mask)
     regions = diffmod.find_change_regions(mask, min_area=req.min_blob_area)
     overlay = diffmod.build_overlay(img_b_aligned, mask, regions, alpha=req.overlay_alpha, excluded=excluded)
+    if zone_line is not None:
+        cv2.polylines(overlay, [zone_line], True, (242, 255, 0), max(2, round(max(h, w) / 700)), cv2.LINE_AA)
     # Solo per la visualizzazione: le distanze di colore del confronto
     # robusto stanno quasi tutte sotto 85 e la mappa risultava quasi nera.
     heatmap = diffmod.build_heatmap(

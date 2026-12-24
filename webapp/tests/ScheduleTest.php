@@ -150,6 +150,13 @@ test('pianificazioni: cron fermo da più di un giorno segnalato, ma non senza pi
     AppSettings::set('_cron_last_run', '2026-01-01 00:00:00');
     ScheduledDownload::setActive($id, false);
     assert_same(null, ScheduledDownload::stalledSince());
+    // Con le sole fonti incrociate basta il loro giro.
+    SourceWatch::start(sr_study(), 'hotspots', 'study', 0);
+    Database::get()->exec("UPDATE source_watches SET created_at = '2026-01-01 00:00:00'");
+    assert_same('2026-01-01 00:00:00', ScheduledDownload::stalledSince());
+    SourceWatch::heartbeat();
+    assert_same(null, ScheduledDownload::stalledSince());
+    Database::get()->exec('DELETE FROM source_watches');
 });
 
 /**

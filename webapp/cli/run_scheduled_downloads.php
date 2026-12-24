@@ -38,6 +38,8 @@ if ($lockHandle === false || !flock($lockHandle, LOCK_EX | LOCK_NB)) {
 (new ScheduleRunner(sched_log(...)))->runDue();
 // Serie temporali sorvegliate (vedi src/AreaSeries.php).
 AreaSeries::runDue(sched_log(...));
+// Punti di calore e registro degli aerei (vedi src/SourceWatch.php).
+SourceWatch::runDue(sched_log(...));
 ScheduledDownload::heartbeat();
 
 // Avvisi su Telegram degli alert nuovi e di quelli rimasti in coda.

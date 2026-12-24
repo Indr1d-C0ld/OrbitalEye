@@ -245,6 +245,17 @@ final class ImageryAttribution
         '/usr/share/fonts/TTF/DejaVuSans.ttf',
     ];
 
+    /** Carattere per scrivere sulle immagini, null se non c'è. */
+    public static function font(): ?string
+    {
+        foreach (self::STRIP_FONTS as $candidate) {
+            if (is_file($candidate) && function_exists('imagettftext')) {
+                return $candidate;
+            }
+        }
+        return null;
+    }
+
     /**
      * Scrive la striscia di provenienza su un'immagine, lato server: per
      * ogni pubblicazione nel formato "striscia" e per le riprese di un album
@@ -255,13 +266,7 @@ final class ImageryAttribution
      */
     public static function burnStrip(string $imageBytes, string $text): ?array
     {
-        $font = null;
-        foreach (self::STRIP_FONTS as $candidate) {
-            if (is_file($candidate)) {
-                $font = $candidate;
-                break;
-            }
-        }
+        $font = self::font();
         if ($text === '' || !$font || !function_exists('imagettftext')) {
             return null;
         }

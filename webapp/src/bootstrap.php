@@ -54,6 +54,13 @@ function respond_json(array $data, int $status = 200): void
     exit;
 }
 
+/** Data AAAA-MM-GG ricevuta da una pagina, null se manca o non esiste nel calendario. */
+function iso_date(mixed $value): ?string
+{
+    $d = is_string($value) ? DateTimeImmutable::createFromFormat('!Y-m-d', $value) : false;
+    return $d && $d->format('Y-m-d') === $value ? $value : null;
+}
+
 /** Miniatura di un'immagine dello storage: le griglie non scaricano gli originali (vedi Thumbnail). */
 function thumb_url(string $relativePath): string
 {

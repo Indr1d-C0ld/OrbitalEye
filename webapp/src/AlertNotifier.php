@@ -33,6 +33,11 @@ final class AlertNotifier
     {
         $result = ['sent' => 0, 'pending' => 0, 'failed' => 0];
         $db = Database::get();
+        // Due righe del cron che coincidono manderebbero due volte gli stessi avvisi.
+        $lock = @fopen(Config::storageRoot() . '/alerts.lock', 'c');
+        if ($lock && !flock($lock, LOCK_EX | LOCK_NB)) {
+            return $result;
+        }
         if (!self::enabled()) {
             // Avvisi spenti con qualcosa in coda: riaccendendoli non devono partire quelli vecchi.
             $db->exec("UPDATE alerts SET notify_state = 'skip' WHERE notify_state = 'pending'");

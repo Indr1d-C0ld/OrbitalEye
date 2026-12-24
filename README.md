@@ -1,6 +1,6 @@
 # ◈ OrbitalEye
 
-**Piattaforma self-hosted per l'analisi comparativa di immagini satellitari** — allineamento automatico, rilevamento dei cambiamenti nel tempo con filtri anti-rumore, riconoscimento di velivoli, navi e veicoli con misure e identificazione del tipo, enhancement dell'immagine, annotazioni e libreria degli studi, con un'interfaccia ispirata alle console di analisi/intelligence.
+**Piattaforma self-hosted per l'analisi comparativa di immagini satellitari** — allineamento automatico, rilevamento dei cambiamenti nel tempo con filtri anti-rumore, riconoscimento di velivoli, navi e veicoli con misure e identificazione del tipo, incrocio con aerei, navi, punti di calore e passaggi dei satelliti, animazioni e rapporti di analisi, con un'interfaccia ispirata alle console di analisi/intelligence.
 
 Pensata per essere installata ed eseguita su un proprio server (VPS, homelab, NAS), senza dipendere da servizi cloud di terze parti per l'elaborazione.
 
@@ -76,6 +76,22 @@ Uno studio dimostrativo su Roswell Air Center (Nuovo Messico, USA), uno scalo ci
 
 ![Mappa dei danni di Antakya dal radar, con la superficie cambiata, il controllo e la soglia](docs/img/danni-radar.jpg)
 
+**Fonti incrociate.** La baia di Algeciras dal radar di Sentinel-1, il 20 dicembre 2026 alle 06:18 UTC, quando era ancora buio: 39 navi e 5 punti fissi. Nella stessa pagina, la cronologia mette in fila tutte le fonti dello studio.
+
+![Mappa delle navi trovate dal radar nella baia di Algeciras, con i punti fissi in grigio](docs/img/fonti-navi.jpg)
+
+**Oggetti nel tempo.** Ogni riga è un aereo seguito di ripresa in ripresa, con le date in cui c'era.
+
+![Tabella degli arrivi e delle partenze e delle presenze di ogni aereo, dal 2016 al 2024](docs/img/oggetti-nel-tempo.jpg)
+
+**Quarant'anni in un'animazione.** Il porto di Algeciras dal 1984 a oggi, un passaggio Landsat all'anno scelto dal programma, con la data e la fonte scritte sopra. Nessuna quota Copernicus consumata.
+
+![Animazione: il porto di Algeciras si allarga dal 1984 al 2026](docs/img/animazione.gif)
+
+**Rapporto.** Domanda, giudizi con probabilità e fiducia separate, immagini, cronologia, affidabilità delle fonti e impronte.
+
+![Prima pagina di un rapporto, con i giudizi e la loro probabilità](docs/img/rapporto.jpg)
+
 *Aerei: USDA Farm Service Agency, National Agriculture Imagery Program (NAIP), di [pubblico dominio](https://www.usgs.gov/centers/eros/science/usgs-eros-archive-aerial-photography-national-agriculture-imagery-program-naip), prese dai tasselli del [Planetary Computer](https://planetarycomputer.microsoft.com/dataset/naip) con una [fonte personale](#fonti-personali-tasselli-wms-e-wmts). Non sono riprese Esri, i cui termini chiedono un permesso per la pubblicazione (vedi [Pubblicare le immagini](#pubblicare-le-immagini-termini-duso-e-attribuzione)). Sentinel: contiene dati Copernicus Sentinel modificati 2022–2026; edificato © ESA WorldCover 2021, che contiene dati Copernicus Sentinel modificati (2021) elaborati dal consorzio ESA WorldCover, CC BY 4.0.*
 
 ## Caratteristiche
@@ -123,6 +139,17 @@ Uno studio dimostrativo su Roswell Air Center (Nuovo Messico, USA), uno scalo ci
 - **Anomalie**: un valore è segnalato quando esce sia dal suo andamento recente sia da quello della stessa stagione negli anni prima, e solo se il passaggio dopo lo conferma. Una serie può essere **sorvegliata**: si aggiorna da sola e genera un alert
 - **Danni agli edifici dal radar**: dopo un terremoto, un'esplosione o un bombardamento, dove l'eco degli edifici è cambiata più di quanto oscillasse nell'anno prima. Vede di notte e attraverso le nuvole. Metodo pubblicato (PWTT), con un **controllo**: lo stesso calcolo sui passaggi prima dell'evento dice quanto di ciò che è segnato è rumore. Mappa, KML, GeoJSON e GeoTIFF
 - **Costi in chiaro**: prima di ogni serie o mappa la stima delle unità Copernicus che userà, e in Impostazioni il consumo del mese. Vedi [Sentinel nel tempo](#sentinel-nel-tempo)
+
+**Fonti incrociate**
+- **Passaggi dei satelliti**: quando Sentinel-1, Sentinel-2 e Landsat riprenderanno l'area, e quando potrebbero farlo i satelliti commerciali ottici e radar, da che parte e con che angolo. Calcolati sul server dalle orbite pubbliche; si esportano nel calendario
+- **Aerei con transponder**: chi vola adesso sopra l'area, militari compresi, e a richiesta un **registro** di chi passa, letto ogni quarto d'ora
+- **Punti di calore** dei satelliti NASA (VIIRS): incendi, esplosioni, torce e altiforni degli ultimi giorni, o dal 2012 con una chiave gratuita, raccolti per luogo e con un alert quando ne compaiono di nuovi
+- **Navi dal radar**: quelle nell'ultimo passaggio di Sentinel-1, di notte, sotto le nuvole e con l'AIS spento, con lunghezza e orientamento stimati. Il confronto con i passaggi prima separa boe, piattaforme e navi ferme
+- **Cronologia**: riprese, confronti, anomalie, danni, calore, aerei e navi su un asse solo, per data di ciò che è successo
+- **Oggetti nel tempo**: ogni aereo o nave seguito di ripresa in ripresa, con arrivi, partenze e permanenze
+- **Animazioni** MP4 e GIF dalle riprese dello studio o dagli archivi pubblici: Landsat dal 1984, Sentinel-2 dal 2016, un'immagine all'anno o al mese. Il programma sceglie il passaggio più pulito sull'area; data e fonte sono scritte su ogni immagine
+- **Zone poligonali** anche nel confronto: si può confrontare solo un piazzale o un molo di qualunque forma
+- **Rapporti di analisi**: giudizi con probabilità (ICD 203) e fiducia, affidabilità delle fonti (codice dell'Ammiragliato), limiti di diffusione (TLP 2.0), che cosa non si sa. Ogni **edizione** emessa non cambia più e la sua impronta va nel registro di custodia. Le coordinate ci sono solo se le chiedi. Vedi [Fonti incrociate](#fonti-incrociate)
 
 **Vista di analisi ripresa singola**
 - Zoom/pan sincronizzato tra originale e copia di lavoro (rotellina/pulsanti, pinch-to-zoom e trascinamento su touch)
@@ -202,9 +229,10 @@ orbitaleye/
 │       ├── core/          registrazione, diff, enhancement, rilevamento oggetti, sagoma dei velivoli,
 │       │                   scafo delle navi, vettori della libreria visiva, classificatore dei tipi,
 │       │                   client Copernicus/Esri/Wayback, tasselli e servizi WMS/WMTS, GeoTIFF,
-│       │                   serie temporali, danni dal radar, indici e quota Copernicus
+│       │                   serie temporali, danni dal radar, indici e quota Copernicus,
+│       │                   orbite, aerei, punti di calore, navi, archivi storici, animazioni
 │       └── routers/        /fetch/*, /geo/import, /geo/export, /analysis/compare, /analysis/enhance,
-│                           /analysis/detect, /monitor/*
+│                           /analysis/detect, /monitor/*, /sources/*
 │   ├── models/            modelli di rilevamento, libreria visiva e classificatore (non versionati, vedi Installazione)
 │   └── tools/             script di installazione dei modelli e di addestramento del classificatore
 ├── webapp/                 Frontend PHP (autenticazione, libreria, annotazioni, DB SQLite)
@@ -227,6 +255,10 @@ Le tile satellitari di **Google Maps/Earth non sono scaricabili in blocco** per 
 
 - **[Copernicus Data Space Ecosystem](https://dataspace.copernicus.eu)** (ESA/UE) — gratuito, richiede un client OAuth gratuito. **Sentinel-2** L2A (ottico, ~10 m/pixel, un passaggio ogni 2–5 giorni, archivio dal 2015) e **Sentinel-1** GRD (radar, ~10 m/pixel, calibrato, ortorettificato sul DEM Copernicus, filtro anti-speckle; archivio dal 2014). Si usano le API Catalog (elenco dei passaggi), Statistical (nuvole sull'area e serie temporali) e Process (scaricamento), tutte con lo stesso client. Il piano gratuito dà 10.000 unità di elaborazione e 10.000 richieste al mese; le ricerche ne consumano poche, per serie e mappe dei danni vedi [Quanto costa](#sentinel-nel-tempo).
 - **[ESA WorldCover 2021](https://esa-worldcover.org)** — mappa mondiale dell'uso del suolo a 10 m, usata solo per sapere dove ci sono edifici nella mappa dei danni. Si legge la finestra che serve dall'archivio pubblico su Amazon S3 (`esa-worldcover.s3.eu-central-1.amazonaws.com`): quel servizio vede quale zona viene letta. Si può farne a meno togliendo **Solo nelle zone costruite**.
+- **[CelesTrak](https://celestrak.org)** — orbite pubbliche dei satelliti (dati della U.S. Space Force), senza chiave. Una lettura ogni due ore al massimo, come chiede il gestore. I passaggi si calcolano sul server: l'area non esce.
+- **[adsb.lol](https://www.adsb.lol)** — posizione dei velivoli dai ricevitori di volontari, senza chiave, licenza ODbL: chi pubblica questi dati deve citare la fonte. Fino a 500 richieste al giorno. Si chiede sempre una zona larga almeno 90 km di raggio, centrata su una griglia e non sull'area, poi si scarta qui ciò che è fuori.
+- **[NASA FIRMS](https://firms.modaps.eosdis.nasa.gov)** — punti di calore VIIRS. Gli ultimi sette giorni si leggono da file per continente, senza chiave: la NASA non sa quale area interessa. Per il passato serve una chiave gratuita e parte il riquadro, arrotondato a circa un chilometro.
+- **[Microsoft Planetary Computer](https://planetarycomputer.microsoft.com)** — archivi Landsat (USGS, pubblico dominio) e Sentinel-2 per le animazioni, senza chiave e senza quota. Riceve il riquadro dell'area.
 - **[Esri World Imagery](https://developers.arcgis.com)** — immagine attuale tramite l'operazione REST ufficiale `/export` del MapServer pubblico, risoluzione spesso sub-metrica (varia per zona). Funziona anche senza API key per uso leggero; per un uso sostenuto è consigliato un account ArcGIS Developer gratuito.
 - **[Esri World Imagery Wayback](https://livingatlas.arcgis.com/wayback/)** — versioni storiche del mosaico, dal servizio WMTS che Esri documenta per l'uso in client GIS di terze parti (es. QGIS): per una ripresa si scaricano solo i pochi tasselli che coprono l'area, come fa un client GIS quando esporta una mappa. Valgono gli stessi termini d'uso di World Imagery (vedi sotto).
 
@@ -267,6 +299,7 @@ Il selettore mappa integrato usa tile **Esri World Street Map** per la navigazio
 
 - Linux con Apache2 (mod_php) + **PHP 8.1+** (estensioni: `pdo_sqlite`, `curl`, `fileinfo`, `session`, `gd`, `zip`)
 - **Python 3.10+**
+- **ffmpeg**, solo per le animazioni in MP4: senza, si ha la GIF
 - Un client OAuth Copernicus Data Space Ecosystem (gratuito) se si vuole il fetch automatico da Sentinel-2 — non necessario per Esri (uso leggero) né per il solo caricamento manuale
 
 ## Installazione
@@ -478,6 +511,32 @@ Dallo studio, **🛰 Sentinel nel tempo**. Servono le credenziali Copernicus.
 
 Il radar varia con il numero di orbite che coprono il posto. Le stime sono state confrontate con i costi dichiarati dal servizio. Il consumo del mese è in **Impostazioni**. Conta solo ciò che chiede OrbitalEye, non altri programmi con lo stesso account.
 
+### Fonti incrociate
+
+Dallo studio, **⌖ Fonti incrociate**. Due fonti indipendenti che dicono la stessa cosa valgono più di una; questa pagina le mette sulla stessa mappa e sulla stessa cronologia.
+
+**Passaggi dei satelliti.** Per i dati gratuiti l'orario dice quando arriverà la prossima ripresa: *probabile* se il satellite guarda di sicuro lì, *possibile* se dipende dal piano di ripresa. I commerciali riprendono su ordinazione: un passaggio dice che *potrebbero* guardare, non che lo faranno. **Calendario** scarica un file `.ics`.
+
+**Aerei.** L'elenco mostra chi trasmette in quel momento. Con **Annota chi passa** il cron lo legge ogni quarto d'ora e tiene un registro con primo e ultimo avvistamento, conservato per un anno. **L'assenza non prova niente**: chi spegne il transponder non compare, e dove non ci sono ricevitori non compare nessuno.
+
+**Punti di calore.** Ogni punto è il centro di un pixel di circa 375 m: la posizione è indicativa. Una torcia o un altoforno brillano sempre nello stesso luogo; un punto nuovo dove non ce n'erano è quello che interessa. Con **Avvisa se ne compaiono** arriva un alert solo per i luoghi nuovi, cioè dove negli ultimi 30 giorni non ce n'erano.
+
+**Navi dal radar.** Usa la quota Copernicus, con il costo indicato prima: da circa 1 unità per una rada a circa 60 per un golfo di 14 × 15 km, passaggi di confronto compresi.
+
+- **Che cosa vede**: navi di metallo da circa 30 m in su. Barche piccole e scafi in legno o vetroresina sfuggono.
+- **Quanto sbaglia**: 20–30 m sulla lunghezza; l'asse dice com'è orientata la nave, non da che parte va. Vicino alla riva, segnalata a parte, banchine e gru possono sembrare navi. Se dove sta una nave i passaggi prima non arrivano, la pagina dice che non si è potuto controllare se è un punto fisso.
+- **Chi non trasmette**: OrbitalEye non riceve l'AIS. Il pulsante apre un servizio esterno sulla posizione e sul giorno, per vedere quali di quelle navi trasmettevano.
+
+**Animazioni.** Dalle riprese dello studio o dagli archivi. Per un confronto onesto fra gli anni conviene scegliere sempre gli stessi mesi: la vegetazione cambia più fra gennaio e luglio che fra un anno e l'altro. I colori hanno una scala sola per tutte le date. Dicembre, gennaio e febbraio insieme sono un inverno solo, a cavallo di due anni. Un anno senza un passaggio pulito resta fuori ed è elencato: per esempio il 2012, in cui c'era solo Landsat 7 con il sensore guasto.
+
+**Rapporti.** Dallo studio, **📄 Rapporti**.
+
+- **Giudizi**: la *probabilità* dice quanto è atteso che un giudizio sia vero, la *fiducia* quanto sono solide le fonti. Sono due cose diverse e il rapporto le tiene separate.
+- **Capitoli automatici**: cronologia, arrivi e partenze, anomalie, danni, calore, aerei, navi, riprese con le impronte. Una fonte senza risultati è dichiarata, distinguendo chi non ha visto niente da chi non è stato consultato.
+- **Edizioni**: **Emetti** conserva una copia che non cambia più; il file è controllato con la sua impronta ogni volta che lo si scarica, e con le riprese a ogni verifica del registro di custodia. Per il PDF basta stamparlo dal browser.
+- **Riservatezza**: le coordinate compaiono solo se lo chiedi. Senza, restano fuori anche gli orari, le marche degli aerei e la potenza esatta dei punti di calore, con cui il posto si ritroverebbe negli archivi pubblici, e le posizioni nei nomi delle riprese. Ciò che scrivi tu compare com'è: rileggilo.
+- **Testo non salvato**: se la sessione scade mentre scrivi, dopo l'accesso la pagina propone di riprenderlo.
+
 ### Ora dello scatto dall'ombra
 
 Nella vista di analisi, in **Altezza e ora dalle ombre**: si indica la data, si preme **Ricava l'ora da un'ombra** e si traccia l'ombra di un oggetto verticale e sottile, dalla base alla punta. OrbitalEye ricava da che parte era il sole e l'ora UTC corrispondente, con il margine dovuto alla lunghezza dell'ombra, e la usa per le altezze.
@@ -561,6 +620,14 @@ impronte che mancano e verifica una parte dell'archivio (vedi [Catena di custodi
 pianificazioni rispettano la cadenza impostata anche se il giro precedente è
 terminato qualche secondo dopo l'orario del cron.
 
+Il **registro degli aerei** ha bisogno di una seconda voce, ogni quarto d'ora: un
+aereo attraversa un'area in pochi minuti e il giro ogni sei ore non lo vedrebbe.
+Se nessuno studio lo usa, lo script finisce subito senza toccare la rete.
+
+```cron
+*/15 * * * * php /percorso/a/OrbitalEye/webapp/cli/sample_sources.php >/dev/null 2>&1
+```
+
 - **Errori**: un controllo non riuscito si ripete al giro del cron successivo,
   poi a distanze crescenti fino a un giorno, senza aspettare l'intervallo intero. Al
   terzo errore di fila parte un alert, e un altro quando torna a funzionare.
@@ -636,6 +703,11 @@ cd python-service && venv/bin/python -m unittest discover -s tests -t .
 - [Copernicus Data Space Ecosystem](https://dataspace.copernicus.eu/) — imagery Sentinel-2 e Sentinel-1
 - [ESA WorldCover 2021](https://esa-worldcover.org/) (CC BY 4.0) — dove ci sono edifici, per la mappa dei danni. © ESA WorldCover project / Contains modified Copernicus Sentinel data (2021) processed by ESA WorldCover consortium
 - [PWTT](https://github.com/oballinger/PWTT) di Ollie Ballinger — metodo della mappa dei danni, riscritto da zero, nessun suo file incluso. "Open Access Battle Damage Detection via Pixel-Wise T-Test on Sentinel-1 Imagery", [arXiv:2405.06323](https://arxiv.org/abs/2405.06323)
+- [sgp4](https://pypi.org/project/sgp4/) di Brandon Rhodes (MIT) — propagazione delle orbite; dati da [CelesTrak](https://celestrak.org/)
+- [adsb.lol](https://www.adsb.lol/) — velivoli con transponder, licenza [ODbL](https://opendatacommons.org/licenses/odbl/)
+- [NASA FIRMS](https://firms.modaps.eosdis.nasa.gov/) — punti di calore VIIRS, del sistema LANCE della NASA (parte di ESDIS)
+- [Landsat](https://www.usgs.gov/landsat-missions) (U.S. Geological Survey) e Sentinel-2 dal [Planetary Computer](https://planetarycomputer.microsoft.com/) di Microsoft — archivi per le animazioni
+- [FFmpeg](https://ffmpeg.org/) — animazioni in MP4, usato se installato
 - HOTMAP — condizioni per i fuochi attivi: S. W. Murphy et al., *Remote Sensing of Environment*, 2016, nella forma di G. H. de Almeida Pereira et al., [arXiv:2101.03409](https://arxiv.org/abs/2101.03409)
 - [Esri World Imagery](https://www.esri.com/) e [World Imagery Wayback](https://livingatlas.arcgis.com/wayback/) — imagery satellitare ad alta risoluzione, attuale e storica
 - [MapTilesDownloader](https://github.com/AliFlux/MapTilesDownloader) di Ali Ashraf (MIT) — modello delle fonti a tasselli personali e formati degli archivi importati; funzioni riscritte, nessun suo file incluso
@@ -661,12 +733,16 @@ La piattaforma è completa per l'uso previsto. Il registro delle modifiche, con 
 - **Danni dal radar:** indicano dove guardare, non quali edifici sono crollati. Il metodo tende a segnalare anche attorno ai danni veri; il controllo misura il rumore del posto, non questo effetto.
 - **Fuochi attivi:** solo quelli accesi all'ora del passaggio, a metà mattina, con pixel di 20 m; qualche tetto metallico può dare un falso allarme.
 - **Serie temporali:** la media di un'area nasconde ciò che ne riguarda una piccola parte; dove ci sono acqua e terra insieme anche NDVI e NBR seguono il livello dell'acqua.
+- **Aerei con transponder:** la copertura dipende dai ricevitori volontari; il registro prende uno sguardo ogni quarto d'ora, non ogni passaggio.
+- **Navi dal radar:** scambia per navi alcune strutture vicino a riva; due navi affiancate possono contare per una. Solo dove Sentinel-1 riprende il mare, di solito le acque costiere.
+- **Passaggi dei satelliti:** calcolati con l'angolo massimo dichiarato di ogni satellite; il piano di ripresa vero lo decide il gestore.
 - **Immagini Esri:** alcune basi sono sfocate dal fornitore (per esempio la base navale di Tolone).
 - **GeoTIFF non ortorettificati:** con i soli coefficienti RPC non sono importati, vanno prima ortorettificati in un GIS; con i soli punti di controllo la posizione è approssimata da una trasformazione lineare.
 - **WMS e WMTS:** solo livelli pubblici o con chiave nell'indirizzo, in Web Mercator o in gradi WGS84; i servizi con nome utente e password non sono previsti.
 - **Misure di qualità:** precisione del rilevamento e dell'identificazione si misurano sulle verifiche dell'analista: la pagina **Qualità del rilevamento** dice quanto sono affidabili sui propri dati solo dopo alcune decine di verifiche.
 
 **Sviluppi possibili** (valutati, non realizzati)
+- **Modello di rilevamento più recente:** YOLO26 è stato provato sulle stesse riprese il 24/12/2026 e non adottato: trova gli stessi aerei, ma scambia più spesso per un aereo la croce gialla di una pista chiusa.
 - **Tipi di velivolo mancanti:** completare la tabella con A220, C919, ARJ21, 747-8 e 777-200.
 - **Taratura della sagoma:** con RarePlanes (CC BY-SA 4.0).
 - **Altri classificatori:**
@@ -675,7 +751,7 @@ La piattaforma è completa per l'uso previsto. Il registro delle modifiche, con 
 - **Altre fonti d'immagine:**
   - radar ad alta risoluzione gratuito sui siti scelti dal fornitore (Umbra Open Data, CC BY 4.0);
   - acquisti mirati, che però rivelano area d'interesse e identità.
-- **Correlazione AIS** con archivi scaricabili in blocco (solo alcune acque, senza le navi militari).
+- **Correlazione AIS** automatica con le navi viste dal radar, da archivi scaricabili in blocco (solo alcune acque, senza le navi militari).
 
 ## Licenza
 

@@ -58,6 +58,10 @@ test('lavoro in esecuzione da troppo tempo: segnato come interrotto', function (
     $fresh = test_insert_job('compare', [], 'running');
     Database::get()->exec("UPDATE jobs SET started_at = datetime('now') WHERE id = $fresh");
     assert_same('running', Job::find($fresh)['status']);
+    // Un'animazione può durare di più: ricerca negli archivi e composizione.
+    $long = test_insert_job('animation', [], 'running');
+    Database::get()->exec("UPDATE jobs SET started_at = datetime('now', '-30 minutes') WHERE id = $long");
+    assert_same('running', Job::find($long)['status']);
 });
 
 test('un lavoro finito mentre lo si controlla resta finito', function () {
@@ -72,7 +76,7 @@ test('un lavoro finito mentre lo si controlla resta finito', function () {
 });
 
 test('tipi di lavoro previsti', function () {
-    assert_same(['fetch', 'compare', 'detect', 'detail', 'import_tiles', 'import_geotiff', 'series', 'damage', 'verify_custody'], Job::types());
+    assert_same(['fetch', 'compare', 'detect', 'detail', 'import_tiles', 'import_geotiff', 'series', 'damage', 'ships', 'animation', 'verify_custody'], Job::types());
 });
 
 test('lavori: un registro non scrivibile non impedisce di avviare il processo', function () {

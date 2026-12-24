@@ -964,6 +964,7 @@
         close_iterations: 2,
         min_blob_area: $('#opt-minarea').value,
         objects: $('#opt-objects') ? $('#opt-objects').checked : true,
+        zone_id: $('#opt-zone') && $('#opt-zone').value ? +$('#opt-zone').value : null,
         mask_clouds: $('#opt-mask-clouds') ? $('#opt-mask-clouds').checked : true,
         overlay_alpha: $('#opt-alpha').value,
         title: $('#result-title') ? $('#result-title').value : '',
@@ -1105,6 +1106,7 @@
       notes.push('⚠ Dettaglio reale molto diverso (A ' + m(resA) + ', B ' + m(resB) + '): il confronto avviene al dettaglio '
         + 'della più grossolana, quindi ciò che è più piccolo non viene visto.');
     }
+    if (p.zone_name) notes.push('ℹ Limitato alla zona "' + p.zone_name + '": percentuali, superfici e oggetti valgono solo lì dentro.');
     if (s.changed_ratio > 0.35) {
       notes.push('⚠ Risulta variata una quota molto ampia dell\'area (' + Math.round(s.changed_ratio * 100) + '%): oltre ai cambiamenti reali '
         + 'possono contare stagione e vegetazione, ombre e angolo di vista. Verifica con il visore A/B prima di '
@@ -1367,7 +1369,7 @@
     state.currentProvenance = prov;
     if (cmpCaptionEl) {
       const objs = result.objects && result.objects.available ? result.objects : null;
-      cmpCaptionEl.value = `Confronto satellitare — variazione rilevata: ${(s.changed_ratio * 100).toFixed(2)}% (${s.num_regions} regioni) — OrbitalEye`
+      cmpCaptionEl.value = `Confronto satellitare — variazione rilevata: ${(s.changed_ratio * 100).toFixed(2)}%${(result.params || {}).zone_name ? ' della zona scelta' : ''} (${s.num_regions} regioni) — OrbitalEye`
         + (objs && objs.summary ? '\nOggetti (rilevamento automatico) — ' + objs.summary + '.' : '')
         + (prov.captionLines ? '\n' + prov.captionLines : '');
     }

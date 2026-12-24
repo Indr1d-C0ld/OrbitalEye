@@ -111,7 +111,7 @@ final class PublicationData
             $rows[] = ['Confronto', $m];
         }
         if (isset($stats['changed_ratio'])) {
-            $v = self::num($stats['changed_ratio'] * 100, 1) . '% dell\'area';
+            $v = self::num($stats['changed_ratio'] * 100, 1) . (empty(json_decode($comparison['params_json'] ?? '', true)['zone']) ? '% dell\'area' : '% della zona scelta');
             if (isset($stats['changed_area_m2'])) {
                 $v .= ' · ' . self::area((float) $stats['changed_area_m2']);
             }

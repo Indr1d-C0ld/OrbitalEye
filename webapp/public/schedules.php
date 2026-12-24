@@ -4,6 +4,7 @@ Auth::requireLogin();
 
 $schedules = ScheduledDownload::allWithStudy();
 $series = AreaSeries::watchedWithStudy();
+$sources = SourceWatch::allWithStudy();
 
 $pageTitle = 'Pianificazioni';
 $activeNav = 'schedules';
@@ -38,6 +39,32 @@ $stalled = ScheduledDownload::stalledSince();
             <td><?= e(implode(', ', array_map(fn($k) => AreaSeries::SENSORS[$k] ?? $k, $s['sensors']))) ?></td>
             <td class="hint"><?= $s['updated_at'] ? format_datetime_it($s['updated_at']) : 'mai' ?></td>
             <td><?php if ($s['last_error']): ?>✕ errore <span class="info-tip" tabindex="0" data-tip="<?= e($s['last_error']) ?>">?</span><br><span class="hint"><?= $s['fail_count'] ?> di fila; riprova da sola</span><?php else: ?>✓ ogni <?= AreaSeries::WATCH_DAYS ?> giorni<?php endif; ?></td>
+          </tr>
+        <?php endforeach; ?>
+      </tbody>
+    </table>
+    </div>
+  </div>
+<?php endif; ?>
+
+<?php if ($sources): ?>
+  <div class="panel">
+    <h2>Fonti incrociate sorvegliate</h2>
+    <?php if (!SourceWatch::samplerRuns() && in_array('aircraft', array_column($sources, 'kind'), true)): ?>
+      <div class="alert alert-warning">Il registro degli aerei vuole un controllo ogni quarto d'ora, che non risulta attivo: senza, si legge solo ogni sei ore e quasi tutti i passaggi sfuggono. Va aggiunta al cron la riga di <code class="k">webapp/cli/sample_sources.php</code> (vedi README).</div>
+    <?php endif; ?>
+    <div class="table-responsive">
+    <table>
+      <thead><tr><th></th><th>Studio</th><th>Fonte</th><th>Area</th><th>Ultima lettura</th><th>Esito</th></tr></thead>
+      <tbody>
+        <?php foreach ($sources as $s): [$name, $hours] = SourceWatch::KINDS[$s['kind']]; ?>
+          <tr>
+            <td><span class="status-dot <?= $s['fail_count'] ? 'bad' : 'ok' ?>"></span></td>
+            <td><a href="study.php?id=<?= $s['study_id'] ?>"><?= e($s['study_title']) ?></a></td>
+            <td><a href="sources.php?id=<?= $s['study_id'] ?>#<?= $s['kind'] === 'aircraft' ? 'aerei' : 'calore' ?>"><?= e($name) ?></a></td>
+            <td><?= e($s['area_name']) ?></td>
+            <td class="hint"><?= $s['last_ok_at'] ? format_datetime_it($s['last_ok_at']) : 'mai' ?></td>
+            <td><?php if ($s['last_error']): ?>✕ errore <span class="info-tip" tabindex="0" data-tip="<?= e($s['last_error']) ?>">?</span><br><span class="hint"><?= $s['fail_count'] ?> di fila; riprova da sola</span><?php else: ?>✓ ogni <?= $hours < 1 ? round($hours * 60) . ' minuti' : $hours . ' ore' ?><?php endif; ?></td>
           </tr>
         <?php endforeach; ?>
       </tbody>

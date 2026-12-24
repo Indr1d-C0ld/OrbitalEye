@@ -83,9 +83,11 @@ final class ObjectChange
      *        sono state allineate
      * @param bool $refined false se la trasformazione viene dalle sole
      *        coordinate (vedi imagesAligned): posizioni meno precise
+     * @param array|null $zone vertici in frazioni di A: si contano solo gli
+     *        oggetti che vi stanno dentro (in almeno una delle due riprese)
      * @return array{available:bool, reason?:string, confidence?:float, counts?:array, objects?:array, notes?:array, positions?:string}
      */
-    public static function compare(array $captureA, array $captureB, array $detA, array $detB, ?array $bToA = null, bool $refined = true): array
+    public static function compare(array $captureA, array $captureB, array $detA, array $detB, ?array $bToA = null, bool $refined = true, ?array $zone = null): array
     {
         $geoA = Capture::resolveGeoRef($captureA);
         $geoB = Capture::resolveGeoRef($captureB);
@@ -138,7 +140,7 @@ final class ObjectChange
                     || ($a['weak'] && $b['weak'] && !$a['verified'] && !$b['verified'])) {
                     continue;
                 }
-                $dist = self::distanceM($a['lonlat'], $b['lonlat']);
+                $dist = GisExport::distanceM($a['lonlat'], $b['lonlat']);
                 if ($dist <= self::radius($a, $b, $mpp, $aligned) && self::sameObject($a, $b, $mpp)) {
                     $pairs[] = [$dist, $i, $j];
                 }
@@ -154,6 +156,7 @@ final class ObjectChange
             $matchedA[$i] = $matchedB[$j] = true;
             $objects[] = self::entry('unchanged', $objsA[$i], $objsB[$j], round($dist, 1));
         }
+        $inside = fn(?array $p) => !$zone || ($p && StudyZone::contains($zone, $p[0], $p[1]));
         $knownFalse = $unsure = 0;
         foreach ([['disappeared', $objsA, $matchedA, $detB, $bToAFn], ['appeared', $objsB, $matchedB, $detA, $identity]] as [$status, $objs, $matched, $other, $toA]) {
             $falseHere = self::rejected($other, $toA, $geoA);
@@ -164,7 +167,7 @@ final class ObjectChange
                 if (!$o['verified'] && self::isKnownFalse($o, $falseHere, $mpp, $aligned)) {
                     // Il rilevatore ripete nell'altra ripresa un errore che
                     // l'analista ha già scartato: non è comparso né sparito.
-                    $knownFalse += $o['weak'] ? 0 : 1;
+                    $knownFalse += $o['weak'] || !$inside($o['center']) ? 0 : 1;
                     continue;
                 }
                 if ($o['weak']) {
@@ -175,7 +178,7 @@ final class ObjectChange
                         continue;
                     }
                     if (empty($other['verification']['complete'])) {
-                        $unsure++;
+                        $unsure += $inside($o['center']) ? 1 : 0;
                         continue;
                     }
                 }
@@ -189,6 +192,16 @@ final class ObjectChange
             $notes[] = $unsure . ($unsure === 1 ? ' oggetto confermato da te ma non trovato' : ' oggetti confermati da te ma non trovati')
                 . ' dal rilevatore non ha' . ($unsure === 1 ? '' : 'nno') . ' riscontro nell\'altra ripresa, che non è verificata per intero: non contat' . ($unsure === 1 ? 'o' : 'i') . '.';
         }
+
+        // Dopo l'abbinamento, non prima: chi sta a cavallo del confine e nell'altra
+        // ripresa cade un metro più in là non è comparso né sparito.
+        if ($zone) {
+            $objects = array_values(array_filter($objects, fn($o) => $inside($o['center']) || $inside($o['_other'])));
+        }
+        foreach ($objects as &$o) {
+            unset($o['_other']);
+        }
+        unset($o);
 
         // Prima i cambiamenti, poi per classe e da sinistra in alto.
         $order = ['appeared' => 0, 'disappeared' => 1, 'unchanged' => 2];
@@ -204,7 +217,7 @@ final class ObjectChange
             $counts[$o['class']] ??= ['appeared' => 0, 'disappeared' => 0, 'unchanged' => 0];
             $counts[$o['class']][$o['status']]++;
         }
-        $outside = count(array_filter(array_merge($objsA, $objsB), fn($o) => !$o['common'] && (!$o['weak'] || $o['verified'])));
+        $outside = count(array_filter(array_merge($objsA, $objsB), fn($o) => !$o['common'] && (!$o['weak'] || $o['verified']) && $inside($o['center'])));
         if ($outside) {
             $notes[] = $outside . ' oggett' . ($outside === 1 ? 'o' : 'i') . ' fuori dall\'area ripresa in entrambe le date, non confrontat' . ($outside === 1 ? 'o' : 'i') . '.';
         }
@@ -236,10 +249,10 @@ final class ObjectChange
     }
 
     /** Confronto fra due riprese con gli oggetti verificati e l'impronta per refresh. */
-    public static function forCaptures(array $captureA, array $captureB, array $detA, array $detB, array $registration): array
+    public static function forCaptures(array $captureA, array $captureB, array $detA, array $detB, array $registration, ?array $zone = null): array
     {
         $r = self::compare($captureA, $captureB, VerifiedObjects::forCapture($captureA, $detA), VerifiedObjects::forCapture($captureB, $detB),
-            $registration['b_to_a'] ?? null, self::imagesAligned($registration));
+            $registration['b_to_a'] ?? null, self::imagesAligned($registration), $zone);
         return $r + ['stamp' => self::stamp((int) $captureA['id'], (int) $captureB['id'])];
     }
 
@@ -265,7 +278,8 @@ final class ObjectChange
             return $comparison;
         }
         try {
-            $new = self::forCaptures($a, $b, $detA, $detB, json_decode($comparison['registration_json'] ?? '', true) ?: []);
+            $new = self::forCaptures($a, $b, $detA, $detB, json_decode($comparison['registration_json'] ?? '', true) ?: [],
+                json_decode($comparison['params_json'] ?? '', true)['zone'] ?? null);
         } catch (Throwable $e) {
             // Un dato salvato in forma inattesa non deve rendere illeggibile lo studio.
             error_log('OrbitalEye: oggetti del confronto ' . $comparison['id'] . ' non aggiornati: ' . $e->getMessage());
@@ -433,7 +447,7 @@ final class ObjectChange
     {
         foreach ($rejected as $r) {
             // Senza misure non si può dire che sia la stessa cosa.
-            if ($o['size_m'] && $r['size_m'] && self::distanceM($o['lonlat'], $r['lonlat']) <= self::radius($o, $r, $mpp, $aligned) && self::sameObject($o, $r, $mpp)) {
+            if ($o['size_m'] && $r['size_m'] && GisExport::distanceM($o['lonlat'], $r['lonlat']) <= self::radius($o, $r, $mpp, $aligned) && self::sameObject($o, $r, $mpp)) {
                 return true;
             }
         }
@@ -544,6 +558,8 @@ final class ObjectChange
             'a_n' => $a['n'] ?? null,
             'b_n' => $b['n'] ?? null,
             'distance_m' => $distance,
+            // Solo per il filtro sulla zona (vedi compare): poi si toglie.
+            '_other' => $b ? ($a['center'] ?? null) : null,
         ];
     }
 
@@ -558,12 +574,5 @@ final class ObjectChange
         }
         return implode(', ', array_map(fn($c) => $c['name'] . ' ' . round($c['compatibility'] * 100) . '%', $o['compatible']))
             ?: 'non determinabile dalle misure';
-    }
-
-    private static function distanceM(array $p, array $q): float
-    {
-        $dx = ($q[0] - $p[0]) * 111320 * cos(deg2rad(($p[1] + $q[1]) / 2));
-        $dy = ($q[1] - $p[1]) * 111320;
-        return hypot($dx, $dy);
     }
 }

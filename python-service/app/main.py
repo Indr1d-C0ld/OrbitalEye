@@ -10,7 +10,7 @@ import cv2  # noqa: E402
 from fastapi import FastAPI, Request  # noqa: E402
 from fastapi.responses import JSONResponse  # noqa: E402
 
-from .routers import analysis, fetch, geo, monitor  # noqa: E402
+from .routers import analysis, fetch, geo, monitor, sources  # noqa: E402
 
 app = FastAPI(
     title="OrbitalEye Analysis Service",
@@ -45,6 +45,7 @@ app.include_router(fetch.router)
 app.include_router(analysis.router)
 app.include_router(geo.router)
 app.include_router(monitor.router)
+app.include_router(sources.router)
 
 
 @app.get("/health")

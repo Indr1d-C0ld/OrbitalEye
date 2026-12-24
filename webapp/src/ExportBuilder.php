@@ -428,6 +428,7 @@ final class ExportBuilder
   <div class="panel">
     <div class="kv"><span>Metodo diff</span><span>{$e($diffMethodLabel)}</span></div>
     <div class="kv"><span>Soglia</span><span>{$e($params['use_otsu'] ?? false ? 'Automatica (Otsu)' : ($params['threshold'] ?? '—'))}</span></div>
+    <div class="kv"><span>Limitato alla zona</span><span>{$e($params['zone_name'] ?? 'no, tutta l\'area comune')}</span></div>
     <div class="kv"><span>Area minima blob</span><span>{$e($params['min_blob_area'] ?? '—')} px&sup2;</span></div>
     <div class="kv"><span>Kernel morfologico</span><span>{$e($params['morph_kernel'] ?? '—')}</span></div>
     <div class="kv"><span>Allineamento automatico</span><span>{$e(!empty($params['align']) ? 'Sì' : 'No')}</span></div>

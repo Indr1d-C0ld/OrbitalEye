@@ -40,6 +40,16 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         $message = 'Impostazioni Esri World Imagery salvate e sincronizzate con il servizio di analisi.';
     }
 
+    if ($action === 'save_firms') {
+        $key = AppSettings::secretFromForm('firms_map_key', $_POST);
+        if ($key !== '' && !preg_match('/^[A-Za-z0-9]{16,80}$/', $key)) {
+            $error = 'La chiave di NASA FIRMS è fatta di sole lettere e cifre: controlla di averla copiata intera.';
+        } else {
+            AppSettings::set('firms_map_key', $key);
+            $message = $key !== '' ? 'Chiave di NASA FIRMS salvata.' : 'Chiave di NASA FIRMS tolta.';
+        }
+    }
+
     if ($action === 'add_tile_source') {
         try {
             $source = TileSources::add(
@@ -188,6 +198,21 @@ require __DIR__ . '/partials/nav.php';
         <?php $hasSecret = $settings['esri_api_key'] !== ''; ?>
         <input type="password" name="esri_api_key" value="" autocomplete="new-password" placeholder="<?= $hasSecret ? 'già impostato: lascia vuoto per non cambiarlo' : '' ?>">
         <?php if ($hasSecret): ?><label class="checkbox-row" style="margin-top:4px;"><input type="checkbox" name="esri_api_key_remove" value="1"> <span style="text-transform:none; letter-spacing:normal;">Rimuovi quello salvato</span></label><?php endif; ?>
+      </div>
+      <button class="btn btn-primary" type="submit">Salva</button>
+    </form>
+  </div>
+
+  <div class="panel" id="firms">
+    <h2>NASA FIRMS: punti di calore</h2>
+    <p class="hint">Gli ultimi sette giorni si leggono senza chiave. Con la chiave gratuita, che si chiede su <a href="https://firms.modaps.eosdis.nasa.gov/api/map_key/" target="_blank" rel="noopener noreferrer">firms.modaps.eosdis.nasa.gov</a> indicando un indirizzo email, si legge anche il passato, dal 2012. Con la chiave alla NASA arriva il riquadro dell'area, arrotondato a circa un chilometro; senza chiave non arriva niente.</p>
+    <form method="post"><?= Security::csrfField() ?>
+      <input type="hidden" name="action" value="save_firms">
+      <div class="field">
+        <label for="firms-key">Chiave (MAP_KEY)</label>
+        <?php $hasSecret = $settings['firms_map_key'] !== ''; ?>
+        <input type="password" id="firms-key" name="firms_map_key" value="" autocomplete="new-password" placeholder="<?= $hasSecret ? 'già impostata: lascia vuoto per non cambiarla' : '' ?>">
+        <?php if ($hasSecret): ?><label class="checkbox-row" style="margin-top:4px;"><input type="checkbox" name="firms_map_key_remove" value="1"> <span style="text-transform:none; letter-spacing:normal;">Rimuovi quella salvata</span></label><?php endif; ?>
       </div>
       <button class="btn btn-primary" type="submit">Salva</button>
     </form>

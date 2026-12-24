@@ -131,6 +131,19 @@ class CloudTest(unittest.TestCase):
         self.assertNotIn("cloud_excluded_ratio", plain["stats"])
         self.assertEqual(masked["stats"]["threshold_used"], 30)
 
+    def test_limitato_a_una_zona(self):
+        # La nuvola è a 120,120; l'oggetto comparso a 219,219.
+        around = [[0.45, 0.45], [0.65, 0.45], [0.65, 0.65], [0.45, 0.65]]
+        r = self.run_compare(zone=around)
+        self.assertEqual(len(r["regions"]), 1)
+        self.assertAlmostEqual(r["stats"]["total_pixels"], 80 * 80, delta=200)
+        self.assertGreater(r["stats"]["changed_ratio"], self.run_compare()["stats"]["changed_ratio"])
+        # Zona senza nuvole: niente da dichiarare, anche se altrove ce ne sono.
+        self.assertEqual(self.run_compare(zone=around, cloud_b_path="raw/b_nir.png")["stats"]["cloud_excluded_ratio"], 0)
+        with self.assertRaises(HTTPException) as ctx:
+            self.run_compare(zone=[[2, 2], [3, 2], [3, 3]])
+        self.assertEqual(ctx.exception.status_code, 400)
+
     def test_file_vecchi_o_mancanti_non_fermano_il_confronto(self):
         for path in ("raw/old_nir.png", "raw/assente.png", "../fuori.png"):
             self.assertNotIn("cloud_excluded_ratio", self.run_compare(cloud_b_path=path)["stats"])

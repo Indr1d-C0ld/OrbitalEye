@@ -124,14 +124,6 @@ final class DamageMap
         }
     }
 
-    /** File di tutte le mappe, o di uno studio, come JSON (vedi Comparison::deleteResultFiles). */
-    public static function resultFiles(?int $studyId = null): array
-    {
-        $stmt = Database::get()->prepare('SELECT paths_json FROM damage_maps' . ($studyId ? ' WHERE study_id = :s' : ''));
-        $stmt->execute($studyId ? [':s' => $studyId] : []);
-        return $stmt->fetchAll(PDO::FETCH_COLUMN);
-    }
-
     /** I numeri della soglia scelta (predefinita: quella proposta per questa mappa). */
     public static function atThreshold(array $map, ?float $threshold = null): ?array
     {

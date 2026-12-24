@@ -4,6 +4,82 @@ Registro delle modifiche sincronizzate dal deployment live a questo repo.
 Ogni voce elenca i file toccati e cosa/perché è cambiato — stesso dettaglio
 riportato nel messaggio del commit corrispondente.
 
+## 2026-12-24 (3) — Fonti incrociate
+
+Serve una libreria in più per il servizio Python, **sgp4** (`pip install -r
+requirements.txt`). La migrazione del database parte da sola. Per il registro degli
+aerei va aggiunta al cron una seconda riga, ogni quarto d'ora: vedi il README.
+Con ffmpeg installato le animazioni sono anche in MP4, altrimenti solo in GIF.
+
+**Passaggi, aerei e punti di calore.**
+- **python-service/app/core/open_sources.py** (nuovo), **app/routers/sources.py**
+  (nuovo): lettura delle fonti aperte con copia locale, limiti di frequenza dei
+  gestori e pausa dopo un rifiuto, valida per tutto il servizio che ha rifiutato.
+  Una risposta non valida non prende il posto della copia buona; una copia vecchia è
+  dichiarata.
+- **app/core/orbits.py** (nuovo), **webapp/src/SatellitePasses.php** (nuovo),
+  **api/passes.php** (nuovo): passaggi di Sentinel, Landsat e satelliti commerciali,
+  calcolati sul server con sgp4 dalle orbite di CelesTrak; esportazione in calendario.
+- **app/core/aircraft.py** (nuovo), **webapp/src/AircraftLog.php** (nuovo),
+  **api/aircraft.php** (nuovo): velivoli con transponder da adsb.lol e registro di chi
+  passa, conservato per un anno. L'area esatta non si comunica al servizio.
+- **app/core/hotspots.py** (nuovo), **webapp/src/Hotspots.php** (nuovo),
+  **api/hotspots.php** (nuovo), **settings.php**, **AppSettings.php**: punti di calore
+  VIIRS di NASA FIRMS, raccolti per luogo; date passate con una chiave gratuita.
+- **webapp/src/SourceWatch.php** (nuovo), **api/source_watch.php** (nuovo),
+  **cli/sample_sources.php** (nuovo), **run_scheduled_downloads.php**,
+  **schedules.php**, **ScheduledDownload.php**: sorveglianza di calore e aerei, con
+  alert per i luoghi nuovi e per le letture che non riescono.
+- **webapp/src/AlertNotifier.php**: due righe del cron che coincidono non mandano due
+  volte lo stesso avviso.
+
+**Navi dal radar.**
+- **app/core/ships.py** (nuovo), **app/core/worldcover.py**, **webapp/src/ShipScan.php**
+  (nuovo), **api/ships.php** (nuovo), **GisExport.php**: navi in un passaggio
+  Sentinel-1, con lunghezza e orientamento stimati; il confronto con i passaggi prima
+  separa i punti fissi, e dice dove non ha potuto controllare. KML, GeoJSON e CSV.
+
+**Cronologia, oggetti e confronti.**
+- **webapp/src/StudyTimeline.php** (nuovo), **api/timeline.php** (nuovo),
+  **timeline-chart.js** (nuovo): tutte le fonti dello studio su un asse solo.
+- **webapp/src/ObjectHistory.php** (nuovo), **public/objects.php** (nuovo): ogni
+  velivolo, nave o mezzo seguito di ripresa in ripresa. Dove una ripresa non arriva,
+  o il rilevamento era incerto, la tabella dice che non si sa.
+- **app/routers/analysis.py**, **webapp/src/ComparisonRunner.php**,
+  **ObjectChange.php**, **ExportBuilder.php**, **study.php**, **study.js**: confronto
+  limitato a una zona dello studio, di qualunque forma.
+
+**Animazioni.**
+- **app/core/animation.py** (nuovo), **app/core/archive.py** (nuovo),
+  **webapp/src/Animation.php** (nuovo), **api/animations.php** (nuovo),
+  **public/animation.php** (nuovo), **animation.js** (nuovo): MP4 e GIF dalle riprese
+  dello studio o dagli archivi pubblici Landsat (dal 1984) e Sentinel-2 (dal 2016), con
+  il passaggio più pulito di ogni anno o mese, data e fonte su ogni immagine.
+
+**Rapporti.**
+- **webapp/src/IntelReport.php** (nuovo), **ReportDocument.php** (nuovo),
+  **api/reports.php** (nuovo), **public/report.php** (nuovo), **report.js** (nuovo):
+  rapporti con giudizi, probabilità, fiducia, affidabilità delle fonti e limiti di
+  diffusione. Le edizioni emesse non cambiano più. Senza coordinate restano fuori
+  anche i dati che le farebbero ritrovare.
+- **webapp/src/Custody.php**, **Study.php**: le edizioni entrano nel
+  registro di custodia e nelle sue verifiche, eliminazione compresa.
+
+**Altro.**
+- **public/sources.php** (nuovo), **sources.js** (nuovo), **page.js** (nuovo),
+  **sentinel.js**, **style.css**: pagina **Fonti incrociate**; le parti comuni alle
+  pagine nuove stanno in un file solo.
+- **webapp/migrations/011_cross_sources.sql** (nuova), **Job.php**, **api/jobs.php**,
+  **StorageMaintenance.php**, **ResultFiles.php** (nuovo), **Csv.php** (nuovo),
+  **DamageMap.php**, **StudyArea.php**, **bootstrap.php**, **main.py**: tabelle, lavori in
+  background e pulizia dei file delle funzioni nuove.
+- **webapp/src/ImageryAttribution.php**, **PublicationData.php**: il carattere delle
+  scritte sulle immagini si usa anche nelle animazioni; la scheda dice se la variazione
+  riguarda solo una zona.
+- **webapp/tests/**, **python-service/tests/**: prove su tutte le fonti, con le
+  risposte sbagliate che i servizi danno davvero.
+- **README.md**, **docs/img/**: guida, schermate e servizi contattati.
+
 ## 2026-12-24 (2) — Sentinel nel tempo
 
 Nessuna libreria nuova; la migrazione del database parte da sola. Le riprese
