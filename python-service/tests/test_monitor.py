@@ -287,6 +287,60 @@ class SeriesTest(unittest.TestCase):
         self.assertAlmostEqual(timeseries.s1_units(ring, 11), 0.4824, delta=0.01)
 
 
+class CatalogTest(unittest.TestCase):
+    """Ricerca dei passaggi per intero, con le risposte del servizio sostituite."""
+    BBOX = [16.0, 41.0, 16.05, 41.03]
+
+    def search(self, stats):
+        """Tre passaggi, due nello stesso giorno (orbite adiacenti)."""
+        def product(when, orbit, cloud):
+            return {"id": f"S2B_MSIL2A_X_N0512_R{orbit:03d}_T32TPN_X",
+                    "properties": {"datetime": when, "platform": "sentinel-2b", "eo:cloud_cover": cloud}}
+
+        sent = []
+
+        def post(url, payload, timeout, what, units=0.01, **_):
+            sent.append((url, payload, units))
+            if "catalog" in url:
+                return mock.Mock(json=lambda: {"features": [
+                    product("2026-12-20T10:10:00Z", 22, 80.0), product("2026-12-18T10:20:00Z", 65, 10.0),
+                    product("2026-12-18T10:00:00Z", 122, 30.0)], "context": {}})
+            return stats(payload)
+
+        with mock.patch.object(sh, "_post", side_effect=post):
+            return sh.search_sentinel2(self.BBOX, "2026-12-01", "2026-12-24"), sent
+
+    @staticmethod
+    def day(date, cloud, nodata=0):
+        return {"interval": {"from": f"{date}T00:00:00Z"},
+                "outputs": {"cloud": {"bands": {"B0": {"stats": {"mean": cloud, "sampleCount": 100, "noDataCount": nodata}}}}}}
+
+    def test_nuvole_sull_area(self):
+        def stats(payload):
+            first = payload["aggregation"]["timeRange"]["from"].startswith("2026-12-18")
+            data = [self.day("2026-12-18", 0.5, 40)] if first else [self.day("2026-12-20", 0.02), self.day("2026-12-18", 0.9)]
+            return mock.Mock(json=lambda: {"data": data})
+
+        found, sent = self.search(stats)
+        self.assertIsNone(found["stats_error"])
+        self.assertEqual([(p["date"], p["relative_orbit"], p["aoi_cloud"], p["aoi_coverage"]) for p in found["passes"]],
+                         [("2026-12-20", 22, 0.02, 1.0), ("2026-12-18", 65, 0.9, 1.0), ("2026-12-18", 122, 0.5, 0.6)])
+        asked = [(p, u) for url, p, u in sent if "statistics" in url]
+        self.assertEqual(len(asked), 2)
+        for payload, units in asked:
+            self.assertAlmostEqual(payload["aggregation"]["resy"] * 111_320, 20, delta=0.01)
+            self.assertTrue(0 < units < 1)
+
+    def test_senza_statistiche_restano_i_passaggi(self):
+        def stats(_payload):
+            raise sh.SentinelHubError("Statistical API non disponibile")
+
+        found, _ = self.search(stats)
+        self.assertIn("non disponibile", found["stats_error"])
+        self.assertEqual([p["scene_cloud"] for p in found["passes"]], [0.8, 0.1, 0.3])
+        self.assertEqual({p["aoi_cloud"] for p in found["passes"]}, {None})
+
+
 class PostTest(unittest.TestCase):
     """Attese fra i tentativi quando il servizio risponde "troppe richieste"."""
 

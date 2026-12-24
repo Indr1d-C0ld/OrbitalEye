@@ -534,6 +534,7 @@ def _aoi_cloud_stats(bbox: list, date_from: str, date_to: str, pick: str = "last
     evalscript = (_EVALSCRIPT_S2_CLOUD
                   .replace("__WINDOW_MS__", str(int(PASS_WINDOW.total_seconds() * 1000)))
                   .replace("__PICK__", "first" if pick == "first" else "last"))
+    grid = _stats_resolution(bbox)
     payload = {
         "input": {
             "bounds": {"bbox": bbox, "properties": {"crs": "http://www.opengis.net/def/crs/EPSG/0/4326"}},
@@ -547,7 +548,6 @@ def _aoi_cloud_stats(bbox: list, date_from: str, date_to: str, pick: str = "last
         },
     }
     # Costo stimato: una banda, un passaggio ogni tre giorni circa.
-    grid = _stats_resolution(bbox)
     size = [max(1, round((bbox[k + 2] - bbox[k]) / grid[r])) for k, r in ((0, "resx"), (1, "resy"))]
     days = (datetime.strptime(date_to, "%Y-%m-%d") - datetime.strptime(date_from, "%Y-%m-%d")).days + 1
     units = quota.units(*size, 1, samples=max(1.0, days / 3))

@@ -4,6 +4,23 @@ Registro delle modifiche sincronizzate dal deployment live a questo repo.
 Ogni voce elenca i file toccati e cosa/perché è cambiato — stesso dettaglio
 riportato nel messaggio del commit corrispondente.
 
+## 2026-12-24 (5) — Ricerca dei passaggi Sentinel-2 di nuovo funzionante
+
+La voce (2) di oggi, "Sentinel nel tempo", aveva introdotto un errore: il calcolo
+delle nuvole sull'area usava la griglia prima di averla definita, e ogni ricerca di
+passaggi Sentinel-2 si fermava con "Internal Server Error". Ne dipendevano "Cerca
+passaggi", lo scaricamento del passaggio migliore e le pianificazioni Sentinel-2.
+Serie temporali, radar ed Esri non erano toccati.
+
+- **python-service/app/core/sentinelhub_client.py**: la griglia è definita prima
+  dell'uso.
+- **tests/test_monitor.py**: due test nuovi eseguono la ricerca per intero, con le
+  risposte del servizio sostituite: due passaggi nello stesso giorno, e il servizio
+  statistiche che non risponde. Con il codice di prima falliscono entrambi.
+
+Provata sul vero Copernicus: nove passaggi in trenta giorni, con nuvole e copertura
+sull'area, e un'immagine scaricata con tutte le bande.
+
 ## 2026-12-24 (4) — Navi dal radar: il mare calmo non è un dato mancante
 
 Una prova sul vero Copernicus (baia di Algeciras, quattro passaggi, 58,6 unità come
