@@ -127,7 +127,7 @@ def ships_find(req: ShipsRequest):
         plan = _ship_plan(req)
         try:
             found = ships.run(req.bbox, plan, req.px_m, req.py_m,
-                              lambda b, when, w, h: radar_damage._fetch(b, when, w, h, deadline))
+                              lambda b, when, w, h: radar_damage._fetch(b, when, w, h, deadline, dark=True))
         except ships.ShipError as e:
             raise HTTPException(status_code=502, detail=str(e))
         result_id = new_id()

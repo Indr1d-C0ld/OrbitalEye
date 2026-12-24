@@ -353,6 +353,10 @@ def fetch_sentinel1(bbox: list, pass_datetime: str, width: int = 1024, height: i
 # Un passaggio radar come misura, non come immagine: VV e VH in decibel, a 16
 # bit (0 = senza dati, poi 1/800 di dB per livello da -60 a +20 dB). A 8 bit la
 # risoluzione sarebbe di 0,1 dB, dello stesso ordine delle variazioni cercate.
+#
+# Zero in una sola polarizzazione è una misura, non un vuoto: Copernicus toglie
+# il rumore dello strumento, e sul mare calmo la VH ne esce spesso a zero. Quei
+# punti valgono 1 (S1_DB_MIN); 0 resta ai pixel che il passaggio non copre.
 S1_DB_MIN = -60.0
 S1_DB_STEP = 1 / 800
 _EVALSCRIPT_S1_DB = """
@@ -361,10 +365,10 @@ function setup() {
   return { input: ["VV", "VH", "dataMask"], output: { bands: 2, sampleType: "UINT16" } };
 }
 function dn(x) {
-  return Math.max(1, Math.min(65535, Math.round((10 * Math.log(x) / Math.LN10 + 60) * 800)));
+  return x > 0 ? Math.max(1, Math.min(65535, Math.round((10 * Math.log(x) / Math.LN10 + 60) * 800))) : 1;
 }
 function evaluatePixel(s) {
-  return s.dataMask && s.VV > 0 && s.VH > 0 ? [dn(s.VV), dn(s.VH)] : [0, 0];
+  return s.dataMask && (s.VV > 0 || s.VH > 0) ? [dn(s.VV), dn(s.VH)] : [0, 0];
 }
 """
 

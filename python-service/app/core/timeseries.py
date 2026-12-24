@@ -37,6 +37,9 @@ logger = logging.getLogger(__name__)
 
 S2_METRICS = ("ndvi", "ndwi", "ndmi", "nbr", "water")
 S1_METRICS = ("vv", "vh")
+# Sotto i -35 dB Sentinel-1 non misura più niente: uno specchio d'acqua calma non
+# deve dare un'anomalia solo perché la media, tolto il rumore, è quasi zero.
+S1_FLOOR = 10 ** (-35 / 10)
 # Per una media bastano sedicimila punti (errore sotto un centesimo della
 # variabilità dell'area), sempre gli stessi a ogni passaggio. Di più cambia solo
 # il costo: con questo tetto tre anni di Sentinel-2 stanno in una cinquantina di
@@ -119,7 +122,8 @@ function preProcessScenes(collections) {
 function evaluatePixel(samples) {
   for (var i = 0; i < samples.length; i++) {
     var s = samples[i];
-    if (s.dataMask && s.VV > 0 && s.VH > 0) return { vv: [s.VV], vh: [s.VH], dataMask: [1] };
+    // Una polarizzazione a zero è acqua calma sotto il rumore: conta nella media.
+    if (s.dataMask && (s.VV > 0 || s.VH > 0)) return { vv: [Math.max(0, s.VV)], vh: [Math.max(0, s.VH)], dataMask: [1] };
   }
   return { vv: [0], vh: [0], dataMask: [0] };
 }
@@ -282,11 +286,11 @@ def sentinel1(ring: list, date_from: str, date_to: str, search=search_sentinel1,
             v = _values(entry, S1_METRICS)
             # Un giorno senza un passaggio di questa orbita può comparire solo
             # se il filtro sulle date non ha funzionato: non è un suo valore.
-            if not v or day not in when or min(v["values"].values()) <= 0:
+            if not v or day not in when or max(v["values"].values()) <= 0:
                 continue
             points.append({"date": day, "datetime": when[day], "orbit": orbit, "orbit_state": mine[0].get("orbit_state"),
                            "valid": v["valid"],
-                           "values": {k: round(10 * math.log10(x), 4) for k, x in v["values"].items()}})
+                           "values": {k: round(10 * math.log10(max(x, S1_FLOOR)), 4) for k, x in v["values"].items()}})
     return points
 
 

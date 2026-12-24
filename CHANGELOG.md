@@ -4,6 +4,30 @@ Registro delle modifiche sincronizzate dal deployment live a questo repo.
 Ogni voce elenca i file toccati e cosa/perché è cambiato — stesso dettaglio
 riportato nel messaggio del commit corrispondente.
 
+## 2026-12-24 (4) — Navi dal radar: il mare calmo non è un dato mancante
+
+Una prova sul vero Copernicus (baia di Algeciras, quattro passaggi, 58,6 unità come
+previsto) ha mostrato un difetto che i dati di prova non avevano. Copernicus toglie
+il rumore dello strumento, e sul mare calmo la polarizzazione VH ne esce spesso a
+zero. Quei punti erano presi per dati mancanti: il mare risultava bucato e le navi
+accanto a un buco si perdevano, anche di 170-190 metri. Con la correzione, sullo
+stesso passaggio si ritrovano 44 delle 45 navi viste nella versione dell'archivio
+Planetary Computer; prima erano 33 su 44.
+
+- **python-service/app/core/sentinelhub_client.py**: lo script dei passaggi radar
+  distingue uno zero misurato (vale 1, il minimo) da un pixel non coperto (0).
+- **app/core/ships.py**: all'eco e al fondo si somma il rumore dello strumento
+  (-26 dB). Senza, dove la VH è quasi nulla ogni increspatura sembrerebbe una nave.
+- **app/core/radar_damage.py**, **app/routers/sources.py**: la ricerca delle navi
+  riceve anche i punti scuri. La mappa dei danni continua a escluderli e non cambia.
+- **app/core/timeseries.py**: nelle serie radar gli zeri contano nella media; prima
+  la VH di un'area con acqua calma risultava più alta del vero. I valori si fermano a
+  -35 dB, sotto i quali Sentinel-1 non misura.
+- **tests/test_monitor.py**, **tests/test_cross.py**: quattro test nuovi.
+
+Chi ha già cercato navi o fatto serie radar con la versione precedente può
+rifarle: i risultati salvati restano come sono.
+
 ## 2026-12-24 (3) — Fonti incrociate
 
 Serve una libreria in più per il servizio Python, **sgp4** (`pip install -r

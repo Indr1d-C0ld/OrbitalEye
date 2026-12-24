@@ -152,6 +152,19 @@ class EvalscriptTest(unittest.TestCase):
         empty, _ = _evalscript.run(sh._EVALSCRIPT_S1_DB, [("2026-01-01T10:00:00Z", refl(VV=0, VH=0, dataMask=1))], 1, 1)
         self.assertEqual(float(empty["default"].max()), 0)
 
+    def test_mare_calmo_non_e_un_dato_mancante(self):
+        """Copernicus toglie il rumore: la VH del mare calmo arriva a zero, con dataMask 1."""
+        def dn(**bands):
+            return _evalscript.run(sh._EVALSCRIPT_S1_DB, [("2026-01-01T10:00:00Z", refl(**bands))], 1, 1)[0]["default"][:, 0, 0].tolist()
+        self.assertEqual(dn(VV=0.1, VH=0, dataMask=1), [40000, 1])
+        self.assertEqual(dn(VV=0, VH=0.01, dataMask=1), [1, 32000])
+        self.assertEqual(dn(VV=0.1, VH=0.01, dataMask=0), [0, 0])
+        script = timeseries._EVALSCRIPT_S1_MEAN.replace("__WINDOW_MS__", "180000").replace("__PASSES__", "[]")
+        ms = int(datetime(2026, 1, 1, 10, tzinfo=timezone.utc).timestamp() * 1000)
+        script = script.replace("PASSES = []", f"PASSES = [{ms}]")
+        out, _ = _evalscript.run(script, [("2026-01-01T10:00:00Z", refl(VV=0.1, VH=0, dataMask=1))], 1, 1)
+        self.assertEqual((round(float(out["vv"][0, 0, 0]), 4), float(out["vh"][0, 0, 0]), float(out["dataMask"][0, 0, 0])), (0.1, 0, 1))
+
     def series(self, tiles):
         script = timeseries._EVALSCRIPT_S2_INDICES.replace("__WINDOW_MS__", "180000")
         got = {k: float(v[0, 0, 0]) for k, v in _evalscript.run(script, tiles, 1, 1)[0].items()}
@@ -231,6 +244,13 @@ class SeriesTest(unittest.TestCase):
                          [(22, "2026-01-01", -10.0), (22, "2026-01-13", -6.9897), (44, "2026-01-01", 0.0)])
         self.assertEqual([c["input"]["data"][0]["dataFilter"]["orbitDirection"] for c in calls], ["DESCENDING", "ASCENDING"])
         self.assertEqual(pts[0]["datetime"], "2026-01-01T05:00:00Z")
+
+    def test_radar_sotto_il_rumore(self):
+        found = [{"date": "2026-01-01", "datetime": "2026-01-01T05:00:00Z", "relative_orbit": 22, "orbit_state": "descending"}]
+        _, patch = self.answer([day("2026-01-01", {"vv": 0.01, "vh": 0.0})])
+        with patch:
+            pts = timeseries.sentinel1(RING, "2026-01-01", "2026-01-31", search=lambda *a: {"passes": found})
+        self.assertEqual(pts[0]["values"], {"vv": -20.0, "vh": -35.0})
 
     def test_giorni_non_calcolati(self):
         bad = {"interval": {"from": "2026-01-03T00:00:00Z", "to": "2026-01-04T00:00:00Z"}, "error": {"type": "TIMEOUT"}}

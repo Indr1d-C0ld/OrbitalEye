@@ -524,7 +524,7 @@ Dallo studio, **⌖ Fonti incrociate**. Due fonti indipendenti che dicono la ste
 **Navi dal radar.** Usa la quota Copernicus, con il costo indicato prima: da circa 1 unità per una rada a circa 60 per un golfo di 14 × 15 km, passaggi di confronto compresi.
 
 - **Che cosa vede**: navi di metallo da circa 30 m in su. Barche piccole e scafi in legno o vetroresina sfuggono.
-- **Quanto sbaglia**: 20–30 m sulla lunghezza; l'asse dice com'è orientata la nave, non da che parte va. Vicino alla riva, segnalata a parte, banchine e gru possono sembrare navi. Se dove sta una nave i passaggi prima non arrivano, la pagina dice che non si è potuto controllare se è un punto fisso.
+- **Quanto sbaglia**: 20–30 m sulla lunghezza; l'asse dice com'è orientata la nave, non da che parte va. Vicino alla riva, segnalata a parte, dighe, banchine e gru possono sembrare navi. Se dove sta una nave i passaggi prima non arrivano, la pagina dice che non si è potuto controllare se è un punto fisso.
 - **Chi non trasmette**: OrbitalEye non riceve l'AIS. Il pulsante apre un servizio esterno sulla posizione e sul giorno, per vedere quali di quelle navi trasmettevano.
 
 **Animazioni.** Dalle riprese dello studio o dagli archivi. Per un confronto onesto fra gli anni conviene scegliere sempre gli stessi mesi: la vegetazione cambia più fra gennaio e luglio che fra un anno e l'altro. I colori hanno una scala sola per tutte le date. Dicembre, gennaio e febbraio insieme sono un inverno solo, a cavallo di due anni. Un anno senza un passaggio pulito resta fuori ed è elencato: per esempio il 2012, in cui c'era solo Landsat 7 con il sensore guasto.

@@ -14,9 +14,13 @@ from unittest import mock
 import cv2
 import numpy as np
 import requests
+from fastapi import HTTPException
+from rasterio.io import MemoryFile
+from rasterio.transform import from_bounds
 
 from . import _env  # noqa: F401
-from app.core import aircraft, animation, archive, hotspots, open_sources, orbits, ships
+from app.core import aircraft, animation, archive, hotspots, open_sources, orbits, radar_damage, ships
+from app.routers import sources
 
 UTC = timezone.utc
 # Elementi pubblici del 23 e 24 dicembre 2026 (CelesTrak).
@@ -320,6 +324,39 @@ class ShipTest(unittest.TestCase):
         # Angolo sullo schermo 0 = est-ovest: asse a 90 gradi dal nord.
         self.assertAlmostEqual(got[0]["axis_deg"], 90, delta=5)
         self.assertAlmostEqual(got[1]["axis_deg"], 135, delta=8)
+
+    def test_mare_calmo_con_la_vh_a_zero(self):
+        """Come arriva da Copernicus: tolto il rumore, gran parte della VH del mare è
+        zero. Senza NOISE le increspature sembrano navi."""
+        def scene(seed, targets):
+            power = sea_scene(seed, targets)
+            power[1] = np.maximum(power[1] - 0.002, 1e-6)
+            return power
+        sea = np.ones((400, 400), bool)
+        self.assertGreater((scene(6, [])[1] <= 1e-6).mean(), 0.5)
+        self.assertEqual([len(ships.detect(scene(s, []), sea, 10, 10)) for s in (6, 7, 9)], [0, 0, 0])
+        self.assertEqual(len(ships.detect(scene(7, self.SHIPS), sea, 10, 10)), 3)
+
+    def test_i_punti_scuri_arrivano_alla_ricerca(self):
+        dn = np.full((2, 300, 300), 32000, np.uint16)
+        dn[1, ::3, ::3] = 1   # misura sotto il rumore
+        dn[:, :, :30] = 0     # fuori dal passaggio
+        with MemoryFile() as m:
+            with m.open(driver="GTiff", width=300, height=300, count=2, dtype="uint16", crs="EPSG:4326", transform=from_bounds(14, 36, 14.03, 36.03, 300, 300)) as f:
+                f.write(dn)
+            body = m.read()
+        self.assertAlmostEqual(np.isnan(radar_damage.decode(body, dark=True)[0]).mean(), 0.1)
+        self.assertGreater(np.isnan(radar_damage.decode(body)[0]).mean(), 0.19)
+        asked = {}
+
+        def run(bbox, plan, px, py, fetch):
+            asked["power"] = fetch(bbox, "2026-01-01T05:00:00Z", 300, 300)
+            raise ships.ShipError("basta così")
+        req = sources.ShipsRequest(bbox=[14, 36, 14.03, 36.03], width=300, height=300, px_m=10, py_m=10)
+        with mock.patch.object(sources, "_ship_plan", return_value={}), mock.patch.object(ships, "run", run), \
+                mock.patch.object(radar_damage, "fetch_sentinel1_db", return_value=body), self.assertRaises(HTTPException):
+            sources.ships_find(req)
+        self.assertAlmostEqual(np.isnan(asked["power"][0]).mean(), 0.1)
 
     def test_la_terra_e_i_moli_non_contano(self):
         power = sea_scene(3, [(200, 200, 200, 30, 0)])

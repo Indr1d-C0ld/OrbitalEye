@@ -49,6 +49,11 @@ EDGE = 3.5
 # laterali, le strisce a croce che una nave molto brillante lascia attorno a sé.
 LOBE = 0.06
 MIN_PX = 3
+# Rumore dello strumento, da sommare all'eco e al fondo. Copernicus lo toglie, e
+# sul mare calmo la VH resta attorno a zero: senza, il rapporto con un fondo quasi
+# nullo farebbe sembrare una nave qualunque increspatura. Provato su quattro
+# passaggi veri contro gli stessi elaborati da altri (Planetary Computer).
+NOISE = 10 ** (-26 / 10)
 # Oltre questa misura non è una nave: secche, scogli emersi, costa non in mappa.
 MAX_LENGTH_M = 480.0
 # Un punto si allarga di circa una cella di risoluzione (20 m).
@@ -118,12 +123,13 @@ def detect(power: np.ndarray, sea: np.ndarray, px_m: float, py_m: float) -> list
     if not sea.any():
         return []
     p = np.where(valid, power, 0)
+    echo = p + NOISE
     clutter = sea.copy()
     ratio = None
     # Due giri: al secondo le navi trovate non pesano più sul fondo delle vicine.
     for _ in range(2):
         with np.errstate(divide="ignore", invalid="ignore"):
-            ratio = np.stack([np.nan_to_num(p[k] / background(p[k], clutter, px_m, py_m), nan=0.0, posinf=0.0) for k in (0, 1)])
+            ratio = np.stack([np.nan_to_num(echo[k] / background(echo[k], clutter, px_m, py_m), nan=0.0, posinf=0.0) for k in (0, 1)])
         hit = _hits(ratio[0], ratio[1]) & sea
         near = cv2.dilate(hit.astype(np.uint8), np.ones((5, 5), np.uint8)) > 0
         clutter = sea & ~near
@@ -180,7 +186,8 @@ def mark_fixed(ships: list, earlier: list, px_m: float, py_m: float) -> None:
 
 def run(bbox: list, the_plan: dict, px_m: float, py_m: float, fetch, water=worldcover.water_fraction) -> dict:
     """Scarica i passaggi del piano e cerca le navi. fetch(bbox, quando, w, h):
-    potenza VV e VH, o un'eccezione come valore (vedi radar_damage._fetch)."""
+    potenza VV e VH, o un'eccezione come valore (vedi radar_damage._fetch, con
+    dark: il mare calmo è una misura, non un dato mancante)."""
     w, h = the_plan["width"], the_plan["height"]
     try:
         fraction = water(bbox, w, h)

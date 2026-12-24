@@ -187,13 +187,18 @@ def plan(bbox: list, event: str, width: int, height: int, pre_months: int = PRE_
 
 # ---------- Calcolo ----------
 
-def decode(tiff: bytes) -> np.ndarray:
-    """VV e VH in potenza (2, righe, colonne), NaN dove mancano i dati."""
+def decode(tiff: bytes, dark: bool = False) -> np.ndarray:
+    """VV e VH in potenza (2, righe, colonne), NaN dove mancano i dati.
+
+    I punti con una polarizzazione sotto il rumore (vedi S1_DB_MIN) restano solo
+    con `dark`: servono a chi misura il mare; qui, dove si lavora sul logaritmo,
+    un valore inventato vicino a zero falserebbe medie e varianze."""
     with MemoryFile(tiff) as mem, mem.open() as src:
         if src.count < 2:
             raise DamageError("Il passaggio radar non ha le due polarizzazioni attese.")
         dn = src.read([1, 2]).astype(np.float32)
-    db = np.where(dn > 0, S1_DB_MIN + dn * S1_DB_STEP, np.nan)
+    missing = (dn <= (0 if dark else 1)).any(axis=0)
+    db = np.where(missing, np.nan, S1_DB_MIN + dn * S1_DB_STEP)
     return np.power(10.0, db / 10.0, dtype=np.float32)
 
 
@@ -334,9 +339,9 @@ def spots(t: np.ndarray, threshold: float, bbox: list, px_m: float, py_m: float,
     return out
 
 
-def _fetch(bbox: list, when: str, w: int, h: int, deadline: float | None = None):
+def _fetch(bbox: list, when: str, w: int, h: int, deadline: float | None = None, dark: bool = False):
     try:
-        return decode(fetch_sentinel1_db(bbox, when, w, h, deadline))
+        return decode(fetch_sentinel1_db(bbox, when, w, h, deadline), dark)
     except (SentinelHubError, DamageError, rasterio.errors.RasterioError) as e:
         logger.warning("Passaggio radar %s non letto: %s", when, e)
         return e
