@@ -210,6 +210,7 @@ final class ScheduleRunner
                 'geo_points' => $newCapture ? (ComparisonRunner::geoControlPoints($prevCapture, $newCapture) ?? []) : [],
             ]);
             $changedRatio = (float) ($cmp['stats']['changed_ratio'] ?? 1.0);
+            $indexLine = IndexChange::alertLine($cmp['stats']['indices'] ?? null);
             // /analysis/compare scrive sempre una cartella results/<id>/ con sei
             // immagini. Qui serve solo il numero changed_ratio: nessuna riga
             // comparisons viene creata, quindi quei file non sarebbero
@@ -232,7 +233,8 @@ final class ScheduleRunner
             $this->log(sprintf('  %s. Variazione rilevata %.4f%%: tenuta, genero alert.', $newInfo, $changedRatio * 100));
             $alertId = self::keep($id, $studyId, $newCaptureId, sprintf('%s. Variazione rilevata rispetto alla ripresa precedente: %.2f%%.', $newInfo, $changedRatio * 100)
                 // Data nuova, immagine uguale: può essere cambiata solo la scheda della fonte.
-                . ($source === 'esri' && $changedRatio < (float) $sched['duplicate_threshold'] ? ' L\'immagine però è quasi identica: può essere cambiata solo la data dichiarata da Esri.' : ''));
+                . ($source === 'esri' && $changedRatio < (float) $sched['duplicate_threshold'] ? ' L\'immagine però è quasi identica: può essere cambiata solo la data dichiarata da Esri.' : '')
+                . ($indexLine ? ' ' . $indexLine : ''));
             $this->addObjects($alertId, $prevCapture, $newCaptureId, $cmp);
             return;
         }

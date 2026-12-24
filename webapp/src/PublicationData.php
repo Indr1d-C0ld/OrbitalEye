@@ -50,7 +50,7 @@ final class PublicationData
     private const VIEWS = [
         'overlay' => 'cambiamenti sovrapposti', 'heatmap' => 'mappa di calore', 'mask' => 'maschera dei cambiamenti',
         'edges' => 'contorni', 'enhanced_a' => 'ripresa Prima', 'aligned_b' => 'ripresa Dopo allineata',
-    ];
+    ] + IndexChange::VIEWS;
 
     /**
      * @param array|null $crop ritaglio in frazioni della ripresa (x, y, w, h), null = immagine intera

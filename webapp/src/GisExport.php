@@ -111,6 +111,33 @@ final class GisExport
         ];
     }
 
+    /** Zone oltre la soglia di una mappa dei danni (vedi DamageMap). */
+    public static function forDamage(array $map, ?float $threshold = null): ?array
+    {
+        $found = DamageMap::atThreshold($map, $threshold);
+        if (!$found) {
+            return null;
+        }
+        $threshold = $found['threshold'];
+        $spots = [];
+        foreach ($found['spots'] as $i => $s) {
+            $spots[] = self::feature($s['polygon'] ? 'Polygon' : 'Point', $s['polygon'] ?: [$s['center']], 'Zona ' . ($i + 1), null, '#ff7a1a',
+                ['area_m2' => $s['area_m2'], 't_max' => $s['t_max']]);
+        }
+        return [
+            'title' => $map['title'],
+            'warning' => 'Cambiamento dell\'eco radar dopo il ' . format_date_it($map['event_date']) . ' (metodo PWTT, T > ' . str_replace('.', ',', (string) $threshold)
+                . '): stima automatica, non verificata.' . (isset($found['control_share'])
+                    ? ' Superficie oltre la soglia negli ultimi passaggi prima dell\'evento: ' . str_replace('.', ',', (string) round($found['control_share'] * 100, 1))
+                        . '%; dopo: ' . str_replace('.', ',', (string) round($found['share'] * 100, 1)) . '%.' : '')
+                . ' Contiene dati Copernicus Sentinel modificati.',
+            'layers' => self::layers([
+                'area' => ['Area analizzata', [self::feature('Polygon', StudyArea::ring($map['bbox']), 'Area analizzata', null, '#8a99a8')]],
+                'damage' => ['Zone cambiate', $spots],
+            ]),
+        ];
+    }
+
     /** Toglie i livelli vuoti. */
     private static function layers(array $layers): array
     {
@@ -254,7 +281,7 @@ final class GisExport
         return $sum / 2;
     }
 
-    private static function areaM2(array $points): float
+    public static function areaM2(array $points): float
     {
         return abs(self::signedArea($points));
     }

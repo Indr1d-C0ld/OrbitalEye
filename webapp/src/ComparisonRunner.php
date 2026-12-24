@@ -74,11 +74,23 @@ final class ComparisonRunner
     /**
      * Ciò che il servizio di analisi deve sapere delle due riprese oltre ai
      * file: il dettaglio reale di ciascuna, per portarle alla stessa nitidezza,
-     * e dove sono le nuvole. Usato anche dalle pianificazioni (cli).
+     * dove sono le nuvole e, fra due riprese Sentinel-2, le bande da cui si
+     * misurano bruciato, vegetazione e acqua (vedi IndexChange). Usato anche
+     * dalle pianificazioni (cli).
      */
     public static function pairContext(array $a, array $b, bool $maskClouds = true): array
     {
-        return [
+        $bands = [];
+        if (Capture::isSentinel2($a) && Capture::isSentinel2($b)) {
+            foreach (['a' => Capture::bands($a), 'b' => Capture::bands($b)] as $side => $files) {
+                foreach ($files ?? [] as $name => $value) {
+                    $bands[$name === 'nir_gain' ? "nir_{$side}_gain" : "{$name}_{$side}_path"] = $value;
+                }
+            }
+            // Prima e dopo sono quelli del calendario, non l'ordine di scelta.
+            $bands['a_is_later'] = (string) ($a['capture_date'] ?? '') > (string) ($b['capture_date'] ?? '') && !empty($b['capture_date']);
+        }
+        return $bands + [
             'res_a_m' => Capture::effectiveResolution($a),
             'res_b_m' => Capture::effectiveResolution($b),
             'cloud_a_path' => $maskClouds ? Capture::cloudPath($a) : null,
@@ -222,14 +234,7 @@ final class ComparisonRunner
                 'res_b_m' => $payload['res_b_m'],
                 'clouds_unknown' => $cloudsUnknown,
             ],
-            'urls' => [
-                'enhanced_a' => isset($result['paths']['enhanced_a']) ? storage_url($result['paths']['enhanced_a']) : null,
-                'aligned_b' => storage_url($result['paths']['aligned_b']),
-                'mask' => storage_url($result['paths']['mask']),
-                'overlay' => storage_url($result['paths']['overlay']),
-                'heatmap' => storage_url($result['paths']['heatmap']),
-                'edges' => storage_url($result['paths']['edges']),
-            ],
+            'urls' => array_map(fn($p) => storage_url($p), $result['paths']),
         ];
     }
 

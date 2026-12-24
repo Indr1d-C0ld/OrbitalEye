@@ -23,6 +23,8 @@ final class Custody
         'original' => 'originale della fonte',
         'nir' => 'bande rosso e infrarosso',
         'original_nir' => 'bande originali della fonte',
+        'swir' => 'bande a onde corte',
+        'original_swir' => 'bande a onde corte originali',
     ];
 
     public const EVENTS = [
@@ -219,6 +221,8 @@ final class Custody
             'original' => $meta['original']['relative_path'] ?? null,
             'nir' => $meta['nir_relative_path'] ?? null,
             'original_nir' => $meta['original']['nir_relative_path'] ?? null,
+            'swir' => $meta['swir_relative_path'] ?? null,
+            'original_swir' => $meta['original']['swir_relative_path'] ?? null,
         ], fn($p) => is_string($p) && $p !== '');
     }
 
@@ -278,7 +282,8 @@ final class Custody
     /** Condizione SQL: alla ripresa c manca l'impronta di almeno un file (vedi filesOf). */
     private const INCOMPLETE = "(SELECT COUNT(*) FROM custody_files f WHERE f.capture_id = c.id) < 1 + CASE WHEN json_valid(c.meta_json) THEN
         (json_extract(c.meta_json, '$.original.relative_path') IS NOT NULL) + (json_extract(c.meta_json, '$.nir_relative_path') IS NOT NULL)
-        + (json_extract(c.meta_json, '$.original.nir_relative_path') IS NOT NULL) ELSE 0 END";
+        + (json_extract(c.meta_json, '$.original.nir_relative_path') IS NOT NULL) + (json_extract(c.meta_json, '$.swir_relative_path') IS NOT NULL)
+        + (json_extract(c.meta_json, '$.original.swir_relative_path') IS NOT NULL) ELSE 0 END";
 
     /** Riprese a cui manca un'impronta (il file esista o no). */
     public static function unrecorded(): int

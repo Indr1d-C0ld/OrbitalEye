@@ -43,7 +43,8 @@ final class PublicationBuilder
 {
     public const FORMATS = ['none', 'strip', 'card', 'pair'];
     private const VIEW_ALIASES = ['original-a' => 'enhanced_a', 'original-b' => 'aligned_b'];
-    private const SHAREABLE_VIEWS = ['overlay', 'heatmap', 'mask', 'edges', 'enhanced_a', 'aligned_b'];
+    private const SHAREABLE_VIEWS = ['overlay', 'heatmap', 'mask', 'edges', 'enhanced_a', 'aligned_b',
+        'burn_change', 'vegetation_change', 'water_change'];
     /** Limite di Telegram per le foto. */
     private const MAX_UPLOAD = 10 * 1024 * 1024;
 

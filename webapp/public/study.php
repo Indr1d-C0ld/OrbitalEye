@@ -78,7 +78,10 @@ require __DIR__ . '/partials/nav.php';
       </div>
       <?php if ($study['notes']): ?><p style="color:var(--text-secondary); max-width:700px;"><?= nl2br(e($study['notes'])) ?></p><?php endif; ?>
     </div>
+    <div class="tag-row">
+    <a class="btn btn-sm" href="sentinel.php?id=<?= (int)$study['id'] ?>" title="Serie temporali di vegetazione, acqua e radar, con avviso quando qualcosa cambia; danni agli edifici dal radar dopo un evento">🛰 Sentinel nel tempo</a>
     <button class="btn btn-danger btn-sm" data-delete="study" data-id="<?= (int)$study['id'] ?>" data-redirect="index.php">Elimina studio</button>
+    </div>
   </div>
 
   <?php if ($latestComparison): ?>
@@ -440,6 +443,7 @@ require __DIR__ . '/partials/nav.php';
           }
           $cMeta = json_decode($c['meta_json'] ?? '', true);
           $hasNir = is_array($cMeta) && !empty($cMeta['nir_relative_path']);
+          $hasSwir = is_array($cMeta) && !empty($cMeta['swir_relative_path']);
       ?>
         <div class="thumb-card" data-capture-id="<?= (int)$c['id'] ?>">
           <div class="thumb"><img loading="lazy" src="<?= e(thumb_url($c['relative_path'])) ?>" style="<?= e(Capture::displayStyle($c)) ?>" alt=""></div>
@@ -486,7 +490,35 @@ require __DIR__ . '/partials/nav.php';
                   title="NDWI: evidenzia i corpi d'acqua (blu = acqua, bruno/grigio = terra/vegetazione) a partire dalla stessa banda infrarossa usata per l'NDVI.">
                   💧 NDWI
                 </button>
+                <?php if ($hasSwir): ?>
+                  <button type="button" class="btn btn-sm"
+                    data-spectral="swir" data-id="<?= (int)$c['id'] ?>" data-label="<?= e($c['label'] ?: ('Ripresa #' . $c['id'])) ?>"
+                    title="Falso colore a onde corte: attraversa il fumo e le foschie leggere, mostra il terreno bruciato in rosso-bruno e i fuochi in arancio e giallo.">
+                    🛰 Onde corte
+                  </button>
+                <?php endif; ?>
               </div>
+            <?php endif; ?>
+            <?php if ($hasSwir): ?>
+              <div class="btn-row">
+                <button type="button" class="btn btn-sm"
+                  data-spectral="fire" data-id="<?= (int)$c['id'] ?>" data-label="<?= e($c['label'] ?: ('Ripresa #' . $c['id'])) ?>"
+                  title="Fuochi attivi e fonti di calore intenso (incendi, torce di gas, colate) al momento del passaggio, con le coordinate.">
+                  🔥 Fuochi
+                </button>
+                <button type="button" class="btn btn-sm"
+                  data-spectral="nbr" data-id="<?= (int)$c['id'] ?>" data-label="<?= e($c['label'] ?: ('Ripresa #' . $c['id'])) ?>"
+                  title="NBR: distingue la vegetazione sana (verde) dal terreno bruciato o nudo (rosso-bruno). Per misurare il bruciato confronta due riprese, prima e dopo.">
+                  🟤 NBR
+                </button>
+                <button type="button" class="btn btn-sm"
+                  data-spectral="ndmi" data-id="<?= (int)$c['id'] ?>" data-label="<?= e($c['label'] ?: ('Ripresa #' . $c['id'])) ?>"
+                  title="NDMI: acqua contenuta nella vegetazione (blu = umida, bruno = secca). Mostra irrigazione, siccità e stress delle piante.">
+                  💦 Umidità
+                </button>
+              </div>
+            <?php elseif ($hasNir && ($c['source'] ?? '') === 'sentinelhub'): ?>
+              <div class="hint">Scaricata senza le onde corte: per bruciato, umidità e fuochi scarica di nuovo questo passaggio.</div>
             <?php endif; ?>
           </div>
         </div>
@@ -594,6 +626,7 @@ require __DIR__ . '/partials/nav.php';
       </div>
     </div>
   </div>
+  <div id="spectral-fire" style="display:none; margin-top:12px;"></div>
   <button class="btn btn-sm" type="button" id="spectral-close-btn" style="margin-top:10px;">✕ Chiudi</button>
   <span class="hint" id="spectral-status"></span>
 </div>
@@ -796,6 +829,9 @@ require __DIR__ . '/partials/nav.php';
           <a data-gis="export_geotiff.php?view=overlay">GeoTIFF — differenze sovrapposte</a>
           <a data-gis="export_geotiff.php?view=heatmap">GeoTIFF — mappa di calore</a>
           <a data-gis="export_geotiff.php?view=mask">GeoTIFF — maschera</a>
+          <?php foreach (['burn_change' => 'bruciato', 'vegetation_change' => 'vegetazione', 'water_change' => 'acqua'] as $view => $name): ?>
+            <a data-gis="export_geotiff.php?view=<?= $view ?>" data-needs-view="<?= $view ?>">GeoTIFF — <?= $name ?></a>
+          <?php endforeach; ?>
         </div>
       </details>
       <button class="btn btn-primary btn-sm" id="save-library-btn">💾 Salva in libreria</button>
@@ -812,6 +848,9 @@ require __DIR__ . '/partials/nav.php';
     <button type="button" class="view-tab-btn" data-view="swipe">⧉ Visore A/B <span class="info-tip" tabindex="0" data-tip="Le due riprese (A, e B riallineata su A) con zoom e spostamento comuni: affiancate, con la tendina, alternate nello stesso punto o in dissolvenza. Nessuna elaborazione: solo le due foto reali, per un controllo a occhio prima di fidarsi dell'analisi automatica.">?</span></button>
     <button type="button" class="view-tab-btn" data-view="mask">Maschera <span class="info-tip" tabindex="0" data-tip="Maschera binaria bianco/nero: bianco dove la differenza supera la soglia impostata ed è sopravvissuta alla pulizia dal rumore, nero altrove. È esattamente l'area che l'algoritmo sta contando come cambiamento — utile per capire concretamente cosa include (o esclude) il calcolo delle statistiche e delle regioni.">?</span></button>
     <button type="button" class="view-tab-btn" data-view="edges">Contorni <span class="info-tip" tabindex="0" data-tip="Rilevamento dei bordi (Canny) sulla ripresa 'dopo': evidenzia il profilo netto di strutture ed elementi. Utile per distinguere il contorno di una nuova costruzione dal rumore diffuso di un cambiamento non strutturale (es. variazione di colore/umidità del terreno), che nell'overlay potrebbe sembrare simile.">?</span></button>
+    <button type="button" class="view-tab-btn" data-view="burn_change" data-needs-view="burn_change">🔥 Bruciato <span class="info-tip" tabindex="0" data-tip="Differenza dell'indice NBR fra prima e dopo (dNBR), in classi di gravità: giallo bassa, arancio medio-bassa, rosso medio-alta, viola alta, verde ricrescita. Rende al meglio con un 'dopo' vicino all'evento e un 'prima' della stessa stagione. Raccolti, arature e siccità danno un segnale simile a quello del fuoco.">?</span></button>
+    <button type="button" class="view-tab-btn" data-view="vegetation_change" data-needs-view="vegetation_change">🌿 Vegetazione <span class="info-tip" tabindex="0" data-tip="Dove l'NDVI è sceso (rosso) o salito (verde) di almeno 0,2: taglio di alberi, sbancamenti, raccolti, ricrescita. Fra stagioni diverse cambia tutta la campagna: confronta lo stesso periodo dell'anno.">?</span></button>
+    <button type="button" class="view-tab-btn" data-view="water_change" data-needs-view="water_change">💧 Acqua <span class="info-tip" tabindex="0" data-tip="Acqua comparsa (ciano), ritirata (arancio) e presente in entrambe le riprese (blu), dall'indice NDWI: allagamenti, livello di invasi e bacini, linea di costa.">?</span></button>
     <button type="button" class="view-tab-btn" data-view="original-a">📷 Originale A <span class="info-tip" tabindex="0" data-tip="La ripresa 'prima' così come effettivamente usata nel calcolo: con gli stessi filtri di enhancement pre-analisi eventualmente selezionati (identici a quelli applicati a B), ma senza overlay/heatmap/altre viste elaborate. Se non hai selezionato alcun filtro, coincide con la foto originale.">?</span></button>
     <button type="button" class="view-tab-btn" data-view="original-b">📷 Originale B <span class="info-tip" tabindex="0" data-tip="La ripresa 'dopo' così come effettivamente usata nel calcolo: riallineata geometricamente su A e con gli stessi filtri di enhancement pre-analisi eventualmente selezionati, ma senza overlay/heatmap/altre viste elaborate.">?</span></button>
   </div>
@@ -853,6 +892,7 @@ require __DIR__ . '/partials/nav.php';
           </div>
         </div>
       </div>
+      <div class="hint series-legend" id="stage-legend" style="display:none;"></div>
       <div id="stage-ab" style="display:none;"></div>
       <?php $geoBarId = 'cmp-geo-bar'; require __DIR__ . '/partials/geo_bar.php'; ?>
       <div class="hint" style="margin-top:8px;" id="stage-hint">Modalità <strong>Annota</strong>: trascina per disegnare un&rsquo;annotazione. Modalità <strong>Sposta</strong>: trascina per spostare l'immagine quando sei ingrandito. Rotellina del mouse per zoomare (o i pulsanti +/−).</div>

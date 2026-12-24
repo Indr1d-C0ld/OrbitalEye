@@ -1123,6 +1123,52 @@
     disappeared: { label: 'sparito', sign: '−', color: '#ff3d5a' },
     unchanged: { label: 'rimasto', sign: '=', color: '#9aa4b2' },
   };
+  // Bruciato, vegetazione e acqua in ettari (vedi IndexChange.php).
+  function indexSize(o) {
+    return o.area_m2 == null ? (o.share * 100).toFixed(1).replace('.', ',') + '%'
+      : o.area_m2 >= 10000 ? (o.area_m2 / 10000).toLocaleString('it-IT', { maximumFractionDigits: o.area_m2 >= 1e6 ? 0 : 1 }) + ' ha'
+        : Math.round(o.area_m2).toLocaleString('it-IT') + ' m²';
+  }
+  /** Colori delle mappe degli indici: gli stessi di index_change.py. */
+  function indexLegend(view) {
+    const ix = (state.currentComparison && state.currentComparison.stats.indices) || {};
+    let keys = [];
+    if (view === 'burn_change' && ix.burn) {
+      keys = ix.burn.classes.filter((c) => c.color).map((c) => [c.color, c.label, c]);
+    } else if (view === 'vegetation_change' && ix.vegetation) {
+      keys = [['#e63c3c', 'Persa', ix.vegetation.lost], ['#46c850', 'Cresciuta', ix.vegetation.grown]];
+    } else if (view === 'water_change' && ix.water) {
+      keys = [['#00c8ff', 'Comparsa', ix.water.appeared], ['#dc7828', 'Ritirata', ix.water.receded], ['#285a96', 'In entrambe le riprese']];
+    }
+    const box = $('#stage-legend');
+    box.style.display = keys.length ? '' : 'none';
+    box.textContent = '';
+    if (keys.length) keys.push(['#464646', 'Escluso (nuvole, neve, senza dati)']);
+    keys.forEach(([color, label, area]) => {
+      const item = box.appendChild(document.createElement('span'));
+      item.className = 'item';
+      const key = item.appendChild(document.createElement('span'));
+      key.className = 'key key-box';
+      key.style.background = color;
+      item.append(`${label}${area ? ' ' + indexSize(area) : ''}`);
+    });
+  }
+  function indexTiles(ix) {
+    if (!ix) return '';
+    const size = indexSize;
+    const tile = (value, label, tip) => `<div class="stat-tile" title="${esc(tip)}"><div class="value" style="font-size:16px;">${esc(value)}</div><div class="label">${esc(label)}</div></div>`;
+    let out = '';
+    if (ix.burn) {
+      const detail = ix.burn.classes.filter((c) => c.key !== 'unburned' && c.key !== 'regrowth').map((c) => c.label + ' ' + size(c)).join(', ');
+      out += tile(size(ix.burn.burned), 'Bruciato', 'Superficie con dNBR di almeno 0,27 (gravità medio-bassa o più). ' + detail + '.');
+    }
+    if (ix.vegetation) out += tile('−' + size(ix.vegetation.lost) + ' / +' + size(ix.vegetation.grown), 'Vegetazione', 'Superficie dove l\'NDVI è sceso o salito di almeno 0,2.');
+    if (ix.water) out += tile('+' + size(ix.water.appeared) + ' / −' + size(ix.water.receded), 'Acqua', 'Superficie d\'acqua comparsa e ritirata (NDWI).');
+    if (ix.snow && ix.snow.share >= 0.005) out += tile(size(ix.snow), 'Neve esclusa', 'Parte dell\'area con neve in una delle due riprese: sotto non si vede, e il disgelo sembrerebbe un incendio.');
+    if (ix.reversed) out += tile('B → A', 'Verso di bruciato, vegetazione, acqua', 'La ripresa B è più vecchia della A: queste superfici dicono che cosa è cambiato da B ad A, in ordine di tempo.');
+    return out;
+  }
+
   function objectsTile(objects) {
     if (!objects) return '';
     if (!objects.available) {
@@ -1290,7 +1336,10 @@
       ${methodTile(result.params)}
       ${cloudTile(s)}
       ${objectsTile(result.objects)}
+      ${indexTiles(s.indices)}
     `;
+    // Le viste dalle bande esistono solo fra due riprese Sentinel-2 che le hanno.
+    $$('#results-panel [data-needs-view]').forEach((el) => { el.style.display = result.urls[el.dataset.needsView] ? '' : 'none'; });
     const relWarn = $('#cmp-reliability-warning');
     if (relWarn) {
       const notes = reliabilityNotes(result);
@@ -1768,6 +1817,7 @@
     const framing = activeZoom.getView();
     applyAspect($('#stage-img'), state.currentComparison.captureAId);
     $$('.view-tab-btn').forEach((b) => b.classList.toggle('active', b.dataset.view === view));
+    indexLegend(view);
 
     const single = $('#stage-single');
     const swipe = $('#stage-ab');
@@ -1838,7 +1888,7 @@
         // "Contorni") non hanno l'immagine corrispondente: avvisa invece di
         // tornare in silenzio sull'overlay, che da fuori sembra un bottone
         // rotto piuttosto che un limite dei dati salvati in precedenza.
-        const labels = { overlay: 'Overlay differenze', heatmap: 'Heatmap', mask: 'Maschera', edges: 'Contorni' };
+        const labels = { overlay: 'Overlay differenze', heatmap: 'Heatmap', mask: 'Maschera', edges: 'Contorni', burn_change: 'Bruciato', vegetation_change: 'Vegetazione', water_change: 'Acqua' };
         alert(`Questo confronto è stato salvato prima che la vista "${labels[view] || view}" fosse disponibile, quindi non è mai stata generata per lui. Riesegui il confronto (stessi parametri o nuovi) per ottenerla.`);
         setView('overlay');
         return;
@@ -2478,20 +2528,55 @@
     });
   })();
 
-  // ---------- Indici spettrali (NDVI / falso colore infrarosso) ----------
-  // Disponibili solo per riprese Sentinel Hub scaricate con la banda NIR in
-  // coppia (vedi fetch_red_nir lato servizio Python); i pulsanti sulla scheda
-  // ripresa compaiono solo quando meta_json.nir_relative_path è presente.
+  // ---------- Indici spettrali, falsi colori, fuochi ----------
+  // Disponibili solo per riprese Sentinel-2 scaricate con le bande in più
+  // (vedi fetch_red_nir e fetch_swir lato servizio Python); i pulsanti sulla
+  // scheda ripresa compaiono solo per le bande presenti.
   (function setupSpectralPanel() {
     const panel = $('#spectral-panel');
     if (!panel) return;
 
-    const TITLES = { ndvi: 'NDVI (vigore vegetazione)', ndwi: 'NDWI (corpi d\'acqua)', false_color_ir: 'Falso colore infrarosso' };
+    const TITLES = {
+      ndvi: 'NDVI (vigore vegetazione)', ndwi: 'NDWI (corpi d\'acqua)', false_color_ir: 'Falso colore infrarosso',
+      swir: 'Falso colore a onde corte', fire: 'Fuochi attivi', nbr: 'NBR (terreno bruciato)', ndmi: 'NDMI (umidità della vegetazione)',
+    };
     const HINTS = {
       ndvi: 'Verde = vegetazione densa/in salute, giallo/bruno = vegetazione scarsa o assente (suolo nudo, superfici artificiali, acqua).',
       ndwi: 'Blu = acqua, bruno/grigio = terra/vegetazione: utile per individuare corpi d\'acqua o allagamenti a colpo d\'occhio, invece di dedurli per esclusione dalla sola mappa NDVI.',
       false_color_ir: 'La vegetazione viva appare in rosso acceso (riflette molto il vicino infrarosso): utile per distinguere vegetazione reale da superfici solo apparentemente verdi, o viceversa.',
+      swir: 'Bande a onde corte e infrarosso: il fumo diventa quasi trasparente, i fuochi sono arancio e gialli, il terreno bruciato di recente è rosso-bruno, la vegetazione verde, l\'acqua nera.',
+      fire: 'In ciano il contorno dei punti roventi al momento del passaggio, sul falso colore a onde corte. Lo stesso segnale viene da incendi, torce di gas, altiforni e lava; tetti metallici molto riflettenti possono dare falsi allarmi isolati. Il passaggio è a metà mattina: un fuoco notturno non si vede.',
+      nbr: 'Verde = vegetazione sana, giallo e arancio = rada o secca, rosso-bruno = bruciata o suolo nudo; grigio-blu = acqua o ombra piena, dove l\'indice non vale. Un solo passaggio non distingue il bruciato dal terreno arato: per misurarlo confronta un prima e un dopo.',
+      ndmi: 'Blu = vegetazione ricca d\'acqua, bianco = intermedia, bruno = secca o suolo nudo: irrigazione, siccità, stress delle piante.',
     };
+
+    // Elenco dei fuochi trovati, con le coordinate da copiare.
+    function renderFire(fire) {
+      const box = $('#spectral-fire');
+      box.style.display = fire ? '' : 'none';
+      if (!fire) return;
+      const area = (m2) => (m2 == null ? '—' : m2 >= 10000 ? (m2 / 10000).toFixed(1).replace('.', ',') + ' ha' : Math.round(m2) + ' m²');
+      if (!fire.groups.length) {
+        box.innerHTML = '<div class="hint">Nessun punto rovente in questa ripresa. Fuochi piccoli, coperti da nuvole o accesi in altre ore non si vedono.</div>';
+        return;
+      }
+      const rows = fire.groups.map((g, i) => {
+        const where = g.lat == null ? '' : g.lat.toFixed(5) + ', ' + g.lon.toFixed(5);
+        return `<tr><td>${i + 1}</td><td>${esc(area(g.area_m2))}</td><td class="mono">${esc(where || '—')}</td>`
+          + `<td>${where ? `<button type="button" class="btn btn-sm" data-copy="${esc(where)}">Copia</button>` : ''}</td></tr>`;
+      });
+      box.innerHTML = `<h3>${fire.total_groups === 1 ? 'Un gruppo di punti roventi' : fire.total_groups + ' gruppi di punti roventi'}, ${esc(area(fire.area_m2))} in tutto${fire.total_groups > fire.groups.length ? ` (qui i ${fire.groups.length} più estesi)` : ''}</h3>`
+        + '<div class="table-responsive"><table><thead><tr><th>#</th><th>Superficie</th><th>Coordinate</th><th></th></tr></thead><tbody>'
+        + rows.join('') + '</tbody></table></div>';
+      box.querySelectorAll('[data-copy]').forEach((b) => b.addEventListener('click', async () => {
+        try {
+          await navigator.clipboard.writeText(b.dataset.copy);
+          b.textContent = 'Copiate';
+        } catch (e) {
+          b.textContent = 'Non copiate';
+        }
+      }));
+    }
 
     window.openSpectralPanel = async function (captureId, mode, label) {
       const capture = window.ORBITALEYE.captures.find((c) => c.id === captureId);
@@ -2508,6 +2593,7 @@
       $('#spectral-img-after').src = '';
       $('#spectral-save-label').value = '';
       $('#spectral-status').textContent = 'Calcolo in corso...';
+      renderFire(null);
       panel.style.display = '';
       panel.scrollIntoView({ behavior: 'smooth', block: 'start' });
 
@@ -2529,6 +2615,7 @@
         if (panel.dataset.reqToken !== reqToken) return; // superata da un'altra apertura
         $('#spectral-img-after').src = data.url + '&_=' + Date.now();
         panel.dataset.relativePath = data.relative_path;
+        renderFire(data.fire);
         $('#spectral-status').textContent = 'Fatto.';
       } catch (err) {
         if (panel.dataset.reqToken === reqToken) $('#spectral-status').textContent = 'Errore: ' + err.message;

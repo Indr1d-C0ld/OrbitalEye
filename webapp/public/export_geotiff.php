@@ -18,7 +18,7 @@ const GEOTIFF_VIEWS = [
     'overlay' => 'differenze sovrapposte',
     'heatmap' => 'mappa di calore',
     'mask' => 'maschera delle differenze',
-];
+] + IndexChange::VIEWS;
 
 $path = null;
 $description = null;

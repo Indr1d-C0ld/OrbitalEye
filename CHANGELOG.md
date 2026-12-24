@@ -4,6 +4,63 @@ Registro delle modifiche sincronizzate dal deployment live a questo repo.
 Ogni voce elenca i file toccati e cosa/perché è cambiato — stesso dettaglio
 riportato nel messaggio del commit corrispondente.
 
+## 2026-12-24 (2) — Sentinel nel tempo
+
+Nessuna libreria nuova; la migrazione del database parte da sola. Le riprese
+Sentinel-2 già in archivio non hanno le onde corte: per bruciato, umidità e
+fuochi vanno scaricate di nuovo.
+
+**Onde corte, fuochi e cambiamenti in ettari.**
+- **python-service/app/core/sentinelhub_client.py**, **app/routers/fetch.py**,
+  **webapp/src/CaptureFetcher.php**, **Capture.php**, **Custody.php**: con ogni
+  passaggio Sentinel-2 si scaricano anche le bande B12, B11 e B8A, con la loro
+  impronta.
+- **app/core/spectral.py**, **api/spectral_view.php**, **study.js**: viste a onde
+  corte, NBR, NDMI e fuochi attivi, con superficie e coordinate dei punti roventi.
+- **app/core/index_change.py** (nuovo), **app/routers/analysis.py**,
+  **webapp/src/IndexChange.php** (nuovo), **ComparisonRunner.php**: nel confronto fra
+  due passaggi, terreno bruciato per classi, vegetazione e acqua, con mappe, legenda e
+  superfici, anche in report, pubblicazioni, GeoTIFF e alert. Nuvole e neve escluse.
+
+**Serie temporali.**
+- **app/core/timeseries.py** (nuovo), **app/routers/monitor.py** (nuovo),
+  **webapp/src/AreaSeries.php** (nuovo), **StudyArea.php** (nuovo),
+  **api/series.php** (nuovo), **migrations/010_sentinel_monitor.sql** (nuovo): media
+  dell'area a ogni passaggio Sentinel-2 e Sentinel-1, calcolata da Copernicus senza
+  scaricare immagini. Nuvole e neve escluse.
+- **webapp/src/SeriesAnomaly.php** (nuovo): valori fuori dall'andamento recente e
+  dalla stagione, confermati dal passaggio dopo.
+- **webapp/cli/run_scheduled_downloads.php**, **ScheduledDownload.php**,
+  **schedules.php**: aggiornamento e alert delle serie sorvegliate.
+
+**Danni agli edifici dal radar.**
+- **app/core/radar_damage.py** (nuovo), **app/core/worldcover.py** (nuovo),
+  **webapp/src/DamageMap.php** (nuovo), **api/damage.php** (nuovo), **GisExport.php**:
+  metodo PWTT sui passaggi Sentinel-1 prima e dopo una data, solo dove ci sono
+  edifici, con un controllo calcolato sui passaggi prima dell'evento e la soglia
+  proposta di conseguenza. KML, GeoJSON e GeoTIFF.
+
+**Pagine e altro.**
+- **webapp/public/sentinel.php** (nuovo), **sentinel.js** (nuovo),
+  **series-chart.js** (nuovo), **study.php**, **style.css**: pagina **Sentinel nel
+  tempo**, con grafici, tabella, CSV e mappa dei danni.
+- **shadow.js**, **analyze.js**, **analyze_capture.php**: l'ora dello scatto dalla
+  direzione di un'ombra.
+- **app/core/quota.py** (nuovo), **webapp/src/CopernicusQuota.php** (nuovo),
+  **settings.php**: unità e richieste Copernicus usate nel mese; stima del costo
+  prima di serie e mappe, tarata sui costi dichiarati dal servizio. Gli indici
+  ottici si chiedono a 16 bit, che costano la metà di quelli a 32.
+- **app/core/sentinelhub_client.py**: dopo "troppe richieste" l'attesa indicata da
+  Copernicus è letta in millisecondi, com'è nella sua documentazione; il token si
+  rinnova anche durante le attese lunghe, e oltre il tempo di chi ha chiesto non si
+  consuma altra quota.
+- **webapp/src/Job.php**, **api/jobs.php**, **Study.php**, **StorageMaintenance.php**:
+  serie e mappe dei danni come lavori in background, file tolti con lo studio.
+- **webapp/tests/**, **python-service/tests/**: test su serie, anomalie, danni,
+  onde corte, ombre e grafici; gli evalscript inviati a Copernicus girano davvero
+  nei test, con Node.
+- **README.md**, **docs/img/**: guida e schermate delle nuove funzioni.
+
 ## 2026-12-24 — Strumenti da analista
 
 Dopo l'aggiornamento serve la libreria `rasterio` nell'ambiente Python

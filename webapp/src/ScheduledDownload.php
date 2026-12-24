@@ -207,12 +207,14 @@ final class ScheduledDownload
     }
 
     /**
-     * Ultimo giro del cron (UTC), se ci sono pianificazioni attive e non passa
+     * Ultimo giro del cron (UTC), se ci sono pianificazioni o serie sorvegliate e non passa
      * da più di 26 ore: senza cron la sorveglianza è ferma e niente lo diceva.
      */
     public static function stalledSince(): ?string
     {
-        $row = Database::get()->query('SELECT COUNT(*) AS n, MAX(COALESCE(last_run_at, created_at)) AS last FROM scheduled_downloads WHERE is_active = 1')->fetch();
+        $row = Database::get()->query('SELECT COUNT(*) AS n, MAX(last) AS last FROM (
+            SELECT COALESCE(last_run_at, created_at) AS last FROM scheduled_downloads WHERE is_active = 1
+            UNION ALL SELECT created_at FROM area_series WHERE watch = 1)')->fetch();
         if (!(int) $row['n']) {
             return null;
         }

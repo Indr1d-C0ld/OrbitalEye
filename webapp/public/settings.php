@@ -172,6 +172,9 @@ require __DIR__ . '/partials/nav.php';
       </div>
       <button class="btn btn-primary" type="submit">Salva credenziali</button>
     </form>
+    <?php if ($quota = CopernicusQuota::usage()): ?>
+      <p class="hint"><?= e(CopernicusQuota::text($quota)) ?>. <span class="info-tip" tabindex="0" data-tip="Quota del piano gratuito, che si azzera a inizio mese. Conta solo le richieste di OrbitalEye: se usi lo stesso account anche altrove, il consumo vero è più alto.">?</span></p>
+    <?php endif; ?>
   </div>
 
   <div class="panel">

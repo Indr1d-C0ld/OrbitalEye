@@ -64,13 +64,25 @@ Uno studio dimostrativo su Roswell Air Center (Nuovo Messico, USA), uno scalo ci
 
 ![Storico dell'area: grafico e tabella dei conteggi dal 2016 al 2024](docs/img/storico-area.png)
 
-*Immagini: USDA Farm Service Agency, National Agriculture Imagery Program (NAIP), di [pubblico dominio](https://www.usgs.gov/centers/eros/science/usgs-eros-archive-aerial-photography-national-agriculture-imagery-program-naip), prese dai tasselli del [Planetary Computer](https://planetarycomputer.microsoft.com/dataset/naip) con una [fonte personale](#fonti-personali-tasselli-wms-e-wmts). Non sono riprese Esri, i cui termini chiedono un permesso per la pubblicazione (vedi [Pubblicare le immagini](#pubblicare-le-immagini-termini-duso-e-attribuzione)).*
+**Sentinel nel tempo.** Tre anni di passaggi Sentinel-2 su un crinale sopra Topanga, in California: vegetazione, terreno bruciato e umidità restano nella fascia attesa fino al 12 gennaio 2025, il primo passaggio sereno dopo l'incendio di Palisades. È l'unico evento segnalato.
+
+![Serie temporali di NDVI, NBR, NDMI e acqua con la fascia attesa e i passaggi fuori dall'atteso](docs/img/serie-sentinel.jpg)
+
+**Terreno bruciato, in ettari.** Lo stesso incendio nel confronto fra il passaggio del 2 e quello del 12 gennaio 2025, per classi di gravità.
+
+![Mappa del terreno bruciato fra due passaggi Sentinel-2, dal giallo della gravità bassa al viola della gravità alta](docs/img/bruciato.jpg)
+
+**Danni agli edifici dal radar.** Antakya (Turchia) dopo il terremoto del 6 febbraio 2023, da 101 passaggi Sentinel-1. Il controllo dice quanto lo stesso calcolo segnava già prima del terremoto: il 5,6% del costruito, contro l'81% dopo.
+
+![Mappa dei danni di Antakya dal radar, con la superficie cambiata, il controllo e la soglia](docs/img/danni-radar.jpg)
+
+*Aerei: USDA Farm Service Agency, National Agriculture Imagery Program (NAIP), di [pubblico dominio](https://www.usgs.gov/centers/eros/science/usgs-eros-archive-aerial-photography-national-agriculture-imagery-program-naip), prese dai tasselli del [Planetary Computer](https://planetarycomputer.microsoft.com/dataset/naip) con una [fonte personale](#fonti-personali-tasselli-wms-e-wmts). Non sono riprese Esri, i cui termini chiedono un permesso per la pubblicazione (vedi [Pubblicare le immagini](#pubblicare-le-immagini-termini-duso-e-attribuzione)). Sentinel: contiene dati Copernicus Sentinel modificati 2022–2026; edificato © ESA WorldCover 2021, che contiene dati Copernicus Sentinel modificati (2021) elaborati dal consorzio ESA WorldCover, CC BY 4.0.*
 
 ## Caratteristiche
 
 **Acquisizione riprese**
 - Caricamento manuale di immagini da qualunque fonte tu sia autorizzato a usare offline
-- Fetch automatico da **Copernicus** — **Sentinel-2** ottico (~10 m/pixel, con coppia Rosso+NIR scaricata a parte per gli indici spettrali) e **Sentinel-1** radar SAR (vede di notte e attraverso le nuvole) — e da **Esri World Imagery** (risoluzione spesso sub-metrica; retry automatico a risoluzione ridotta contro il limite di complessità del servizio) tramite le rispettive API ufficiali
+- Fetch automatico da **Copernicus** — **Sentinel-2** ottico (~10 m/pixel, con le bande rossa, infrarossa e a onde corte scaricate a parte per gli indici spettrali) e **Sentinel-1** radar SAR (vede di notte e attraverso le nuvole) — e da **Esri World Imagery** (risoluzione spesso sub-metrica; retry automatico a risoluzione ridotta contro il limite di complessità del servizio) tramite le rispettive API ufficiali
 - **Ogni ripresa Copernicus è un singolo passaggio con data e ora certe**: "Cerca passaggi" elenca tutti i passaggi del periodo sull'area con satellite e orbita e, per Sentinel-2, la **nuvolosità sulla sola area di interesse** (non sull'intero tassello di 110 km, che può dire 60% con l'area sgombra o 5% con l'area coperta) e la quota di area coperta. Senza scelta, si scarica il passaggio più recente entro la soglia di nuvole
 - **GeoTIFF**: ortofoto, immagini satellitari acquistate o prodotte da un GIS, fino a 2 GB, in qualunque sistema di coordinate, a 8 o 16 bit o in virgola mobile, con la banda infrarossa se c'è. La copia di lavoro è allineata alle altre riprese; il file consegnato resta com'è, conservato e scaricabile. Vedi [GeoTIFF](#geotiff)
 - **Servizi WMS e WMTS**: basta l'indirizzo di un geoportale (Geoportale Nazionale, IGN, NASA GIBS, ortofoto regionali…), i livelli li elenca il servizio. Anche i livelli con immagini di date diverse, scegliendo la data
@@ -101,8 +113,16 @@ Uno studio dimostrativo su Roswell Air Center (Nuovo Messico, USA), uno scalo ci
 - **Coordinate sotto il puntatore** in gradi decimali, gradi-primi-secondi, UTM o MGRS, copiabili, e **Vai a** una coordinata in qualunque formato, nel visore e nella vista di analisi. Esatte anche sulle riprese ruotate
 - Statistiche: superficie variata (%), numero di regioni e — quando la scala reale è nota — **aree in m²/km²** (totale variato, regione più estesa, area di ogni regione)
 - Regioni di cambiamento rilevate automaticamente, numerate, cliccabili (zoom automatico sulla regione) e convertibili in annotazioni con un click
-- **Indici spettrali** per le riprese Sentinel-2 con banda NIR: NDVI (vegetazione), NDWI (acqua), falso colore infrarosso. La banda NIR è scaricata senza saturazione, così l'NDVI della vegetazione densa non viene compresso
+- **Indici spettrali** per le riprese Sentinel-2: NDVI (vegetazione), NDWI (acqua), falso colore infrarosso e, dalle onde corte, **NBR** (terreno bruciato), **NDMI** (umidità della vegetazione) e falso colore a onde corte, che attraversa il fumo. La banda infrarossa è scaricata senza saturazione, così l'NDVI della vegetazione densa non viene compresso
+- **Fuochi attivi**: punti roventi al momento del passaggio (incendi, torce di gas, altiforni, lava), con superficie e coordinate
+- **Che cosa è cambiato, in ettari**: nel confronto fra due passaggi Sentinel-2, terreno bruciato per classi di gravità, vegetazione persa e cresciuta, acqua comparsa e ritirata, ciascuno con la sua mappa. I numeri entrano in report, pubblicazioni e alert
 - Le zone senza dati delle riprese (trasparenza / `dataMask` Sentinel) sono escluse dal calcolo del cambiamento
+
+**Sentinel nel tempo**
+- **Serie temporali** di un'area o di una zona, fino a cinque anni e senza scaricare immagini: a ogni passaggio vegetazione, bruciato, umidità e acqua da Sentinel-2, eco di edifici e vegetazione da Sentinel-1. Grafici con la fascia attesa, tabella e CSV
+- **Anomalie**: un valore è segnalato quando esce sia dal suo andamento recente sia da quello della stessa stagione negli anni prima, e solo se il passaggio dopo lo conferma. Una serie può essere **sorvegliata**: si aggiorna da sola e genera un alert
+- **Danni agli edifici dal radar**: dopo un terremoto, un'esplosione o un bombardamento, dove l'eco degli edifici è cambiata più di quanto oscillasse nell'anno prima. Vede di notte e attraverso le nuvole. Metodo pubblicato (PWTT), con un **controllo**: lo stesso calcolo sui passaggi prima dell'evento dice quanto di ciò che è segnato è rumore. Mappa, KML, GeoJSON e GeoTIFF
+- **Costi in chiaro**: prima di ogni serie o mappa la stima delle unità Copernicus che userà, e in Impostazioni il consumo del mese. Vedi [Sentinel nel tempo](#sentinel-nel-tempo)
 
 **Vista di analisi ripresa singola**
 - Zoom/pan sincronizzato tra originale e copia di lavoro (rotellina/pulsanti, pinch-to-zoom e trascinamento su touch)
@@ -110,6 +130,7 @@ Uno studio dimostrativo su Roswell Air Center (Nuovo Messico, USA), uno scalo ci
 - **Sovrapposizione immagine** con manipolazione diretta sull'immagine: sposta (corpo), ridimensiona (angoli), inclina/skew (metà lato), ruota (maniglia in alto), opacità (guida in basso), tutte sincronizzate con gli slider; **chroma key** (trasparenza selettiva per colore, con sfumatura ai bordi)
 - **Misurazioni** distanza reale sul terreno (metri/pixel per asse, consapevoli della rotazione dell'area), con etichette, persistenti; calibrazione manuale se manca la scala geografica
 - **Stima altezza da ombra** (elevazione solare + lunghezza dell'ombra): con l'ora dello scatto un valore; senza, l'intervallo per i passaggi possibili dei satelliti ottici, non un numero che sembra esatto
+- **Ora dello scatto dall'ombra**: con la data nota, dalla direzione dell'ombra di un oggetto verticale si ricava l'ora UTC, con il suo margine. Serve per le immagini che dichiarano solo il giorno
 - **Annotazioni vettoriali**: rettangolo, polilinea, poligono (vertici trascinabili), con colore ed etichetta, persistenti
 - **Barra di scala** sovrapposta "come su una cartina": adattiva allo zoom nella vista live, fissa nell'export
 - **Scarica quest'area in dettaglio**: da una ripresa Esri d'insieme, l'area selezionata col ritaglio viene riscaricata alla risoluzione nativa delle immagini indicata dai metadati Esri (spesso 0,3 m), con la stessa rotazione e, per le versioni storiche, la stessa versione dell'archivio
@@ -148,7 +169,7 @@ Uno studio dimostrativo su Roswell Air Center (Nuovo Messico, USA), uno scalo ci
   - **Zone di conteggio**: un rettangolo o un poligono disegnato su una ripresa (▦ nell'elenco delle annotazioni) diventa una zona geografica, per esempio un piazzale, una banchina o un deposito. Lo storico conta gli oggetti al suo interno in ogni ripresa dello studio, anche di altre fonti o rotazioni, e segnala le riprese che coprono la zona solo in parte o per niente.
 
 **Catena di custodia**
-- **Impronta SHA-256** di ogni file, presa quando la ripresa viene salvata; per i GeoTIFF anche del file consegnato, per Sentinel-2 anche della banda infrarossa
+- **Impronta SHA-256** di ogni file, presa quando la ripresa viene salvata; per i GeoTIFF anche del file consegnato, per Sentinel-2 anche delle bande infrarosse
 - **Registro concatenato**: scaricamenti, copie derivate, verifiche, esportazioni ed eliminazioni, con utente e ora. Ogni riga contiene l'impronta della precedente: una riga cambiata o tolta si vede. Il registro resta quando la ripresa viene eliminata, si filtra e si esporta in CSV
 - **Verifica** di una ripresa, di tutto l'archivio o automatica a rotazione (dal cron, ogni ripresa circa una volta al mese); file alterati o mancanti si vedono nel menu
 - **Report con provenienza**: ogni esportazione riporta per ciascuna ripresa fonte, date, area, impronte e il sigillo del registro. Vedi [Catena di custodia](#catena-di-custodia)
@@ -180,9 +201,10 @@ orbitaleye/
 │   └── app/
 │       ├── core/          registrazione, diff, enhancement, rilevamento oggetti, sagoma dei velivoli,
 │       │                   scafo delle navi, vettori della libreria visiva, classificatore dei tipi,
-│       │                   client Copernicus/Esri/Wayback, tasselli e servizi WMS/WMTS, GeoTIFF
+│       │                   client Copernicus/Esri/Wayback, tasselli e servizi WMS/WMTS, GeoTIFF,
+│       │                   serie temporali, danni dal radar, indici e quota Copernicus
 │       └── routers/        /fetch/*, /geo/import, /geo/export, /analysis/compare, /analysis/enhance,
-│                           /analysis/detect
+│                           /analysis/detect, /monitor/*
 │   ├── models/            modelli di rilevamento, libreria visiva e classificatore (non versionati, vedi Installazione)
 │   └── tools/             script di installazione dei modelli e di addestramento del classificatore
 ├── webapp/                 Frontend PHP (autenticazione, libreria, annotazioni, DB SQLite)
@@ -203,7 +225,8 @@ Il webapp PHP e il servizio Python girano sulla stessa macchina e comunicano in 
 
 Le tile satellitari di **Google Maps/Earth non sono scaricabili in blocco** per analisi offline: i relativi Termini di Servizio vietano l'estrazione e l'archiviazione massiva delle tile al di fuori del visualizzatore ufficiale (lo stesso vale, in generale, per lo scraping di tile XYZ grezze da qualunque provider di basemap tramite strumenti di terze parti pensati per aggirare questi limiti). Per questo le fonti **preimpostate** di OrbitalEye sono solo quelle che espongono un **punto di integrazione ufficiale** pensato per richieste programmatiche (per aggiungerne altre sotto la propria responsabilità, vedi [Fonti personali](#fonti-personali-tasselli-wms-e-wmts)):
 
-- **[Copernicus Data Space Ecosystem](https://dataspace.copernicus.eu)** (ESA/UE) — gratuito, richiede un client OAuth gratuito. **Sentinel-2** L2A (ottico, ~10 m/pixel, un passaggio ogni 2–5 giorni, archivio dal 2015) e **Sentinel-1** GRD (radar, ~10 m/pixel, calibrato, ortorettificato sul DEM Copernicus, filtro anti-speckle; archivio dal 2014). Si usano le API Catalog (elenco dei passaggi), Statistical (nuvole sull'area) e Process (scaricamento), tutte con lo stesso client; le ricerche consumano poche unità di elaborazione del piano gratuito.
+- **[Copernicus Data Space Ecosystem](https://dataspace.copernicus.eu)** (ESA/UE) — gratuito, richiede un client OAuth gratuito. **Sentinel-2** L2A (ottico, ~10 m/pixel, un passaggio ogni 2–5 giorni, archivio dal 2015) e **Sentinel-1** GRD (radar, ~10 m/pixel, calibrato, ortorettificato sul DEM Copernicus, filtro anti-speckle; archivio dal 2014). Si usano le API Catalog (elenco dei passaggi), Statistical (nuvole sull'area e serie temporali) e Process (scaricamento), tutte con lo stesso client. Il piano gratuito dà 10.000 unità di elaborazione e 10.000 richieste al mese; le ricerche ne consumano poche, per serie e mappe dei danni vedi [Quanto costa](#sentinel-nel-tempo).
+- **[ESA WorldCover 2021](https://esa-worldcover.org)** — mappa mondiale dell'uso del suolo a 10 m, usata solo per sapere dove ci sono edifici nella mappa dei danni. Si legge la finestra che serve dall'archivio pubblico su Amazon S3 (`esa-worldcover.s3.eu-central-1.amazonaws.com`): quel servizio vede quale zona viene letta. Si può farne a meno togliendo **Solo nelle zone costruite**.
 - **[Esri World Imagery](https://developers.arcgis.com)** — immagine attuale tramite l'operazione REST ufficiale `/export` del MapServer pubblico, risoluzione spesso sub-metrica (varia per zona). Funziona anche senza API key per uso leggero; per un uso sostenuto è consigliato un account ArcGIS Developer gratuito.
 - **[Esri World Imagery Wayback](https://livingatlas.arcgis.com/wayback/)** — versioni storiche del mosaico, dal servizio WMTS che Esri documenta per l'uso in client GIS di terze parti (es. QGIS): per una ripresa si scaricano solo i pochi tasselli che coprono l'area, come fa un client GIS quando esporta una mappa. Valgono gli stessi termini d'uso di World Imagery (vedi sotto).
 
@@ -423,6 +446,44 @@ In **Carica manualmente → Importa un GeoTIFF**. Il file si invia a pezzi, fino
 - **Originale**: resta intero, con la sua impronta SHA-256, e si scarica dalla vista di analisi.
 - **In uscita**: **GeoTIFF** nella vista di analisi e nel menu GIS di un confronto. I pixel non vengono ricampionati; per un'area ruotata la rotazione sta nella georeferenza, che QGIS e gli altri programmi leggono.
 
+### Sentinel nel tempo
+
+Dallo studio, **🛰 Sentinel nel tempo**. Servono le credenziali Copernicus.
+
+**Serie temporali.** Si scelgono l'area dello studio o una zona, il periodo e i sensori. Ogni punto è la media dell'area a un passaggio; i passaggi con troppe nuvole restano fuori, e così i pixel innevati, che somiglierebbero a terreno bruciato.
+
+- **Area**: rende al meglio su una zona omogenea (un bosco, un invaso, un deposito, un campo). Su una città intera i cambiamenti si annullano nella media.
+- **Che cosa ci si aspetta**: la fascia grigia unisce l'andamento degli ultimi passaggi e i valori della stessa stagione negli anni prima. Servono almeno quattro passaggi sereni negli ultimi cento giorni; altrimenti non si giudica.
+- **Sorveglianza**: con **Sorvegliata** la serie si aggiorna ogni due giorni con il cron e avvisa delle anomalie nuove. La sensibilità bassa segnala meno.
+- **Come leggere un'anomalia**: dice che il valore è insolito, non perché. Se nell'area c'è acqua lo segnala, perché il suo livello sposta anche gli altri indici. Provato su dati veri: l'incendio di Palisades è l'unico evento in tre anni; un bosco tranquillo della Foresta Nera non dà nessun allarme in tre anni; un campo di grano segnala crescita, raccolto e cambio di coltura; la riva di un lago artificiale, il livello che sale e scende.
+- **Radar**: ogni orbita è una serie a sé, perché cambia il lato da cui il satellite guarda.
+
+**Danni agli edifici.** Si indica la data dell'evento e si preme **Cerca i passaggi**: compaiono le orbite utilizzabili e il costo, poi si calcola la mappa. Servono almeno due passaggi dopo l'evento sulla stessa orbita, di norma due o tre settimane. Se ne calcola una alla volta, e un'area con un lato sotto i 640 m viene allargata fino a lì.
+
+- **Soglia**: più è alta, meno edifici danneggiati si trovano ma più sono sicuri. Sugli edifici controllati a mano dagli autori del metodo, con 3,3 sono veri 70 danni segnalati su 100 e se ne trovano 82 su 100; con 4 sono 78 e 63.
+- **Controllo**: quanto rumore c'è dipende dal posto e dalla stagione. Ad Antakya la soglia 3,3 segnava un terzo del costruito già prima del terremoto. OrbitalEye ripete il calcolo sugli ultimi passaggi prima dell'evento e propone la prima soglia con cui il rumore è al massimo un decimo di ciò che segna; **Mostra il controllo** lo disegna sulla mappa.
+- **Limiti**: misura un cambiamento, non la causa. Anche demolizioni e cantieri lasciano questo segno. La risoluzione è di 10 m: indica isolati, non singole case.
+
+**Bruciato, vegetazione, acqua.** Nel confronto fra due riprese Sentinel-2 compaiono le viste **🔥 Bruciato**, **🌿 Vegetazione** e **💧 Acqua**, con le superfici e la legenda. Nuvole e neve, in una qualsiasi delle due riprese, restano fuori dal conto. Le classi di gravità sono quelle di Key e Benson usate anche da EFFIS: una prima valutazione, da tarare sul terreno. Le riprese scaricate prima di questa versione non hanno le onde corte: per il bruciato vanno scaricate di nuovo.
+
+**Quanto costa.** Il piano gratuito dà 10.000 unità al mese. Indicativamente:
+
+| Operazione | Unità Copernicus |
+|---|---|
+| Serie Sentinel-2 di tre anni, zona di 1 km² | 9 |
+| Serie Sentinel-2 di tre anni, area grande | 54 |
+| Serie Sentinel-1 di tre anni, zona di 1 km² | da 3 a 18 |
+| Serie Sentinel-1 di tre anni, area grande | da 16 a 95 |
+| Mappa dei danni, 7 × 8 km e tre orbite | 290 |
+
+Il radar varia con il numero di orbite che coprono il posto. Le stime sono state confrontate con i costi dichiarati dal servizio. Il consumo del mese è in **Impostazioni**. Conta solo ciò che chiede OrbitalEye, non altri programmi con lo stesso account.
+
+### Ora dello scatto dall'ombra
+
+Nella vista di analisi, in **Altezza e ora dalle ombre**: si indica la data, si preme **Ricava l'ora da un'ombra** e si traccia l'ombra di un oggetto verticale e sottile, dalla base alla punta. OrbitalEye ricava da che parte era il sole e l'ora UTC corrispondente, con il margine dovuto alla lunghezza dell'ombra, e la usa per le altezze.
+
+Serve una ripresa con la posizione e una data certa. Più l'ombra è lunga, più l'ora è precisa: conviene ripetere con due o tre oggetti. Provato su un'immagine di Antakya con l'ora nota (08:24 UTC): dalla direzione del sole nei metadati si ottiene 08:24, da un'ombra di 15 m tracciata a mano 08:16, con margine fra 08:05 e 08:27.
+
 ### Catena di custodia
 
 Serve a dimostrare che l'immagine di un report è quella acquisita, e quando.
@@ -450,7 +511,7 @@ Serve a dimostrare che l'immagine di un report è quella acquisita, e quando.
 
 Le annotazioni sono forme vettoriali disegnabili a mano — **rettangolo, polilinea, poligono** (vertici trascinabili) — su qualunque vista, con colore, etichetta e note. Sono persistenti e legate alla ripresa/confronto. Le regioni rilevate automaticamente diventano annotazioni con un click ("✎ Annota"), preservando le coordinate esatte del rilevamento.
 
-Nella vista di analisi ripresa singola sono disponibili anche **misurazioni** di distanza reale sul terreno (persistenti, con etichette), la **stima di altezza da ombra** (un intervallo, finché non si indica l'ora dello scatto) e una **barra di scala** sovrapponibile. Un'annotazione si sposta trascinandone il bordo; dentro se ne può disegnare un'altra. Annotazioni, misurazioni e scala possono essere **incorporate a scelta** nelle immagini salvate o condivise.
+Nella vista di analisi ripresa singola sono disponibili anche **misurazioni** di distanza reale sul terreno (persistenti, con etichette), la **stima di altezza da ombra** (un intervallo, finché non si indica l'ora dello scatto, che si può [ricavare dall'ombra](#ora-dello-scatto-dallombra)) e una **barra di scala** sovrapponibile. Un'annotazione si sposta trascinandone il bordo; dentro se ne può disegnare un'altra. Annotazioni, misurazioni e scala possono essere **incorporate a scelta** nelle immagini salvate o condivise.
 
 ### Condivisione ed export
 
@@ -491,7 +552,8 @@ pianificazioni si creano e si gestiscono dall'interfaccia (sezione
 scaricamento di uno studio e pagina **Pianificazioni**). Ogni controllo
 verifica prima se la fonte ha qualcosa di nuovo (catalogo Copernicus,
 metadati Esri) e scarica solo in quel caso: un controllo senza novità costa
-una richiesta leggera e ha esito "niente di nuovo". Lo stesso cron esegue
+una richiesta leggera e ha esito "niente di nuovo". Lo stesso cron aggiorna le
+[serie sorvegliate](#sentinel-nel-tempo) ogni due giorni ed esegue
 anche la **manutenzione dello storage**: le anteprime mai salvate e i resti dei
 confronti interrotti vengono rimossi dopo 48 ore; i confronti riusciti restano
 nella cronologia dello studio finché non li elimini. Lo stesso giro registra le
@@ -572,6 +634,9 @@ cd python-service && venv/bin/python -m unittest discover -s tests -t .
 - [Esri World Street Map](https://www.esri.com/) — tile di navigazione della mappa
 - [Nominatim](https://nominatim.org/) / [OpenStreetMap](https://www.openstreetmap.org/) — ricerca luogo
 - [Copernicus Data Space Ecosystem](https://dataspace.copernicus.eu/) — imagery Sentinel-2 e Sentinel-1
+- [ESA WorldCover 2021](https://esa-worldcover.org/) (CC BY 4.0) — dove ci sono edifici, per la mappa dei danni. © ESA WorldCover project / Contains modified Copernicus Sentinel data (2021) processed by ESA WorldCover consortium
+- [PWTT](https://github.com/oballinger/PWTT) di Ollie Ballinger — metodo della mappa dei danni, riscritto da zero, nessun suo file incluso. "Open Access Battle Damage Detection via Pixel-Wise T-Test on Sentinel-1 Imagery", [arXiv:2405.06323](https://arxiv.org/abs/2405.06323)
+- HOTMAP — condizioni per i fuochi attivi: S. W. Murphy et al., *Remote Sensing of Environment*, 2016, nella forma di G. H. de Almeida Pereira et al., [arXiv:2101.03409](https://arxiv.org/abs/2101.03409)
 - [Esri World Imagery](https://www.esri.com/) e [World Imagery Wayback](https://livingatlas.arcgis.com/wayback/) — imagery satellitare ad alta risoluzione, attuale e storica
 - [MapTilesDownloader](https://github.com/AliFlux/MapTilesDownloader) di Ali Ashraf (MIT) — modello delle fonti a tasselli personali e formati degli archivi importati; funzioni riscritte, nessun suo file incluso
 - [Ultralytics YOLO11](https://docs.ultralytics.com/) — modello di rilevamento orientato (YOLO11s-OBB), licenza AGPL-3.0; non incluso, si installa con `python-service/tools/fetch_detector_model.sh`
@@ -593,6 +658,9 @@ La piattaforma è completa per l'uso previsto. Il registro delle modifiche, con 
 - **Veicoli:** a 0,3–0,5 m/pixel il modello esatto non si riconosce. Le soglie delle classi di lunghezza sono da tarare sulle verifiche.
 - **Sagome dei velivoli:** oltre 0,5 m/pixel apertura e lunghezza possono risultare corte fino al 20%, e a volte scambiate fra loro.
 - **Nuvole:** la maschera c'è solo per i passaggi Sentinel-2 scaricati con questa versione o una successiva; per gli altri il confronto avvisa.
+- **Danni dal radar:** indicano dove guardare, non quali edifici sono crollati. Il metodo tende a segnalare anche attorno ai danni veri; il controllo misura il rumore del posto, non questo effetto.
+- **Fuochi attivi:** solo quelli accesi all'ora del passaggio, a metà mattina, con pixel di 20 m; qualche tetto metallico può dare un falso allarme.
+- **Serie temporali:** la media di un'area nasconde ciò che ne riguarda una piccola parte; dove ci sono acqua e terra insieme anche NDVI e NBR seguono il livello dell'acqua.
 - **Immagini Esri:** alcune basi sono sfocate dal fornitore (per esempio la base navale di Tolone).
 - **GeoTIFF non ortorettificati:** con i soli coefficienti RPC non sono importati, vanno prima ortorettificati in un GIS; con i soli punti di controllo la posizione è approssimata da una trasformazione lineare.
 - **WMS e WMTS:** solo livelli pubblici o con chiave nell'indirizzo, in Web Mercator o in gradi WGS84; i servizi con nome utente e password non sono previsti.

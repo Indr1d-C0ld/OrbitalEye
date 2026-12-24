@@ -1,6 +1,7 @@
 /**
  * Altezza di un oggetto dalla lunghezza della sua ombra e dalla posizione del
- * sole (analyze.js, pannello "Altezza da un'ombra").
+ * sole (analyze.js, pannello "Altezza da un'ombra"), e ora dello scatto dalla
+ * direzione dell'ombra: la data si sa quasi sempre, l'ora quasi mai.
  *
  * L'ora dello scatto è nota solo per i passaggi Sentinel e per chi la scrive a
  * mano: Esri dà soltanto la data. Finché manca, l'altezza è un INTERVALLO, non
@@ -18,10 +19,11 @@ const OrbitalShadow = (() => {
   /** Sotto quest'altezza del sole l'ombra non dà una stima affidabile. */
   const MIN_ELEVATION = 3;
 
-  // Elevazione solare (gradi sull'orizzonte) per lat/lon e istante UTC.
-  // Algoritmo solare semplificato (NOAA), precisione ~0.5° — più che
-  // sufficiente vista l'incertezza intrinseca nel tracciare un'ombra.
-  function solarElevationDeg(lat, lon, date) {
+  // Posizione del sole per lat/lon e istante UTC: elevazione sull'orizzonte e
+  // azimut da nord in senso orario, in gradi. Algoritmo solare semplificato
+  // (NOAA), precisione ~0.5° — più che sufficiente vista l'incertezza
+  // intrinseca nel tracciare un'ombra.
+  function sunPosition(lat, lon, date) {
     const rad = Math.PI / 180;
     const n = date.getTime() / 86400000 + 2440587.5 - 2451545.0; // giorni da J2000
     const L = (280.460 + 0.9856474 * n) % 360;
@@ -34,7 +36,55 @@ const OrbitalShadow = (() => {
     const ha = (gmst * 15 + lon) * rad - ra;
     const latR = lat * rad;
     const sinAlt = Math.sin(latR) * Math.sin(decl) + Math.cos(latR) * Math.cos(decl) * Math.cos(ha);
-    return Math.asin(Math.max(-1, Math.min(1, sinAlt))) / rad;
+    const az = Math.atan2(-Math.cos(decl) * Math.sin(ha), Math.sin(decl) * Math.cos(latR) - Math.cos(decl) * Math.sin(latR) * Math.cos(ha)) / rad;
+    return { elevation: Math.asin(Math.max(-1, Math.min(1, sinAlt))) / rad, azimuth: (az + 360) % 360 };
+  }
+  const solarElevationDeg = (lat, lon, date) => sunPosition(lat, lon, date).elevation;
+
+  /** Differenza fra due direzioni, fra -180 e 180. */
+  const turn = (a, b) => ((a - b + 540) % 360) - 180;
+
+  /**
+   * Quando, in quel giorno, il sole stava nella direzione sunAz (± tolDeg).
+   * L'ombra di un oggetto verticale punta sempre dalla parte opposta al sole,
+   * qualunque sia la sua altezza. Ai tropici le soluzioni possono essere due.
+   *
+   * @return {Array<{time:string, from:string, to:string, solar:number, elevation:number, usual:boolean}>}
+   *   ore UTC "HH:MM"; solar: ora solare media del posto; usual: è un'ora in cui
+   *   passano di norma i satelliti ottici. Le più probabili prima.
+   */
+  function timesFromAzimuth(lat, lon, dateStr, sunAz, tolDeg = 2) {
+    const midnight = /^\d{4}-\d{2}-\d{2}$/.test(dateStr || '') ? new Date(dateStr + 'T00:00:00Z').getTime() : NaN;
+    if (isNaN(midnight) || !isFinite(sunAz)) return [];
+    const at = (min) => new Date(midnight + min * 60e3 - (lon / 15) * 3600e3); // min: minuti solari del posto
+    const clock = (min) => new Date(Math.round(at(min).getTime() / 60e3) * 60e3).toISOString().slice(11, 16);
+    const spans = [];
+    let span = null;
+    for (let min = 0; min < 1440; min++) {
+      const sun = sunPosition(lat, lon, at(min));
+      const off = Math.abs(turn(sun.azimuth, sunAz));
+      if (sun.elevation >= MIN_ELEVATION && off <= tolDeg) {
+        if (!span) spans.push(span = { from: min, to: min, best: min, off });
+        span.to = min;
+        if (off < span.off) Object.assign(span, { best: min, off });
+      } else {
+        span = null;
+      }
+    }
+    return spans.map((s) => ({
+      time: clock(s.best), from: clock(s.from), to: clock(s.to), solar: s.best / 60,
+      elevation: sunPosition(lat, lon, at(s.best)).elevation,
+      usual: s.to / 60 >= PASS_FROM_H && s.from / 60 <= PASS_TO_H,
+    })).sort((a, b) => b.usual - a.usual || Math.abs(a.solar - 10.5) - Math.abs(b.solar - 10.5));
+  }
+
+  /**
+   * Direzione del sole (gradi da nord) da un'ombra tracciata dalla base alla
+   * punta, e incertezza: due pixel ai due capi, più mezzo grado di orientamento.
+   */
+  function sunFromShadow(eastM, northM, lengthPx) {
+    const shadow = (Math.atan2(eastM, northM) * 180) / Math.PI;
+    return { azimuth: (shadow + 540) % 360, tolerance: 0.5 + (Math.atan2(2, Math.max(1, lengthPx)) * 180) / Math.PI };
   }
 
   /**
@@ -104,7 +154,7 @@ const OrbitalShadow = (() => {
     return next ? text.replace(m[0], () => next) : text;
   }
 
-  return { solarElevationDeg, sunRange, heightRange, formatHeight, formatSun, label, relabel, MIN_ELEVATION };
+  return { sunPosition, solarElevationDeg, timesFromAzimuth, sunFromShadow, sunRange, heightRange, formatHeight, formatSun, label, relabel, MIN_ELEVATION };
 })();
 
 if (typeof module !== 'undefined') module.exports = OrbitalShadow;

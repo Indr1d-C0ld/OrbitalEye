@@ -63,6 +63,8 @@ final class Study
         $comparisons->execute([':id' => $id]);
         $results = $comparisons->fetchAll();
 
+        $damage = DamageMap::resultFiles($id);
+
         // Tutte le riprese dello studio spariscono insieme: si passano i
         // rispettivi id come "da ignorare" così un file condiviso fra due
         // riprese dello STESSO studio viene comunque rimosso, mentre resta
@@ -79,6 +81,9 @@ final class Study
         });
         foreach ($results as $row) {
             Comparison::deleteResultFiles($row['result_paths_json']);
+        }
+        foreach ($damage as $paths) {
+            Comparison::deleteResultFiles($paths);
         }
         foreach ($rows as $row) {
             Capture::deleteOwnedFiles($row, $allIds);

@@ -2,14 +2,25 @@
 require __DIR__ . '/../../src/bootstrap.php';
 Auth::requireLogin();
 
+/**
+ * Indici e falsi colori di una ripresa Sentinel-2, dalle bande scaricate con
+ * lei (vedi Capture::bands): POST {capture_id, mode}. Per i fuochi (modalità
+ * "fire") anche posizione e superficie di ogni gruppo di punti roventi.
+ */
 if ($_SERVER['REQUEST_METHOD'] !== 'POST') {
     respond_json(['error' => 'Metodo non consentito'], 405);
 }
 
+// Banda necessaria a ogni modalità.
+const SPECTRAL_MODES = [
+    'ndvi' => 'nir', 'ndwi' => 'nir', 'false_color_ir' => 'nir',
+    'nbr' => 'swir', 'ndmi' => 'swir', 'swir' => 'swir', 'fire' => 'swir',
+];
+
 $body = json_body();
 $captureId = (int) ($body['capture_id'] ?? 0);
 $mode = $body['mode'] ?? 'ndvi';
-if (!in_array($mode, ['ndvi', 'ndwi', 'false_color_ir'], true)) {
+if (!is_string($mode) || !isset(SPECTRAL_MODES[$mode])) {
     respond_json(['error' => 'Modalità non valida'], 400);
 }
 
@@ -18,30 +29,46 @@ if (!$capture) {
     respond_json(['error' => 'Ripresa non trovata'], 404);
 }
 
-$meta = json_decode($capture['meta_json'] ?? '', true);
-$nirPath = is_array($meta) ? ($meta['nir_relative_path'] ?? null) : null;
-if (!$nirPath) {
+$bands = Capture::bands($capture);
+if (empty($bands[SPECTRAL_MODES[$mode]])) {
     respond_json([
-        'error' => 'Questa ripresa non ha la banda NIR disponibile: solo le riprese Sentinel Hub scaricate '
-            . 'da ora in poi la includono automaticamente. Ri-scarica la stessa area/periodo per abilitare NDVI, NDWI e falso colore infrarosso.',
+        'error' => SPECTRAL_MODES[$mode] === 'swir'
+            ? 'Questa ripresa è stata scaricata senza le bande a onde corte: scarica di nuovo lo stesso passaggio per avere bruciato, umidità e fuochi.'
+            : 'Questa ripresa non ha la banda NIR disponibile: solo le riprese Sentinel Hub scaricate '
+                . 'da ora in poi la includono automaticamente. Ri-scarica la stessa area/periodo per abilitare NDVI, NDWI e falso colore infrarosso.',
     ], 400);
 }
 
+$mpp = Capture::resolveMpp($capture);
 try {
-    $client = new PythonServiceClient();
-    $result = $client->post('/analysis/spectral_view', [
-        'true_color_path' => $capture['relative_path'],
-        'nir_red_path' => $nirPath,
+    $result = (new PythonServiceClient())->post('/analysis/spectral_view', [
+        'true_color_path' => $bands['green'],
+        'nir_red_path' => $bands['nir'],
+        'swir_path' => $bands['swir'],
         'mode' => $mode,
         // Guadagno della banda NIR salvata: assente sulle riprese scaricate
         // prima che passasse a 1.0 (il servizio usa allora il valore storico).
-        'nir_gain' => isset($meta['nir_gain']) ? (float) $meta['nir_gain'] : null,
+        'nir_gain' => $bands['nir_gain'],
+        'mpp' => $mpp ? sqrt($mpp['mpp_x'] * $mpp['mpp_y']) : null,
     ]);
 } catch (PythonServiceException $e) {
     respond_json(['error' => $e->getMessage()], 502);
 }
 
+$fire = $result['fire'] ?? null;
+if ($fire) {
+    $geo = Capture::resolveGeoRef($capture);
+    foreach ($fire['groups'] as $i => $g) {
+        [$lon, $lat] = $geo ? Capture::fracToLonLat($geo, (float) $g['fx'], (float) $g['fy']) : [null, null];
+        $fire['groups'][$i] += [
+            'lon' => $lon === null ? null : round($lon, 6),
+            'lat' => $lat === null ? null : round($lat, 6),
+            'area_m2' => $mpp ? round($g['pixels'] * $mpp['mpp_x'] * $mpp['mpp_y']) : null,
+        ];
+    }
+}
 respond_json([
     'relative_path' => $result['relative_path'],
     'url' => storage_url($result['relative_path']),
+    'fire' => $fire,
 ]);

@@ -17,6 +17,7 @@ from concurrent.futures import ThreadPoolExecutor
 
 import requests
 
+from . import quota
 from ..config import settings
 
 _CREDENTIALS_FILE = settings.storage_root / "config" / "sentinelhub_credentials.json"
@@ -81,6 +82,23 @@ function evaluatePixel(sample) {
 }
 """
 
+# Infrarosso a onde corte (SWIR), per aree bruciate, incendi attivi e umidità:
+# R=B12 (2,2 µm), G=B11 (1,6 µm), B=B8A (vicino infrarosso a 20 m, la stessa
+# risoluzione delle altre due: è la banda con cui si calcola l'NBR), A=dataMask.
+# Attraversa il fumo e vede il calore delle fiamme, invisibile nel vero colore.
+_EVALSCRIPT_SWIR = """
+//VERSION=3
+function setup() {
+  return {
+    input: ["B8A", "B11", "B12", "dataMask"],
+    output: { bands: 4 }
+  };
+}
+function evaluatePixel(sample) {
+  return [sample.B12, sample.B11, sample.B8A, sample.dataMask];
+}
+"""
+
 # Guadagno applicato alla coppia Rosso+NIR qui sopra. Era 2.5 come per il
 # vero colore, ma l'uscita è a 8 bit: ogni riflettanza oltre 0.4 saturava a
 # 255 — e il NIR della vegetazione sana sta proprio fra 0.3 e 0.6, così
@@ -90,6 +108,7 @@ function evaluatePixel(sample) {
 # (che combinano questa coppia con il vero colore a guadagno 2.5) possono
 # riportare i due prodotti alla stessa scala anche per file più vecchi.
 RED_NIR_GAIN = 1.0
+SWIR_GAIN = 1.0
 TRUE_COLOR_GAIN = 2.5
 
 _token_cache = {"token": None, "expires_at": 0}
@@ -146,31 +165,52 @@ def _api_url(path: str) -> str:
     return base + path
 
 
-def _post(url: str, payload: dict, timeout: tuple, what: str) -> requests.Response:
-    token = _get_token()
-    for attempt in range(4):
+def _post(url: str, payload: dict, timeout: tuple, what: str, units: float = 0.01,
+          max_wait: float = 10.0, attempts: int = 4, deadline: float | None = None) -> requests.Response:
+    """units: costo stimato, per il contatore della quota (vedi quota.py), se la
+    risposta non lo dichiara. max_wait: attesa massima fra due tentativi quando
+    si supera il limite al minuto; chi fa molte richieste di fila la alza.
+    deadline: istante (time.monotonic) oltre il quale chi ha chiesto non aspetta
+    più: continuare consumerebbe quota per un risultato che nessuno riceve."""
+    def left() -> float:
+        return math.inf if deadline is None else deadline - time.monotonic()
+
+    for attempt in range(attempts):
+        if left() < 5:
+            raise SentinelHubError(f"{what} Copernicus: tempo esaurito.")
+        # A ogni giro: con le attese lunghe il token di prima può essere scaduto.
+        token = _get_token()
         try:
-            resp = requests.post(url, json=payload, headers={"Authorization": f"Bearer {token}"}, timeout=timeout)
+            resp = requests.post(url, json=payload, headers={"Authorization": f"Bearer {token}"},
+                                 timeout=(timeout[0], min(timeout[1], left())))
         except requests.RequestException as e:
             raise SentinelHubError(f"{what} Copernicus non raggiungibile: {e}") from e
         # Limite di frequenza del piano gratuito: si attende e si riprova.
-        if resp.status_code != 429 or attempt == 3:
+        if resp.status_code != 429 or attempt == attempts - 1:
             break
         try:
-            wait = float(resp.headers.get("Retry-After", ""))
+            # In millisecondi, non in secondi come vuole lo standard HTTP
+            # (documentation.dataspace.copernicus.eu, pagina "Rate Limiting").
+            wait = float(resp.headers.get("Retry-After", "")) / 1000
         except ValueError:
             wait = 0
-        time.sleep(min(10.0, max(wait, 1.5 * (attempt + 1))))
+        wait = min(max_wait, max(wait, 1.5 * (attempt + 1)))
+        if wait + 5 > left():
+            break
+        time.sleep(wait)
     if resp.status_code != 200:
         raise SentinelHubError(f"Richiesta {what} fallita: {resp.status_code} {resp.text[:500]}")
+    quota.add(resp.headers.get("x-processingunits-spent"), units)
     return resp
 
 
-def _process_request(evalscript: str, bbox: list, data: dict, width: int, height: int) -> bytes:
+def _process_request(evalscript: str, bbox: list, data: dict, width: int, height: int,
+                     fmt: str = "image/png", units: float | None = None, **post) -> bytes:
     """bbox: [min_lon, min_lat, max_lon, max_lat] in EPSG:4326; data: la
     voce "input.data" del Process API (collezione, filtro temporale,
-    elaborazione). Ritorna i byte PNG — condivisa da tutte le fonti
-    Copernicus, che differiscono solo per collezione e bande richieste."""
+    elaborazione). Ritorna i byte dell'immagine (PNG se non si chiede altro) —
+    condivisa da tutte le fonti Copernicus, che differiscono solo per
+    collezione e bande richieste."""
     payload = {
         "input": {
             "bounds": {
@@ -182,15 +222,15 @@ def _process_request(evalscript: str, bbox: list, data: dict, width: int, height
         "output": {
             "width": width,
             "height": height,
-            "responses": [{"identifier": "default", "format": {"type": "image/png"}}],
+            "responses": [{"identifier": "default", "format": {"type": fmt}}],
         },
         "evalscript": evalscript,
     }
-    # Timeout di lettura contenuto: vero colore + NIR vengono scaricati in
-    # sequenza e l'intera richiesta deve chiudersi entro il timeout con cui il
-    # PHP attende la risposta (vedi CaptureFetcher), altrimenti i file
-    # verrebbero scritti dopo che il PHP ha già rinunciato, restando orfani.
-    return _post(settings.sentinelhub_process_url, payload, (10, 70), "Process API").content
+    # Timeout di lettura contenuto: l'intera richiesta deve chiudersi entro il
+    # tempo per cui il PHP attende la risposta (vedi CaptureFetcher), altrimenti
+    # i file verrebbero scritti dopo che ha già rinunciato, restando orfani.
+    return _post(settings.sentinelhub_process_url, payload, (10, 70), "Process API",
+                 quota.units(width, height, 3) if units is None else units, **post).content
 
 
 def _s2_data(date_from: str, date_to: str, max_cloud_coverage: int, pass_datetime: str | None) -> dict:
@@ -246,6 +286,21 @@ def fetch_red_nir(
                             _s2_data(date_from, date_to, max_cloud_coverage, pass_datetime), width, height)
 
 
+def fetch_swir(
+    bbox: list,
+    date_from: str,
+    date_to: str,
+    width: int = 1024,
+    height: int = 1024,
+    max_cloud_coverage: int = 20,
+    pass_datetime: str | None = None,
+) -> bytes:
+    """Infrarosso a onde corte dello stesso passaggio, sulla stessa griglia del
+    vero colore (le bande sono a 20 m: il servizio le ricampiona)."""
+    return _process_request(_EVALSCRIPT_SWIR, bbox,
+                            _s2_data(date_from, date_to, max_cloud_coverage, pass_datetime), width, height)
+
+
 # ----------------------------------------------------------------------------
 # Sentinel-1 (radar SAR)
 # ----------------------------------------------------------------------------
@@ -292,7 +347,50 @@ def fetch_sentinel1(bbox: list, pass_datetime: str, width: int = 1024, height: i
             "speckleFilter": {"type": "LEE", "windowSizeX": 3, "windowSizeY": 3},
         },
     }
-    return _process_request(_EVALSCRIPT_S1_VV, bbox, data, width, height)
+    return _process_request(_EVALSCRIPT_S1_VV, bbox, data, width, height, units=quota.units(width, height, 1, factor=5))
+
+
+# Un passaggio radar come misura, non come immagine: VV e VH in decibel, a 16
+# bit (0 = senza dati, poi 1/800 di dB per livello da -60 a +20 dB). A 8 bit la
+# risoluzione sarebbe di 0,1 dB, dello stesso ordine delle variazioni cercate.
+S1_DB_MIN = -60.0
+S1_DB_STEP = 1 / 800
+_EVALSCRIPT_S1_DB = """
+//VERSION=3
+function setup() {
+  return { input: ["VV", "VH", "dataMask"], output: { bands: 2, sampleType: "UINT16" } };
+}
+function dn(x) {
+  return Math.max(1, Math.min(65535, Math.round((10 * Math.log(x) / Math.LN10 + 60) * 800)));
+}
+function evaluatePixel(s) {
+  return s.dataMask && s.VV > 0 && s.VH > 0 ? [dn(s.VV), dn(s.VH)] : [0, 0];
+}
+"""
+
+
+def fetch_sentinel1_db(bbox: list, pass_datetime: str, width: int, height: int, deadline: float | None = None) -> bytes:
+    """GeoTIFF a 16 bit con VV e VH di un passaggio (vedi radar_damage.py).
+    Ortorettificato ma senza correzione radiometrica del terreno né filtro: fra
+    passaggi della stessa orbita il terreno pesa sempre allo stesso modo, e
+    senza quelle due elaborazioni la richiesta costa meno della metà."""
+    t = _parse_dt(pass_datetime)
+    data = {
+        "type": "sentinel-1-grd",
+        "dataFilter": {
+            "timeRange": {"from": _iso(t - PASS_WINDOW), "to": _iso(t + PASS_WINDOW)},
+            "acquisitionMode": "IW",
+            "polarization": "DV",
+            "resolution": "HIGH",
+        },
+        "processing": {"backCoeff": "SIGMA0_ELLIPSOID", "orthorectify": True, "demInstance": "COPERNICUS"},
+    }
+    return _process_request(_EVALSCRIPT_S1_DB, bbox, data, width, height, fmt="image/tiff",
+                            units=s1_db_units(width, height), max_wait=60.0, attempts=6, deadline=deadline)
+
+
+def s1_db_units(width: int, height: int) -> float:
+    return quota.units(width, height, 2, factor=2)
 
 
 # ----------------------------------------------------------------------------
@@ -441,10 +539,15 @@ def _aoi_cloud_stats(bbox: list, date_from: str, date_to: str, pick: str = "last
             "timeRange": {"from": f"{date_from}T00:00:00Z", "to": f"{date_to}T23:59:59Z"},
             "aggregationInterval": {"of": "P1D", "lastIntervalBehavior": "SHORTEN"},
             "evalscript": evalscript,
-            **_stats_resolution(bbox),
+            **grid,
         },
     }
-    return _parse_stats(_post(_api_url("/api/v1/statistics"), payload, (10, 90), "Statistical API").json())
+    # Costo stimato: una banda, un passaggio ogni tre giorni circa.
+    grid = _stats_resolution(bbox)
+    size = [max(1, round((bbox[k + 2] - bbox[k]) / grid[r])) for k, r in ((0, "resx"), (1, "resy"))]
+    days = (datetime.strptime(date_to, "%Y-%m-%d") - datetime.strptime(date_from, "%Y-%m-%d")).days + 1
+    units = quota.units(*size, 1, samples=max(1.0, days / 3))
+    return _parse_stats(_post(_api_url("/api/v1/statistics"), payload, (10, 90), "Statistical API", units).json())
 
 
 def _stats_resolution(bbox: list) -> dict:

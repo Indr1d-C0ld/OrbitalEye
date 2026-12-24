@@ -27,6 +27,8 @@ final class Job
             'detail' => fn(array $p, callable $progress) => DetailFetcher::run($p, $progress),
             'import_tiles' => fn(array $p, callable $progress) => TileImporter::run($p, $progress),
             'import_geotiff' => fn(array $p, callable $progress) => GeoTiff::run($p, $progress),
+            'series' => fn(array $p, callable $progress) => AreaSeries::run($p, $progress),
+            'damage' => fn(array $p, callable $progress) => DamageMap::run($p, $progress),
             'verify_custody' => fn(array $p, callable $progress) => Custody::verifyAll($p, $progress),
         ];
     }

@@ -63,10 +63,11 @@ final class StorageMaintenance
             }
         }
 
-        // --- results/ : cartelle senza un confronto nel database ---
+        // --- results/ : cartelle senza un confronto o una mappa dei danni nel database ---
         $usedResultDirs = [];
-        foreach (Database::get()->query('SELECT result_paths_json FROM comparisons')->fetchAll() as $row) {
-            $paths = json_decode($row['result_paths_json'] ?? '', true);
+        $inUse = Database::get()->query('SELECT result_paths_json FROM comparisons')->fetchAll(PDO::FETCH_COLUMN);
+        foreach (array_merge($inUse, DamageMap::resultFiles()) as $json) {
+            $paths = json_decode($json ?? '', true);
             if (!is_array($paths)) {
                 continue;
             }

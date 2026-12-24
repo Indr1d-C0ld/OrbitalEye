@@ -1,15 +1,20 @@
+import logging
+from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime
 
 from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel, Field
 
 from ..config import settings
+from ..core import quota
 from ..core.esri_client import EsriError, fetch_world_imagery
 from ..core.sentinelhub_client import (
     RED_NIR_GAIN,
+    SWIR_GAIN,
     SentinelHubError,
     fetch_red_nir,
     fetch_sentinel1,
+    fetch_swir,
     fetch_true_color,
     search_sentinel1,
     search_sentinel2,
@@ -19,6 +24,8 @@ from ..core.tiles_client import MAX_ZOOM, TilesError, fetch_tiles, import_archiv
 from ..core.wayback_client import WaybackError, fetch_wayback
 from ..core.utils import new_id, safe_storage_path
 from ..deps import require_service_key
+
+logger = logging.getLogger(__name__)
 
 router = APIRouter(prefix="/fetch", tags=["fetch"], dependencies=[Depends(require_service_key)])
 
@@ -37,8 +44,14 @@ class SentinelHubFetchRequest(BaseModel):
 
 @router.post("/sentinelhub")
 def fetch_sentinelhub(req: SentinelHubFetchRequest):
-    try:
-        png_bytes = fetch_true_color(
+    """Vero colore, coppia Rosso+NIR e terna a onde corte dello stesso
+    passaggio, chieste insieme: una dopo l'altra non starebbero nel tempo per
+    cui il PHP attende la risposta. Il vero colore è il prodotto principale; se
+    una delle altre due non arriva la ripresa si salva lo stesso, senza gli
+    indici che ne dipendono (si può sempre riscaricare)."""
+    with ThreadPoolExecutor(max_workers=3) as pool:
+        jobs = {name: pool.submit(
+            fetch,
             bbox=req.bbox,
             date_from=req.date_from,
             date_to=req.date_to,
@@ -46,7 +59,9 @@ def fetch_sentinelhub(req: SentinelHubFetchRequest):
             height=req.height,
             max_cloud_coverage=req.max_cloud_coverage,
             pass_datetime=req.pass_datetime,
-        )
+        ) for name, fetch in (("tc", fetch_true_color), ("nir", fetch_red_nir), ("swir", fetch_swir))}
+    try:
+        png_bytes = jobs["tc"].result()
     except SentinelHubError as e:
         raise HTTPException(status_code=502, detail=str(e))
 
@@ -55,32 +70,19 @@ def fetch_sentinelhub(req: SentinelHubFetchRequest):
     path = settings.raw_dir / filename
     path.write_bytes(png_bytes)
 
-    # Scarica anche la coppia Rosso+NIR in aggiunta al vero colore, per
-    # abilitare NDVI/falso colore infrarosso su questa ripresa (vedi
-    # /analysis/spectral_view). Un fallimento qui (es. banda momentaneamente
-    # non disponibile) non deve bloccare il download del vero colore, che
-    # resta comunque il prodotto principale: si ignora e basta, l'utente può
-    # sempre ri-scaricare più tardi per riprovare ad ottenere anche la banda NIR.
-    nir_relative_path = None
-    try:
-        nir_bytes = fetch_red_nir(
-            bbox=req.bbox,
-            date_from=req.date_from,
-            date_to=req.date_to,
-            width=req.width,
-            height=req.height,
-            max_cloud_coverage=req.max_cloud_coverage,
-            pass_datetime=req.pass_datetime,
-        )
-        nir_filename = f"{file_id}_nir.png"
-        (settings.raw_dir / nir_filename).write_bytes(nir_bytes)
-        nir_relative_path = f"raw/{nir_filename}"
-    except Exception:
-        # Qualunque errore (non solo SentinelHubError: anche un timeout o una
-        # risposta inattesa) sulla sola banda NIR non deve far fallire un
-        # download il cui prodotto principale è già stato scritto su disco —
-        # altrimenti quel file resterebbe orfano, non registrato da nessuno.
-        nir_relative_path = None
+    def extra(name: str) -> str | None:
+        # Qualunque errore, non solo SentinelHubError: il file principale è già
+        # scritto, e fallire adesso lo lascerebbe orfano.
+        try:
+            data = jobs[name].result()
+            (settings.raw_dir / f"{file_id}_{name}.png").write_bytes(data)
+            return f"raw/{file_id}_{name}.png"
+        except Exception as e:
+            logger.warning("Bande %s non scaricate: %s", name, e)
+            return None
+
+    nir_relative_path = extra("nir")
+    swir_relative_path = extra("swir")
 
     return {
         "id": file_id,
@@ -88,6 +90,8 @@ def fetch_sentinelhub(req: SentinelHubFetchRequest):
         "relative_path": f"raw/{filename}",
         "nir_relative_path": nir_relative_path,
         "nir_gain": RED_NIR_GAIN if nir_relative_path else None,
+        "swir_relative_path": swir_relative_path,
+        "swir_gain": SWIR_GAIN if swir_relative_path else None,
         "source": "sentinel-2-l2a",
         "bbox": req.bbox,
         "date_from": req.date_from,
@@ -256,6 +260,12 @@ def import_tile_archive(req: TilesImportRequest):
     except (TilesError, ValueError, OSError) as e:
         raise HTTPException(status_code=400, detail=str(e))
     return _store_tile_image(result)
+
+
+@router.post("/usage")
+def copernicus_usage():
+    """Quota Copernicus usata da OrbitalEye nel mese (vedi quota.py)."""
+    return quota.usage()
 
 
 class CatalogRequest(BaseModel):

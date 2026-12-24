@@ -69,6 +69,9 @@ final class ExportBuilder
             'heatmap' => '05_risultato_heatmap.jpg',
             'mask' => '06_risultato_maschera.png',
             'edges' => '07_risultato_contorni.jpg',
+            'burn_change' => '10_bruciato.png',
+            'vegetation_change' => '11_vegetazione.png',
+            'water_change' => '12_acqua.png',
         ];
 
         $files = [];
@@ -93,6 +96,9 @@ final class ExportBuilder
         if (!empty($resultPaths['heatmap'])) $add('heatmap', $resultPaths['heatmap']);
         if (!empty($resultPaths['mask'])) $add('mask', $resultPaths['mask']);
         if (!empty($resultPaths['edges'])) $add('edges', $resultPaths['edges']);
+        foreach (array_keys(IndexChange::VIEWS) as $view) {
+            if (!empty($resultPaths[$view])) $add($view, $resultPaths[$view]);
+        }
 
         $data = [
             'study' => $study,
@@ -343,6 +349,19 @@ final class ExportBuilder
         // Tutte le immagini del report sono nella griglia della ripresa A.
         $imgStyle = ($css = Capture::displayStyle($capA)) !== '' ? ' style="' . $e($css) . '"' : '';
 
+        $indicesHtml = '';
+        if ($indexRows = IndexChange::rows($stats['indices'] ?? null)) {
+            $indicesHtml = '<h2>Bruciato, vegetazione, acqua</h2><div class="panel">'
+                . implode('', array_map(fn($r) => '<div class="kv"><span>' . $e($r[0]) . '</span><span>' . $e($r[1]) . '</span></div>', $indexRows))
+                . '<p class="muted">Misure dalle bande Sentinel-2 (soglie di Key e Benson per il bruciato), senza verifica sul terreno: raccolti, arature e siccità possono dare lo stesso segnale.</p></div><div class="imgs">';
+            foreach (IndexChange::VIEWS as $view => $caption) {
+                if (in_array($zipNames[$view], array_column($d['package'], 'name'), true)) {
+                    $indicesHtml .= "<figure><img{$imgStyle} src=\"{$zipNames[$view]}\" alt=\"\"><figcaption>{$e(ucfirst($caption))}</figcaption></figure>";
+                }
+            }
+            $indicesHtml .= '</div>';
+        }
+
         return <<<HTML
 <!doctype html>
 <html lang="it">
@@ -429,6 +448,8 @@ final class ExportBuilder
     <figure><img{$imgStyle} src="{$zipNames['capture_a']}" alt="Prima"><figcaption>Originale A — prima</figcaption></figure>
     <figure><img{$imgStyle} src="{$zipNames['aligned_b']}" alt="Dopo (allineata)"><figcaption>Originale B — dopo (allineata su A)</figcaption></figure>
   </div>
+
+  {$indicesHtml}
 
   {$objectsHtml}
 

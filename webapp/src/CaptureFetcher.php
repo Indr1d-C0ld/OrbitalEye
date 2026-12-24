@@ -195,13 +195,17 @@ final class CaptureFetcher
                 try {
                     // Sentinel Hub copre sempre esattamente la bbox richiesta.
                     $result = self::rotated($result, $fetchBbox, $rect, $rotation);
-                    if (!empty($result['nir_relative_path'])) {
-                        $nir = $result['nir_relative_path'];
-                        $result['nir_relative_path'] = self::applyRotationToStoredImage($nir, $fetchBbox, $rect, $rotation)['relative_path'];
-                        $result['original']['nir_relative_path'] = $nir;
+                    foreach (['nir_relative_path', 'swir_relative_path'] as $band) {
+                        if (!empty($result[$band])) {
+                            $fetched = $result[$band];
+                            $result[$band] = self::applyRotationToStoredImage($fetched, $fetchBbox, $rect, $rotation)['relative_path'];
+                            $result['original'][$band] = $fetched;
+                        }
                     }
                 } catch (Throwable $e) {
-                    self::discardFiles([$result['relative_path'] ?? null, $result['nir_relative_path'] ?? null, $result['original']['relative_path'] ?? null]);
+                    foreach ([$result, $result['original'] ?? []] as $files) {
+                        self::discardFiles([$files['relative_path'] ?? null, $files['nir_relative_path'] ?? null, $files['swir_relative_path'] ?? null]);
+                    }
                     throw new CaptureFetchException('Ripresa scaricata ma ritaglio ruotato fallito: ' . $e->getMessage(), 500, $e);
                 }
             }
@@ -234,6 +238,9 @@ final class CaptureFetcher
                     // Guadagno della coppia Rosso+NIR (vedi sentinelhub_client.py):
                     // serve a NDWI/falso colore per combinarla col vero colore.
                     'nir_gain' => !empty($result['nir_relative_path']) ? ($result['nir_gain'] ?? null) : null,
+                    // Onde corte (B12, B11, B8A) dello stesso passaggio: bruciato,
+                    // umidità, fuochi attivi.
+                    'swir_relative_path' => $result['swir_relative_path'] ?? null,
                     'original' => $result['original'] ?? null,
                     'rotation' => abs($rotation) >= 0.01 ? $rotation : null,
                     'rotation_model' => abs($rotation) >= 0.01 ? ImageRotateCrop::ROTATION_MODEL : null,

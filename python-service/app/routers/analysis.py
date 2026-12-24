@@ -13,6 +13,7 @@ from ..core import embed as embedmod
 from ..core import enhance as enhancemod
 from ..core import hull as hullmod
 from ..core import silhouette as silhouettemod
+from ..core import index_change as indexmod
 from ..core import spectral as spectralmod
 from ..core import typeclass as typeclassmod
 from ..core.registration import frac_homography, register_auto, register_images, register_with_points
@@ -77,6 +78,20 @@ class CompareRequest(BaseModel):
     # (vedi clouds.py): quelle zone si escludono dal confronto.
     cloud_a_path: str | None = None
     cloud_b_path: str | None = None
+    # Bande delle due riprese Sentinel-2 (Rosso+NIR e onde corte): se ci sono
+    # in entrambe si misura anche che cosa è cambiato (vedi index_change.py).
+    nir_a_path: str | None = None
+    nir_b_path: str | None = None
+    swir_a_path: str | None = None
+    swir_b_path: str | None = None
+    nir_a_gain: float | None = Field(None, gt=0)
+    nir_b_gain: float | None = Field(None, gt=0)
+    # Vero colore da cui vengono le bande, se la ripresa confrontata è una sua
+    # copia con altri colori: il verde serve all'indice dell'acqua.
+    green_a_path: str | None = None
+    green_b_path: str | None = None
+    # La ripresa A è la più recente delle due: prima e dopo vanno scambiati.
+    a_is_later: bool = False
     align: bool = True
     diff_method: str = "ssim"  # 'ssim' | 'absdiff' | 'robust'
     # Scala del confronto robusto, in metri (vedi diff.compute_robust_diff).
@@ -116,6 +131,57 @@ def _clear_mask(relative_path: str | None, shape: tuple, mpp: float | None):
     if clear is not None and clear.shape[:2] != shape[:2]:
         clear = cv2.resize(clear, (shape[1], shape[0]), interpolation=cv2.INTER_NEAREST)
     return clear
+
+
+def _band_file(relative_path: str | None):
+    """Bande di una ripresa come immagine BGR, o None se il file non c'è."""
+    if not relative_path:
+        return None
+    try:
+        path = safe_storage_path(relative_path)
+        return load_image(path) if path.is_file() else None
+    except ValueError:
+        return None
+
+
+def _index_change(req: CompareRequest, reg_result, valid_mask: np.ndarray, path_a, path_b) -> dict:
+    """Bruciato, vegetazione e acqua fra due riprese Sentinel-2. Usa i file
+    originali, non quelli con i filtri di miglioramento, che falserebbero gli
+    indici. Un problema qui non deve far perdere il confronto già fatto."""
+    import cv2
+
+    h, w = valid_mask.shape[:2]
+
+    def onto_a(img, is_b: bool):
+        if img is None:
+            return None
+        if is_b and reg_result is not None and reg_result.warp_like is not None:
+            return reg_result.warp_like(img)
+        return cv2.resize(img, (w, h), interpolation=cv2.INTER_NEAREST) if img.shape[:2] != (h, w) else img
+
+    try:
+        bands = {k: _band_file(getattr(req, k)) for k in ("nir_a_path", "nir_b_path", "swir_a_path", "swir_b_path")}
+        if all(bands[f"nir_{s}_path"] is None for s in "ab") or not (
+                (bands["nir_a_path"] is not None and bands["nir_b_path"] is not None)
+                or (bands["swir_a_path"] is not None and bands["swir_b_path"] is not None)):
+            return {"maps": {}, "stats": {}}
+        sides = {}
+        for side, path in (("a", path_a), ("b", path_b)):
+            is_b = side == "b"
+            sides[side] = {
+                "tc": onto_a(green if (green := _band_file(getattr(req, f"green_{side}_path"))) is not None else load_image(path), is_b),
+                "nir": onto_a(bands[f"nir_{side}_path"], is_b),
+                "swir": onto_a(bands[f"swir_{side}_path"], is_b),
+                "nir_gain": getattr(req, f"nir_{side}_gain") or spectralmod.LEGACY_NIR_GAIN,
+            }
+        before, after = (sides["b"], sides["a"]) if req.a_is_later else (sides["a"], sides["b"])
+        out = indexmod.analyse(before, after, valid_mask, req.mpp_x * req.mpp_y if req.mpp_x and req.mpp_y else None)
+        if out["stats"] and req.a_is_later:
+            out["stats"]["reversed"] = True  # da B ad A: chi mostra i numeri deve dirlo
+        return out
+    except Exception:
+        logger.exception("Variazione degli indici non calcolata")
+        return {"maps": {}, "stats": {}}
 
 
 @router.post("/compare")
@@ -245,6 +311,9 @@ def compare(req: CompareRequest):
     stats["cloud_known"] = {"a": clear_a is not None, "b": clear_b is not None}
     if cloud_ratio is not None:
         stats["cloud_excluded_ratio"] = cloud_ratio
+    indices = _index_change(req, reg_result, valid_mask, path_a, path_b)
+    if indices["stats"]:
+        stats["indices"] = indices["stats"]
 
     result_id = new_id()
     result_dir = settings.results_dir / result_id
@@ -263,6 +332,8 @@ def compare(req: CompareRequest):
     save_image(overlay, result_dir / "overlay.jpg", quality=92)
     save_image(heatmap, result_dir / "heatmap.jpg", quality=92)
     save_image(edges, result_dir / "edges.jpg", quality=92)
+    for name, img in indices["maps"].items():
+        save_image(img, result_dir / f"{name}.png")
 
     return {
         "result_id": result_id,
@@ -273,6 +344,7 @@ def compare(req: CompareRequest):
             "overlay": f"results/{result_id}/overlay.jpg",
             "heatmap": f"results/{result_id}/heatmap.jpg",
             "edges": f"results/{result_id}/edges.jpg",
+            **{name: f"results/{result_id}/{name}.png" for name in indices["maps"]},
         },
         "registration": {
             "method": reg_method,
@@ -350,51 +422,88 @@ def register_manual(req: RegisterManualRequest):
 
 class SpectralViewRequest(BaseModel):
     true_color_path: str
-    nir_red_path: str
-    mode: str = "ndvi"  # 'ndvi' | 'ndwi' | 'false_color_ir'
+    nir_red_path: str | None = None
+    mode: str = "ndvi"  # una di SPECTRAL_MODES
+    # Terna a onde corte (B12, B11, B8A), per nbr, ndmi, swir e fire.
+    swir_path: str | None = None
+    # Metri per pixel della ripresa, per misurare i punti di fuoco.
+    mpp: float | None = Field(None, gt=0)
     # Guadagno con cui è stata salvata la coppia Rosso+NIR (metadati della
     # ripresa). Assente per le riprese scaricate prima che diventasse 1.0.
     nir_gain: float | None = None
 
 
+# Indici sulla coppia Rosso+NIR e quelli sulla terna a onde corte.
+NIR_MODES = ("ndvi", "ndwi", "false_color_ir")
+SWIR_MODES = ("nbr", "ndmi", "swir", "fire")
+
+
 @router.post("/spectral_view")
 def spectral_view(req: SpectralViewRequest):
-    """Genera NDVI/NDWI (colorizzati) o falso colore infrarosso per una
-    ripresa Sentinel Hub che dispone della banda NIR scaricata in coppia
-    (vedi fetch_red_nir in sentinelhub_client.py). Non disponibile per Esri
-    World Imagery o caricamenti manuali, che non hanno mai dati oltre
-    l'RGB."""
-    try:
-        tc_path = safe_storage_path(req.true_color_path)
-        nir_path = safe_storage_path(req.nir_red_path)
-    except ValueError:
-        raise HTTPException(status_code=400, detail="Percorso non valido")
-    if not tc_path.is_file() or not nir_path.is_file():
-        raise HTTPException(status_code=404, detail="Immagine non trovata (banda NIR mancante per questa ripresa)")
-    if req.mode not in ("ndvi", "ndwi", "false_color_ir"):
+    """Indici colorati e falsi colori di una ripresa Sentinel-2, dalle bande
+    scaricate insieme al vero colore (vedi fetch_red_nir e fetch_swir in
+    sentinelhub_client.py). Esri World Imagery e i caricamenti manuali hanno
+    solo il visibile e non possono averli."""
+    if req.mode not in NIR_MODES + SWIR_MODES:
         raise HTTPException(status_code=400, detail="Modalità non valida")
-
     import cv2
 
-    true_color_img = load_image(tc_path)
-    nir_red_img = load_image(nir_path)
+    needed = {"tc": req.true_color_path}
+    if req.mode in NIR_MODES:
+        needed["nir"] = req.nir_red_path
+    else:
+        needed["swir"] = req.swir_path
+    images = {}
+    for name, relative in needed.items():
+        try:
+            path = safe_storage_path(relative or "")
+        except ValueError:
+            raise HTTPException(status_code=400, detail="Percorso non valido")
+        if not path.is_file():
+            raise HTTPException(status_code=404, detail="Immagine non trovata (bande mancanti per questa ripresa)")
+        images[name] = load_image(path)
+    true_color_img = images["tc"]
     h, w = true_color_img.shape[:2]
-    if nir_red_img.shape[:2] != (h, w):
-        nir_red_img = cv2.resize(nir_red_img, (w, h), interpolation=cv2.INTER_AREA)
+
+    def fit(img):
+        return cv2.resize(img, (w, h), interpolation=cv2.INTER_AREA) if img.shape[:2] != (h, w) else img
 
     nir_gain = req.nir_gain if req.nir_gain and req.nir_gain > 0 else spectralmod.LEGACY_NIR_GAIN
-    if req.mode == "false_color_ir":
-        out = spectralmod.false_color_ir(nir_red_img, true_color_img, nir_gain)
-    elif req.mode == "ndwi":
-        out = spectralmod.colorize_ndwi(spectralmod.compute_ndwi(nir_red_img, true_color_img, nir_gain))
+    extra = {}
+    if req.mode in NIR_MODES:
+        nir_red_img = fit(images["nir"])
+        if req.mode == "false_color_ir":
+            out = spectralmod.false_color_ir(nir_red_img, true_color_img, nir_gain)
+        elif req.mode == "ndwi":
+            out = spectralmod.colorize_ndwi(spectralmod.compute_ndwi(nir_red_img, true_color_img, nir_gain))
+        else:
+            out = spectralmod.colorize_ndvi(spectralmod.compute_ndvi(nir_red_img))
     else:
-        out = spectralmod.colorize_ndvi(spectralmod.compute_ndvi(nir_red_img))
+        swir_img = fit(images["swir"])
+        if req.mode == "nbr":
+            out = spectralmod.colorize_nbr(swir_img)
+        elif req.mode == "ndmi":
+            out = spectralmod.colorize_ndmi(swir_img)
+        else:
+            nir_red_img = _band_file(req.nir_red_path)
+            out = spectralmod.swir_composite(swir_img, None if nir_red_img is None else fit(nir_red_img), true_color_img, nir_gain)
+            if req.mode == "fire":
+                native = 20.0 / req.mpp if req.mpp else 1.0
+                hot = spectralmod.hot_targets(swir_img, native)
+                out = spectralmod.paint_hot(out, hot, native)
+                groups = spectralmod.hot_groups(hot, native)
+                extra["fire"] = {
+                    "pixels": int(hot.sum()),
+                    "area_m2": round(int(hot.sum()) * req.mpp ** 2) if req.mpp else None,
+                    "total_groups": len(groups),
+                    "groups": groups[:30],
+                }
 
     out_id = new_id()
     out_path = settings.processed_dir / f"{out_id}.png"
     save_image(out, out_path)
 
-    return {"relative_path": f"processed/{out_id}.png"}
+    return {"relative_path": f"processed/{out_id}.png", **extra}
 
 
 class DetectRequest(BaseModel):

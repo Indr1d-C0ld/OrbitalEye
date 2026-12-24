@@ -5,10 +5,12 @@ Auth::requireLogin();
 /**
  * Lavori in background (vedi Job):
  *  POST {type, params}      avvia un lavoro ('fetch' | 'compare' | 'detect' |
- *                           'detail' | 'import_tiles' | 'import_geotiff' | 'verify_custody'), con gli stessi
+ *                           'detail' | 'import_tiles' | 'import_geotiff' | 'series' |
+ *                           'damage' | 'verify_custody'), con gli stessi
  *                           parametri delle API dirette (fetch_capture.php,
  *                           compare.php,
- *                           detect.php; per 'detail' vedi DetailFetcher)
+ *                           detect.php; per 'detail' vedi DetailFetcher, per 'series'
+ *                           AreaSeries, per 'damage' DamageMap)
  *  GET  ?id=N               stato, avanzamento, messaggio, risultato o errore
  *  GET  ?study_id=N         lavori ancora in corso di uno studio
  */

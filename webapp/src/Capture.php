@@ -228,7 +228,7 @@ final class Capture
     private static function keepInDerived(array $capture): void
     {
         $meta = json_decode($capture['meta_json'] ?? '', true) ?: [];
-        unset($meta['nir_relative_path'], $meta['original']); // file eliminati con lei
+        unset($meta['nir_relative_path'], $meta['swir_relative_path'], $meta['original']); // file eliminati con lei
         $kept = [
             'label' => $capture['label'], 'source' => $capture['source'], 'capture_date' => $capture['capture_date'],
             'width' => $capture['width'], 'height' => $capture['height'], 'meta' => $meta,
@@ -281,12 +281,30 @@ final class Capture
      */
     public static function cloudPath(array $capture): ?string
     {
+        return self::bands($capture)['nir'] ?? null;
+    }
+
+    /**
+     * Bande scaricate insieme a una ripresa Sentinel-2, sue o della sorgente
+     * se è una copia a immagine intera (un ritaglio non le ha: hanno un'altra
+     * griglia). Null se non ce ne sono.
+     *
+     * @return array{green:?string, nir:?string, nir_gain:?float, swir:?string}|null
+     *   green: il vero colore da cui vengono, prima di eventuali filtri
+     */
+    public static function bands(array $capture): ?array
+    {
         foreach (self::chain($capture) as [$c, $meta]) {
             if (!empty($meta['crop']) || (int) $c['width'] !== (int) $capture['width'] || (int) $c['height'] !== (int) $capture['height']) {
                 return null;
             }
-            if (!empty($meta['nir_relative_path'])) {
-                return (string) $meta['nir_relative_path'];
+            if (!empty($meta['nir_relative_path']) || !empty($meta['swir_relative_path'])) {
+                return [
+                    'green' => $c['relative_path'],
+                    'nir' => isset($meta['nir_relative_path']) ? (string) $meta['nir_relative_path'] : null,
+                    'nir_gain' => isset($meta['nir_gain']) ? (float) $meta['nir_gain'] : null,
+                    'swir' => isset($meta['swir_relative_path']) ? (string) $meta['swir_relative_path'] : null,
+                ];
             }
         }
         return null;
@@ -455,8 +473,8 @@ final class Capture
 
     /**
      * Tutti i file su disco che appartengono a una ripresa: l'immagine
-     * principale, la coppia Rosso+NIR (usata da NDVI/NDWI/falso colore IR) e
-     * gli originali della fonte conservati a parte (vedi Custody::filesOf).
+     * principale, le bande scaricate con lei (Rosso+NIR e onde corte) e gli
+     * originali della fonte conservati a parte (vedi Custody::filesOf).
      * Ciò che non compare qui non viene mai eliminato.
      *
      * @param array $capture Riga della tabella captures.

@@ -3,6 +3,7 @@ require __DIR__ . '/../src/bootstrap.php';
 Auth::requireLogin();
 
 $schedules = ScheduledDownload::allWithStudy();
+$series = AreaSeries::watchedWithStudy();
 
 $pageTitle = 'Pianificazioni';
 $activeNav = 'schedules';
@@ -21,6 +22,29 @@ $stalled = ScheduledDownload::stalledSince();
 <div class="panel">
   <div class="hint">Riepilogo di tutti gli scaricamenti automatici pianificati, di tutti gli studi — stesso controllo (sospendi/riattiva/elimina) disponibile qui che nella sezione scaricamento di ogni singolo studio, ma senza doverli aprire uno per uno per vedere se è tutto a posto.</div>
 </div>
+
+<?php if ($series): ?>
+  <div class="panel">
+    <h2>Serie temporali sorvegliate</h2>
+    <div class="table-responsive">
+    <table>
+      <thead><tr><th></th><th>Studio</th><th>Serie</th><th>Sensori</th><th>Ultima lettura</th><th>Esito</th></tr></thead>
+      <tbody>
+        <?php foreach ($series as $s): ?>
+          <tr>
+            <td><span class="status-dot <?= $s['fail_count'] ? 'bad' : 'ok' ?>"></span></td>
+            <td><a href="study.php?id=<?= $s['study_id'] ?>"><?= e($s['study_title']) ?></a></td>
+            <td><a href="sentinel.php?id=<?= $s['study_id'] ?>&amp;series=<?= $s['id'] ?>"><?= e($s['name']) ?></a></td>
+            <td><?= e(implode(', ', array_map(fn($k) => AreaSeries::SENSORS[$k] ?? $k, $s['sensors']))) ?></td>
+            <td class="hint"><?= $s['updated_at'] ? format_datetime_it($s['updated_at']) : 'mai' ?></td>
+            <td><?php if ($s['last_error']): ?>✕ errore <span class="info-tip" tabindex="0" data-tip="<?= e($s['last_error']) ?>">?</span><br><span class="hint"><?= $s['fail_count'] ?> di fila; riprova da sola</span><?php else: ?>✓ ogni <?= AreaSeries::WATCH_DAYS ?> giorni<?php endif; ?></td>
+          </tr>
+        <?php endforeach; ?>
+      </tbody>
+    </table>
+    </div>
+  </div>
+<?php endif; ?>
 
 <?php if (empty($schedules)): ?>
   <div class="panel">

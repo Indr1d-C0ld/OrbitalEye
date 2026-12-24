@@ -339,7 +339,7 @@ require __DIR__ . '/partials/nav.php';
   </div>
 
   <div style="margin-top:14px; padding-top:12px; border-top:1px solid var(--line);">
-    <h3>Stima altezza da ombra <span class="info-tip" tabindex="0" data-tip="Tecnica IMINT: altezza ≈ lunghezza dell'ombra × tan(elevazione solare). Servono la data e l'ora di acquisizione (UTC) e la posizione (presa dal centro dell'area). Per Esri l'ora non è nota: se la conosci scrivila, altrimenti l'altezza è un intervallo, calcolato per un passaggio fra le 9:30 e le 14 solari del posto, le ore tipiche dei satelliti ottici. Assume terreno pianeggiante e ombra proiettata su piano orizzontale.">?</span></h3>
+    <h3>Altezza e ora dalle ombre <span class="info-tip" tabindex="0" data-tip="Tecnica IMINT: altezza ≈ lunghezza dell'ombra × tan(elevazione solare). Servono la data e l'ora di acquisizione (UTC) e la posizione (presa dal centro dell'area). Per Esri l'ora non è nota: se la conosci scrivila, o ricavala dalla direzione di un'ombra, che punta sempre dalla parte opposta al sole; altrimenti l'altezza è un intervallo, calcolato per un passaggio fra le 9:30 e le 14 solari del posto, le ore tipiche dei satelliti ottici. Assume terreno pianeggiante e ombra proiettata su piano orizzontale.">?</span></h3>
     <div class="grid grid-2" style="margin-bottom:8px;">
       <div class="field">
         <label>Data acquisizione (UTC)</label>
@@ -351,6 +351,7 @@ require __DIR__ . '/partials/nav.php';
       </div>
     </div>
     <button type="button" class="btn btn-primary btn-sm" id="an-shadow-measure-btn">📐 Misura un'ombra</button>
+    <button type="button" class="btn btn-sm" id="an-shadow-time-btn" title="Dalla direzione di un'ombra e dalla data ricava l'ora dello scatto">🕑 Ricava l'ora da un'ombra</button>
     <span class="hint" id="an-shadow-status"></span>
   </div>
 

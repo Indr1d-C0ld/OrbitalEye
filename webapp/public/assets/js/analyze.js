@@ -1571,7 +1571,8 @@
 
   // ---------- Stima altezza da ombra ----------
   // Calcoli in shadow.js: con l'ora ignota l'altezza è un intervallo.
-  let shadowMeasureArmed = false;
+  // La prossima linea tracciata è un'ombra: 'height' (altezza) o 'time' (ora dello scatto).
+  let shadowMeasureArmed = null;
   const shadowDateEl = $('#an-shadow-date');
   const shadowTimeEl = $('#an-shadow-time');
   const shadowElevEl = $('#an-shadow-elev');
@@ -1595,8 +1596,34 @@
   // la prossima misura non deve diventare un'altezza.
   function disarmShadowMeasure() {
     if (!shadowMeasureArmed) return;
-    shadowMeasureArmed = false;
+    shadowMeasureArmed = null;
     shadowStatusEl.textContent = '';
+  }
+  function armShadow(what, hint) {
+    const measBtn = $('#an-mode-toggle .mode-btn[data-mode="measure"]');
+    if (measBtn && mode !== 'measure') measBtn.click();
+    shadowMeasureArmed = what;
+    shadowStatusEl.textContent = hint;
+  }
+  // Ora dello scatto dalla direzione dell'ombra appena tracciata.
+  function shadowTime(x1, y1, x2, y2) {
+    const ll = captureCenterLatLon(), g = CFG.geoAffine;
+    const fx = (x2 - x1) / canvas.width, fy = (y2 - y1) / canvas.height;
+    const { dxPx, dyPx } = pixelDistance(x1, y1, x2, y2);
+    const sun = OrbitalShadow.sunFromShadow((g[1] * fx + g[2] * fy) * Math.cos((ll[0] * Math.PI) / 180), g[4] * fx + g[5] * fy, Math.hypot(dxPx, dyPx));
+    const found = OrbitalShadow.timesFromAzimuth(ll[0], ll[1], shadowDateEl.value, sun.azimuth, sun.tolerance);
+    const where = `Sole a ${sun.azimuth.toFixed(0)}° da nord (± ${sun.tolerance.toFixed(1)}°)`;
+    if (!found.length) {
+      shadowStatusEl.textContent = `${where}: quel giorno il sole non è mai stato lì. Traccia dalla base dell'oggetto alla punta dell'ombra, e controlla la data.`;
+      return;
+    }
+    const best = found[0];
+    shadowTimeEl.value = best.time;
+    refreshShadowElevLabel();
+    shadowStatusEl.textContent = `${where}: scatto verso le ${best.time} UTC, fra le ${best.from} e le ${best.to}.`
+      + found.slice(1).map((s) => ` Possibile anche verso le ${s.time}.`).join('')
+      + (best.usual ? '' : ' È fuori dalle ore in cui passano di solito i satelliti ottici: ricontrolla il verso della linea e la data.')
+      + ' L\'ora è nel campo qui sopra: ripeti con un altro oggetto per conferma, poi misura le altezze.';
   }
   if (shadowDateEl) {
     if (CFG.captureDate && /^\d{4}-\d{2}-\d{2}/.test(CFG.captureDate)) shadowDateEl.value = CFG.captureDate.slice(0, 10);
@@ -1608,10 +1635,12 @@
       if (!captureCenterLatLon()) { shadowStatusEl.textContent = 'Nessuna posizione geografica nota per questa ripresa.'; return; }
       const sun = currentShadowSun();
       if (sun === null || sun[1] < OrbitalShadow.MIN_ELEVATION) { shadowStatusEl.textContent = 'Sole troppo basso o data/ora non valide: l\'ombra non dà una stima affidabile.'; return; }
-      const measBtn = $('#an-mode-toggle .mode-btn[data-mode="measure"]');
-      if (measBtn && mode !== 'measure') measBtn.click();
-      shadowMeasureArmed = true;
-      shadowStatusEl.textContent = 'Traccia la lunghezza dell\'ombra sulla copia di lavoro (dalla base dell\'oggetto alla punta dell\'ombra).';
+      armShadow('height', 'Traccia la lunghezza dell\'ombra sulla copia di lavoro (dalla base dell\'oggetto alla punta dell\'ombra).');
+    });
+    $('#an-shadow-time-btn').addEventListener('click', () => {
+      if (!captureCenterLatLon() || !CFG.geoAffine) { shadowStatusEl.textContent = 'Nessuna posizione geografica nota per questa ripresa.'; return; }
+      if (!shadowDateEl.value) { shadowStatusEl.textContent = 'Indica prima la data di acquisizione.'; return; }
+      armShadow('time', 'Traccia l\'ombra di un oggetto verticale e sottile (palo, antenna, ciminiera, spigolo di un edificio), dalla base alla punta dell\'ombra. Più è lunga, più l\'ora è precisa.');
     });
   }
 
@@ -3046,6 +3075,13 @@
     function finishMeasure(x, y) {
       const pixelLen = Math.hypot(x - startX, y - startY);
       if (pixelLen * scale < 6) { redrawAnnotations(); return; } // a 10× una misura di pochi px canvas è legittima
+      if (shadowMeasureArmed === 'time') {
+        // Serve la direzione, non la lunghezza: la linea non diventa una misura.
+        shadowMeasureArmed = null;
+        shadowTime(startX, startY, x, y);
+        redrawAnnotations();
+        return;
+      }
 
       if (!mppX || !mppY) {
         const known = prompt('Nessuna scala geografica nota per questa ripresa. Indica la lunghezza reale (in metri) di questa linea per calibrare la scala:', '');
@@ -3068,7 +3104,7 @@
       // Modalità ombra→altezza: la linea appena tracciata è la lunghezza
       // dell'ombra; altezza ≈ ombra × tan(elevazione solare).
       if (shadowMeasureArmed) {
-        shadowMeasureArmed = false;
+        shadowMeasureArmed = null;
         const sun = currentShadowSun();
         label = (distanceM && sun && OrbitalShadow.label(distanceM, sun, formatDistance(distanceM))) || '';
         shadowStatusEl.textContent = label
