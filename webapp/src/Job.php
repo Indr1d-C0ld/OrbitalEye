@@ -26,6 +26,8 @@ final class Job
             'detect' => fn(array $p, callable $progress) => ['detection' => Detection::forClient(DetectionRunner::run($p, $progress))],
             'detail' => fn(array $p, callable $progress) => DetailFetcher::run($p, $progress),
             'import_tiles' => fn(array $p, callable $progress) => TileImporter::run($p, $progress),
+            'import_geotiff' => fn(array $p, callable $progress) => GeoTiff::run($p, $progress),
+            'verify_custody' => fn(array $p, callable $progress) => Custody::verifyAll($p, $progress),
         ];
     }
 
@@ -40,6 +42,9 @@ final class Job
         if (!isset(self::handlers()[$type])) {
             throw new InvalidArgumentException('Tipo di lavoro non valido');
         }
+        // Il processo del lavoro non ha una sessione: chi lo ha chiesto va nel
+        // registro di custodia (vedi Custody::actor).
+        $params['_actor'] = Custody::actor();
         $db = Database::get();
         $db->prepare('INSERT INTO jobs (type, study_id, params_json, message) VALUES (:t, :s, :p, :m)')
             ->execute([':t' => $type, ':s' => $studyId, ':p' => json_encode($params), ':m' => 'In coda…']);
@@ -132,6 +137,9 @@ final class Job
         }
         $job = self::decode(self::row($id));
         $handler = self::handlers()[$job['type']] ?? null;
+        $actorBefore = Custody::$actor;
+        Custody::$actor = is_string($job['params']['_actor'] ?? null) ? $job['params']['_actor'] : $actorBefore;
+        unset($job['params']['_actor']);
         $progress = function (int $percent, string $message) use ($id): void {
             Database::get()->prepare('UPDATE jobs SET progress = :p, message = :m WHERE id = :id')
                 ->execute([':p' => max(0, min(100, $percent)), ':m' => $message, ':id' => $id]);
@@ -148,6 +156,8 @@ final class Job
         } catch (Throwable $e) {
             $db->prepare("UPDATE jobs SET status = 'error', error = :e, message = 'Non riuscito.', finished_at = datetime('now') WHERE id = :id AND status = 'running'")
                 ->execute([':e' => $e->getMessage(), ':id' => $id]);
+        } finally {
+            Custody::$actor = $actorBefore;
         }
     }
 

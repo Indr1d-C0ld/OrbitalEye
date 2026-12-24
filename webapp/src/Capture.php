@@ -63,7 +63,16 @@ final class Capture
             ':h' => $height,
             ':meta' => $meta ? json_encode($meta) : null,
         ]);
-        return (int) Database::get()->lastInsertId();
+        $id = (int) Database::get()->lastInsertId();
+        // Impronte SHA-256 dei file (vedi Custody). Se il registro non si può
+        // scrivere la ripresa resta valida: la riprende Custody::backfill, che
+        // la segna come registrata dopo.
+        try {
+            Custody::recordCreation($id);
+        } catch (Throwable $e) {
+            error_log("OrbitalEye: impronta della ripresa $id non registrata: " . $e->getMessage());
+        }
+        return $id;
     }
 
     private static function haversineMeters(float $lat1, float $lon1, float $lat2, float $lon2): float
@@ -219,7 +228,7 @@ final class Capture
     private static function keepInDerived(array $capture): void
     {
         $meta = json_decode($capture['meta_json'] ?? '', true) ?: [];
-        unset($meta['nir_relative_path']); // il file viene eliminato con lei
+        unset($meta['nir_relative_path'], $meta['original']); // file eliminati con lei
         $kept = [
             'label' => $capture['label'], 'source' => $capture['source'], 'capture_date' => $capture['capture_date'],
             'width' => $capture['width'], 'height' => $capture['height'], 'meta' => $meta,
@@ -426,26 +435,36 @@ final class Capture
     }
 
     /**
+     * Da frazioni dell'immagine a gradi come sei coefficienti: lon = a + b·fx +
+     * c·fy, lat = d + e·fx + f·fy. È la stessa trasformazione di fracToLonLat
+     * (lineare in entrambi i modelli di rotazione), nella forma che serve al
+     * browser (geo-bar.js) e ai GeoTIFF.
+     *
+     * @return float[]|null [a, b, c, d, e, f]
+     */
+    public static function affine(?array $geo): ?array
+    {
+        if (!$geo) {
+            return null;
+        }
+        [$lon0, $lat0] = self::fracToLonLat($geo, 0.0, 0.0);
+        [$lonX, $latX] = self::fracToLonLat($geo, 1.0, 0.0);
+        [$lonY, $latY] = self::fracToLonLat($geo, 0.0, 1.0);
+        return [$lon0, $lonX - $lon0, $lonY - $lon0, $lat0, $latX - $lat0, $latY - $lat0];
+    }
+
+    /**
      * Tutti i file su disco che appartengono a una ripresa: l'immagine
-     * principale e, per le riprese Sentinel Hub, la coppia Rosso+NIR
-     * scaricata a parte (usata da NDVI/NDWI/falso colore IR). Quest'ultima
-     * viveva solo dentro meta_json e non veniva mai eliminata: ogni
-     * cancellazione di una ripresa Sentinel lasciava indietro il suo file NIR.
+     * principale, la coppia Rosso+NIR (usata da NDVI/NDWI/falso colore IR) e
+     * gli originali della fonte conservati a parte (vedi Custody::filesOf).
+     * Ciò che non compare qui non viene mai eliminato.
      *
      * @param array $capture Riga della tabella captures.
      * @return string[] Percorsi relativi allo storage root.
      */
     public static function ownedFiles(array $capture): array
     {
-        $files = [];
-        if (!empty($capture['relative_path'])) {
-            $files[] = $capture['relative_path'];
-        }
-        $meta = json_decode($capture['meta_json'] ?? '', true);
-        if (is_array($meta) && !empty($meta['nir_relative_path'])) {
-            $files[] = $meta['nir_relative_path'];
-        }
-        return $files;
+        return array_values(Custody::filesOf($capture));
     }
 
     /**
@@ -508,10 +527,13 @@ final class Capture
             Comparison::deleteResultFiles($cmp['result_paths_json']);
         }
 
-        self::keepInDerived($capture);
+        // Prima il database, tutto o niente, poi i file: al contrario una
+        // verifica in corso li troverebbe mancanti, e lo scriverebbe nel registro.
+        Custody::atomic(function () use ($capture, $id) {
+            self::keepInDerived($capture);
+            Custody::recordDeletion($capture);
+            Database::get()->prepare('DELETE FROM captures WHERE id = :id')->execute([':id' => $id]);
+        });
         self::deleteOwnedFiles($capture);
-
-        $stmt = Database::get()->prepare('DELETE FROM captures WHERE id = :id');
-        $stmt->execute([':id' => $id]);
     }
 }

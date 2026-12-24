@@ -3,6 +3,7 @@
  * Test automatici del webapp, senza dipendenze esterne.
  *
  * Uso: php webapp/tests/run.php [filtro]
+ *      php webapp/tests/run.php --file=GeoTest [filtro]   un solo file
  *
  * Girano su un database e uno storage temporanei (nessun config.php
  * necessario, nessun servizio esterno contattato): ogni file *Test.php
@@ -37,7 +38,7 @@ final class AssertionFailed extends Exception
 $tests = [];
 function test(string $name, callable $fn): void
 {
-    $GLOBALS['tests'][] = [$name, $fn];
+    $GLOBALS['tests'][] = [$name, $fn, basename($GLOBALS['file'], '.php')];
 }
 function assert_same($expected, $actual, string $msg = ''): void
 {
@@ -73,13 +74,23 @@ function assert_throws(string $class, callable $fn, string $contains = ''): void
     throw new AssertionFailed("attesa eccezione $class, nessuna lanciata");
 }
 
-$filter = $argv[1] ?? '';
+$args = array_slice($argv, 1);
+$only = null;
+if (preg_match('/^--file=([A-Za-z]+)$/', $args[0] ?? '', $m)) {
+    $only = $m[1];
+    array_shift($args);
+}
+$filter = $args[0] ?? '';
+// Si caricano sempre tutti: alcuni file usano le funzioni di altri.
 foreach (glob(__DIR__ . '/*Test.php') as $file) {
     require $file;
 }
 $failed = 0;
 $run = 0;
-foreach ($tests as [$name, $fn]) {
+foreach ($tests as [$name, $fn, $from]) {
+    if ($only !== null && $from !== $only) {
+        continue;
+    }
     if ($filter !== '' && stripos($name, $filter) === false) {
         continue;
     }

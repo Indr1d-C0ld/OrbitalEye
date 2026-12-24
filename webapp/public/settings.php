@@ -4,6 +4,7 @@ Auth::requireLogin();
 
 $message = null;
 $error = null;
+$mapService = null; // livelli di un servizio WMS/WMTS appena letto
 
 if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     $action = $_POST['action'] ?? '';
@@ -49,6 +50,24 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             );
             $message = 'Fonte "' . $source['name'] . '" aggiunta: la trovi nella sezione Fonte personale di ogni studio.';
         } catch (InvalidArgumentException $e) {
+            $error = $e->getMessage();
+        }
+    }
+
+    if ($action === 'read_map_service') {
+        try {
+            $mapService = TileSources::serviceLayers((string) ($_POST['service_url'] ?? ''));
+        } catch (PythonServiceException $e) {
+            $error = $e->getMessage();
+        }
+    }
+
+    if ($action === 'add_map_layer') {
+        try {
+            $source = TileSources::addLayer((string) ($_POST['service_url'] ?? ''), (string) ($_POST['layer'] ?? ''),
+                (string) ($_POST['tile_name'] ?? ''), (string) ($_POST['tile_attribution'] ?? ''), (int) ($_POST['tile_max_zoom'] ?? 0) ?: null);
+            $message = 'Fonte "' . $source['name'] . '" aggiunta: la trovi nella sezione Fonte personale di ogni studio.';
+        } catch (InvalidArgumentException | PythonServiceException $e) {
             $error = $e->getMessage();
         }
     }
@@ -172,19 +191,77 @@ require __DIR__ . '/partials/nav.php';
   </div>
 
   <div class="panel">
-    <h2>Fonti a tasselli personali</h2>
-    <p class="hint">Qualunque servizio di mappe a tasselli, con un modello URL come in <a href="https://github.com/AliFlux/MapTilesDownloader" target="_blank" rel="noopener">MapTilesDownloader</a>: <code class="k">{x} {y} {z}</code> oppure <code class="k">{quad}</code>, più <code class="k">{-y}</code> per i server TMS e <code class="k">{s}</code> o <code class="k">{switch:0,1,2}</code> per la rotazione degli host. Si usa nella sezione <strong>Fonte personale</strong> di ogni studio.</p>
+    <h2 id="fonti">Fonti personali: tasselli, WMS e WMTS</h2>
+    <p class="hint">Qualunque servizio di mappe. Di un <strong>WMS o WMTS</strong> (geoportali regionali e nazionali, IGN, NASA GIBS…) basta l'indirizzo: i livelli li elenca il servizio. Per gli altri serve un modello URL come in <a href="https://github.com/AliFlux/MapTilesDownloader" target="_blank" rel="noopener">MapTilesDownloader</a>: <code class="k">{x} {y} {z}</code> oppure <code class="k">{quad}</code>, più <code class="k">{-y}</code> per i server TMS e <code class="k">{s}</code> o <code class="k">{switch:0,1,2}</code> per la rotazione degli host. Si usa nella sezione <strong>Fonte personale</strong> di ogni studio.</p>
     <p class="hint">Verifica che i termini del servizio permettano lo scarico: Google e Bing, ad esempio, non lo consentono fuori dalle loro API. La responsabilità di rispettarli è di chi aggiunge la fonte.</p>
     <?php $tileSources = TileSources::forClient(); ?>
     <?php foreach ($tileSources as $ts): ?>
       <form method="post" class="tag-row" style="justify-content:space-between; margin-bottom:6px;"><?= Security::csrfField() ?>
         <input type="hidden" name="action" value="remove_tile_source">
         <input type="hidden" name="tile_source_id" value="<?= e($ts['id']) ?>">
-        <span title="<?= e($ts['attribution']) ?>"><?= e($ts['name']) ?> <span class="hint"><?= e($ts['host']) ?> · zoom max <?= (int) $ts['max_zoom'] ?></span></span>
+        <span title="<?= e($ts['attribution']) ?>"><?= e($ts['name']) ?> <span class="hint"><?= e($ts['host']) ?> · <?= ['wms' => 'WMS', 'wmts' => 'WMTS'][$ts['kind']] ?? 'tasselli' ?> · zoom max <?= (int) $ts['max_zoom'] ?><?= $ts['needs_date'] ? ' · per data' : '' ?></span></span>
         <button class="btn btn-sm" type="submit" title="Rimuovi la fonte (le riprese già scaricate restano)">✕</button>
       </form>
     <?php endforeach; ?>
-    <form method="post"<?= $tileSources ? ' style="margin-top:12px;"' : '' ?>><?= Security::csrfField() ?>
+
+    <h3>Da un servizio WMS o WMTS</h3>
+    <form method="post" action="settings.php#fonti"><?= Security::csrfField() ?>
+      <input type="hidden" name="action" value="read_map_service">
+      <div class="field">
+        <label>Indirizzo del servizio <span class="info-tip" tabindex="0" data-tip="L'indirizzo pubblicato dal gestore, con o senza ?service=…&request=GetCapabilities. Un'eventuale chiave resta sul server.">?</span></label>
+        <input type="text" name="service_url" maxlength="2000" required placeholder="https://…/wms" value="<?= $mapService ? e(trim((string) $_POST['service_url'])) : '' ?>" spellcheck="false" autocomplete="off">
+      </div>
+      <button class="btn" type="submit">Leggi i livelli</button>
+    </form>
+    <?php if ($mapService): ?>
+    <form method="post" action="settings.php#fonti" id="map-layer-form" style="margin-top:14px;"><?= Security::csrfField() ?>
+      <input type="hidden" name="action" value="add_map_layer">
+      <input type="hidden" name="service_url" value="<?= e(trim((string) $_POST['service_url'])) ?>">
+      <div class="hint" style="margin-bottom:8px;"><strong><?= e($mapService['title'] ?: 'Servizio senza nome') ?></strong> (<?= strtoupper(e($mapService['kind'])) ?>): <?= (int) $mapService['total'] ?> livelli<?= $mapService['total'] > count($mapService['layers']) ? ', qui i primi ' . count($mapService['layers']) : '' ?><?= $mapService['skipped'] ? '; altri ' . (int) $mapService['skipped'] . ' in sistemi di coordinate non utilizzabili' : '' ?>.</div>
+      <?php $terms = array_filter([$mapService['constraints'], $mapService['fees']], fn($t) => $t !== '' && !in_array(mb_strtolower($t), ['none', 'nessuno', 'aucun', '-'], true)); ?>
+      <div class="alert alert-info" style="margin-bottom:10px;"><?= $terms ? 'Condizioni dichiarate dal gestore: ' . e(implode(' — ', array_unique($terms))) : 'Il gestore non dichiara condizioni d\'uso: verificale sul suo sito.' ?></div>
+      <div class="field">
+        <label>Livello</label>
+        <input type="search" id="map-layer-filter" placeholder="Cerca fra i livelli…" autocomplete="off">
+        <select name="layer" id="map-layer" size="8" required style="margin-top:6px; height:auto;">
+          <?php foreach ($mapService['layers'] as $l): ?>
+            <option value="<?= e($l['name']) ?>" data-title="<?= e($l['title']) ?>" data-attribution="<?= e($l['attribution'] ?: $mapService['title']) ?>" data-max-zoom="<?= (int) $l['max_zoom'] ?>" data-about="<?= e(trim($l['abstract'] . ($l['time'] ? ' Date: ' . ($l['time']['values'] ?: $l['time']['default']) . '.' : ''))) ?>"><?= e($l['title']) ?><?= $l['time'] ? ' ⏱' : '' ?></option>
+          <?php endforeach; ?>
+        </select>
+        <div class="hint" id="map-layer-about" style="margin-top:6px;"></div>
+      </div>
+      <div class="field"><label>Nome</label><input type="text" name="tile_name" id="map-layer-name" maxlength="60" placeholder="dal livello"></div>
+      <div class="field"><label>Fonte / attribuzione</label><input type="text" name="tile_attribution" id="map-layer-attribution" maxlength="200" placeholder="dal servizio"></div>
+      <div class="field">
+        <label>Zoom massimo <span class="info-tip" tabindex="0" data-tip="Indica il dettaglio vero dell'immagine, a metà latitudine: 14 = 7 m/pixel, 17 = 0,8 m, 18 = 0,4 m, 19 = 0,2 m, 20 = 0,1 m. Oltre, un WMS ingrandisce e basta: la ripresa sembrerebbe più dettagliata di quello che è.">?</span></label>
+        <input type="number" name="tile_max_zoom" id="map-layer-zoom" min="1" max="<?= TileSources::MAX_ZOOM ?>" value="19">
+      </div>
+      <button class="btn btn-primary" type="submit">Aggiungi il livello</button>
+    </form>
+    <script nonce="<?= Security::nonce() ?>">
+    (function () {
+      const $ = (id) => document.getElementById(id);
+      const list = $('map-layer'), all = [...list.options];
+      $('map-layer-filter').addEventListener('input', (e) => {
+        const words = e.target.value.toLowerCase().split(/\s+/).filter(Boolean);
+        list.replaceChildren(...all.filter((o) => words.every((w) => (o.text + ' ' + o.value).toLowerCase().includes(w))));
+      });
+      list.addEventListener('change', () => {
+        const o = list.selectedOptions[0];
+        if (!o) return;
+        $('map-layer-about').textContent = o.dataset.about;
+        $('map-layer-name').placeholder = o.dataset.title;
+        $('map-layer-attribution').placeholder = o.dataset.attribution;
+        const max = parseInt(o.dataset.maxZoom, 10);
+        $('map-layer-zoom').value = max || 19;
+        $('map-layer-zoom').max = max || <?= TileSources::MAX_ZOOM ?>;
+      });
+    })();
+    </script>
+    <?php endif; ?>
+
+    <h3 style="margin-top:18px;">Da un modello URL</h3>
+    <form method="post"><?= Security::csrfField() ?>
       <input type="hidden" name="action" value="add_tile_source">
       <div class="field">
         <label>Nome</label>

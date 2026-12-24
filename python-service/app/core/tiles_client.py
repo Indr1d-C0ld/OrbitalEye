@@ -5,7 +5,8 @@ MIT) riscritte qui invece di eseguirne il server, che ascolta su tutte le
 interfacce senza autenticazione, scrive in percorsi scelti dalla richiesta e
 disattiva la verifica TLS: stessi segnaposto nel modello URL ({x} {y} {z}
 {quad}), con in più {-y} per i server TMS, {s} e {switch:a,b,c} per la
-rotazione degli host. Il risultato è una ripresa, nella stessa griglia lon/lat
+rotazione degli host; {bbox}, {bbox4326} e {bbox4326yx} per i servizi WMS e
+{time} per i livelli con una data (vedi ogc.py). Il risultato è una ripresa, nella stessa griglia lon/lat
 di Esri e Wayback, non una cartella di tasselli.
 
 Gli archivi prodotti dallo script originale (o da Sestante) si possono
@@ -51,7 +52,11 @@ MAX_MOSAIC_PIXELS = 64_000_000
 
 _SWITCH_RE = re.compile(r"\{switch:([^{}]+)\}")
 _PLACEHOLDER_RE = re.compile(r"\{[^{}]*\}")
-_KNOWN_PLACEHOLDERS = {"{x}", "{y}", "{-y}", "{z}", "{quad}", "{q}", "{s}"}
+# {0z}: zoom a due cifre (00, 01, …), come lo scrivono alcuni WMTS.
+_KNOWN_PLACEHOLDERS = {"{x}", "{y}", "{-y}", "{z}", "{0z}", "{quad}", "{q}", "{s}", "{time}"}
+# Riquadro del tassello per un WMS: metri Web Mercator, gradi lon/lat, gradi lat/lon.
+_BBOX_PLACEHOLDERS = {"{bbox}", "{bbox4326}", "{bbox4326yx}"}
+_HALF_WORLD = 20037508.342789244
 _ZIP_TILE_RE = re.compile(r"(?:^|/)(\d{1,2})/(\d{1,8})/(\d{1,8})\.(?:png|jpe?g|webp)$", re.IGNORECASE)
 _SQLITE_MAGIC = b"SQLite format 3\x00"
 _ZIP_MAGIC = b"PK\x03\x04"
@@ -69,30 +74,43 @@ def quad_key(z: int, x: int, y: int) -> str:
     return "".join(digits)
 
 
-def expand_template(template: str, z: int, x: int, y: int) -> str:
+def _tile_bbox(z: int, x: int, y: int) -> dict[str, str]:
+    side = 2 * _HALF_WORLD / 2 ** z
+    west, east = _tile_lon(x, z), _tile_lon(x + 1, z)
+    south, north = _tile_lat(y + 1, z), _tile_lat(y, z)
+    left, top = x * side - _HALF_WORLD, _HALF_WORLD - y * side
+    return {
+        "{bbox}": ",".join(f"{v:.6f}" for v in (left, top - side, left + side, top)),
+        "{bbox4326}": ",".join(f"{v:.10f}" for v in (west, south, east, north)),
+        "{bbox4326yx}": ",".join(f"{v:.10f}" for v in (south, west, north, east)),
+    }
+
+
+def expand_template(template: str, z: int, x: int, y: int, time: str | None = None) -> str:
     def switch(match: re.Match) -> str:
         options = [o.strip() for o in match.group(1).split(",")]
         return options[(x + y) % len(options)]
 
     url = _SWITCH_RE.sub(switch, template)
     for key, value in (
-        ("{x}", x), ("{y}", y), ("{-y}", 2 ** z - 1 - y), ("{z}", z),
-        ("{quad}", quad_key(z, x, y)), ("{q}", quad_key(z, x, y)), ("{s}", "abc"[(x + y) % 3]),
+        ("{x}", x), ("{y}", y), ("{-y}", 2 ** z - 1 - y), ("{z}", z), ("{0z}", f"{z:02d}"),
+        ("{quad}", quad_key(z, x, y)), ("{q}", quad_key(z, x, y)), ("{s}", "abc"[(x + y) % 3]), ("{time}", time or ""),
+        *_tile_bbox(z, x, y).items(),
     ):
         url = url.replace(key, str(value))
     return url
 
 
 def validate_template(template: str) -> None:
-    if len(template) > 2000 or re.search(r"\s", template) or not re.match(r"^https?://[^/]+", template, re.IGNORECASE):
+    if len(template) > 2000 or re.search(r"[\s\\]", template) or not re.match(r"^https?://[^/]+", template, re.IGNORECASE):
         raise TilesError("Il modello deve essere un URL http(s) senza spazi.")
     found = {p for p in _PLACEHOLDER_RE.findall(template) if not _SWITCH_RE.fullmatch(p)}
-    unknown = found - _KNOWN_PLACEHOLDERS
+    unknown = found - _KNOWN_PLACEHOLDERS - _BBOX_PLACEHOLDERS
     if unknown:
         raise TilesError(f"Segnaposto non riconosciuto nel modello: {', '.join(sorted(unknown))}.")
-    has_xyz = "{x}" in found and "{z}" in found and ("{y}" in found or "{-y}" in found)
-    if not has_xyz and not found & {"{quad}", "{q}"}:
-        raise TilesError("Il modello deve contenere {x} {y} {z} oppure {quad}.")
+    has_xyz = "{x}" in found and found & {"{z}", "{0z}"} and ("{y}" in found or "{-y}" in found)
+    if not has_xyz and not found & {"{quad}", "{q}", *_BBOX_PLACEHOLDERS}:
+        raise TilesError("Il modello deve contenere {x} {y} {z}, {quad} oppure {bbox}.")
 
 
 def _tile_range(bbox: list, z: int) -> tuple[int, int, int, int]:
@@ -118,23 +136,26 @@ def _output_size(bbox: list, z: int, tile_px: int = 256) -> tuple[int, int]:
     return max(64, round(width * scale)), max(64, round(height * scale))
 
 
-def _fits(bbox: list, z: int) -> bool:
-    x0, x1, y0, y1 = _tile_range(bbox, z)
+def _fits(bbox: list, z: int, shift: int = 0) -> bool:
+    x0, x1, y0, y1 = _tile_range(bbox, max(0, z - shift))
     width, height = _native_size(bbox, z)
     return (x1 - x0 + 1) * (y1 - y0 + 1) <= MAX_TILES and width * height <= MAX_IMAGE_PIXELS and max(width, height) <= MAX_SIDE
 
 
-def best_zoom(bbox: list, max_zoom: int) -> int:
+def best_zoom(bbox: list, max_zoom: int, shift: int = 0) -> int:
     """Il livello più dettagliato che sta nei tetti di una ripresa."""
     for z in range(min(max_zoom, MAX_ZOOM), 0, -1):
-        if _fits(bbox, z):
+        if _fits(bbox, z, shift):
             return z
     return 1
 
 
 class _Downloader:
-    def __init__(self, template: str):
+    def __init__(self, template: str, time_value: str | None = None, tile_px: int = 256):
         self.template = template
+        self.time_value = time_value
+        # Un tassello grande è una mappa composta al momento: serve più tempo.
+        self.timeout = (5, 60 if tile_px > 256 else 20)
         self.session = requests.Session()
         self.session.headers["User-Agent"] = USER_AGENT
         self.allowed_hosts: set[str] = set()
@@ -166,8 +187,15 @@ class _Downloader:
 
     def _get(self, url: str) -> requests.Response:
         for _ in range(4):
+            # Si controlla l'indirizzo com'è dopo la preparazione di requests: i
+            # due modi di leggere un URL ambiguo (http://a\\@b/) possono non
+            # concordare su quale sia l'host.
+            try:
+                url = requests.Request("GET", url).prepare().url
+            except (requests.RequestException, ValueError):
+                raise TilesError("La fonte ha indicato un indirizzo non valido.")
             self._check_host(url)
-            r = self.session.get(url, timeout=(5, 20), allow_redirects=False, stream=True)
+            r = self.session.get(url, timeout=self.timeout, allow_redirects=False, stream=True)
             if not r.is_redirect:
                 return r
             url = urljoin(url, r.headers.get("location", ""))
@@ -175,26 +203,52 @@ class _Downloader:
         raise TilesError("La fonte reindirizza troppe volte.")
 
     @staticmethod
-    def _body(r: requests.Response) -> bytes | None:
+    def _body(r: requests.Response, limit: int = MAX_TILE_BYTES) -> bytes | None:
+        """Contenuto della risposta, anche vuoto; None se supera il limite."""
         chunks = []
         size = 0
         for chunk in r.iter_content(65536):
             size += len(chunk)
-            if size > MAX_TILE_BYTES:
+            if size > limit:
                 r.close()
                 return None
             chunks.append(chunk)
-        return b"".join(chunks) or None
+        return b"".join(chunks)
 
-    def tile(self, z: int, x: int, y: int) -> bytes | None:
+    def document(self, url: str, limit: int) -> tuple[int, bytes]:
+        """Un documento della fonte (elenco dei livelli): stato HTTP e contenuto."""
+        self.timeout = (5, 45)
+        r = self._get(url)
+        if r.status_code != 200:
+            r.close()
+            return r.status_code, b""
+        data = self._body(r, limit)
+        if data is None:
+            raise TilesError("L'elenco dei livelli è troppo grande.")
+        return 200, data
+
+    def _image(self, data: bytes | None, strict: bool) -> bytes | None:
+        """Un WMS segnala gli errori con un documento XML e HTTP 200. Alcuni lo
+        fanno anche per un riquadro fuori dalla loro copertura: conta come
+        mancante, tranne quando la domanda è se la fonte funziona (strict)."""
+        if data and any(p in self.template for p in _BBOX_PLACEHOLDERS):
+            from .ogc import service_exception
+            message = service_exception(data, self.template)
+            if message and strict:
+                raise TilesError(f"Il servizio WMS ha risposto con un errore: {message}")
+            if message:
+                return None
+        return data or None
+
+    def tile(self, z: int, x: int, y: int, strict: bool = False) -> bytes | None:
         """Byte del tassello, None se la fonte non lo ha."""
-        url = expand_template(self.template, z, x, y)
+        url = expand_template(self.template, z, x, y, self.time_value)
         last = None
         for attempt in range(3):
             try:
                 r = self._get(url)
                 if r.status_code == 200:
-                    return self._body(r)
+                    return self._image(self._body(r), strict)
                 status = r.status_code
                 r.close()
             except requests.RequestException as e:
@@ -228,6 +282,21 @@ def _decode(data: bytes) -> np.ndarray | None:
     if img.shape[2] == 4:
         return img
     return None
+
+
+def _to_mercator_rows(data: bytes | None, z: int, y: int) -> bytes | None:
+    """Tassello di un WMS chiesto in gradi: le sue righe sono equidistanti in
+    latitudine, quelle della griglia no."""
+    tile = _decode(data) if data else None
+    if tile is None:
+        return data
+    rows, cols = tile.shape[:2]
+    north, south = _tile_lat(y, z), _tile_lat(y + 1, z)
+    lats = np.array([_tile_lat(y + (r + 0.5) / rows, z) for r in range(rows)])
+    source = ((north - lats) / (north - south) * rows - 0.5).astype(np.float32)
+    grid_x, grid_y = np.meshgrid(np.arange(cols, dtype=np.float32), source)
+    out = cv2.remap(tile, grid_x, grid_y, cv2.INTER_LINEAR, borderMode=cv2.BORDER_REPLICATE)
+    return cv2.imencode(".png", out, [cv2.IMWRITE_PNG_COMPRESSION, 1])[1].tobytes()
 
 
 class _Mosaic:
@@ -274,37 +343,50 @@ class _Mosaic:
         return buf.tobytes(), ext, width, height
 
 
-def fetch_tiles(template: str, bbox: list, zoom: int | None = None, max_zoom: int = 19) -> dict:
+def fetch_tiles(template: str, bbox: list, zoom: int | None = None, max_zoom: int = 19,
+                tile_px: int = 256, time_value: str | None = None) -> dict:
     """Ripresa dell'area da una fonte a tasselli.
 
     Senza `zoom` si usa il livello più dettagliato che sta nei tetti, entro
     `max_zoom`. Se la fonte a quel livello non ha immagini si scende, come per
     Wayback, controllando prima il solo tassello centrale.
+
+    Lo zoom è sempre quello dei tasselli da 256 pixel, cioè una risoluzione:
+    una fonte con tasselli più grandi (`tile_px`: 512 o 1024, come i WMS) si
+    interroga su una griglia più rada.
     """
     validate_template(template)
+    if tile_px not in (256, 512, 1024):
+        raise TilesError("Lato dei tasselli non valido: 256, 512 o 1024.")
+    if "{time}" in template and not time_value:
+        raise TilesError("Questa fonte ha immagini di date diverse: indica la data dell'immagine.")
+    shift = int(math.log2(tile_px // 256))
     bbox = [float(v) for v in bbox]
     if zoom is not None and not 1 <= zoom <= MAX_ZOOM:
         raise TilesError(f"Zoom non valido: da 1 a {MAX_ZOOM}.")
-    if zoom is not None and not _fits(bbox, zoom):
+    if zoom is not None and not _fits(bbox, zoom, shift):
         raise TilesError(
             f"L'area è troppo grande per lo zoom {zoom}: per quest'area il massimo è "
-            f"{best_zoom(bbox, MAX_ZOOM)}. Scegli uno zoom minore o riduci l'area."
+            f"{best_zoom(bbox, MAX_ZOOM, shift)}. Scegli uno zoom minore o riduci l'area."
         )
-    z = zoom if zoom is not None else best_zoom(bbox, max_zoom)
-    requested = z
-    client = _Downloader(template)
+    requested = zoom if zoom is not None else best_zoom(bbox, max_zoom, shift)
+    z = max(0, requested - shift)
+    client = _Downloader(template, time_value, tile_px)
     cx, cy = (bbox[0] + bbox[2]) / 2, (bbox[1] + bbox[3]) / 2
 
+    seen: dict = {}  # il tassello centrale non si chiede due volte: un WMS lo disegna ogni volta
     for _ in range(8):
-        if client.tile(z, int(_lon_to_x(cx, z)), int(_lat_to_y(cy, z))) is not None or z <= 1:
+        centre = (z, int(_lon_to_x(cx, z)), int(_lat_to_y(cy, z)))
+        seen[centre] = client.tile(*centre, strict=True)
+        if seen[centre] is not None or z <= 1:
             break
         z -= 1
 
     for attempt in range(4):
         x0, x1, y0, y1 = _tile_range(bbox, z)
         coords = [(x, y) for y in range(y0, y1 + 1) for x in range(x0, x1 + 1)]
-        with ThreadPoolExecutor(max_workers=MAX_WORKERS) as pool:
-            tiles = list(pool.map(lambda c: client.tile(z, c[0], c[1]), coords))
+        with ThreadPoolExecutor(max_workers=MAX_WORKERS if tile_px == 256 else 2) as pool:
+            tiles = list(pool.map(lambda c: seen[(z, *c)] if (z, *c) in seen else client.tile(z, c[0], c[1]), coords))
         present = [t for t in tiles if t]
         # Tutti i tasselli identici: è l'immagine "dati non disponibili" che
         # molte fonti restituiscono con HTTP 200 oltre il loro zoom massimo.
@@ -323,14 +405,26 @@ def fetch_tiles(template: str, bbox: list, zoom: int | None = None, max_zoom: in
         z -= 1
 
     mosaic = _Mosaic(x0, x1, y0, y1)
+    degrees = "{bbox4326" in template
     for (x, y), data in zip(coords, tiles):
-        mosaic.add(x, y, data)
+        mosaic.add(x, y, _to_mercator_rows(data, z, y) if degrees else data)
     if mosaic.added == 0:
         raise TilesError("La fonte non restituisce immagini leggibili: controlla il modello.")
+    if mosaic.img[:, :, 3].max() < 128:
+        raise TilesError("La fonte non ha immagini per quest'area" + (" in questa data." if "{time}" in template else "."))
+    # Tutta nera o tutta bianca: è il modo in cui molti servizi dicono "nessun
+    # dato", con HTTP 200. Anche il mare aperto ha qualche livello di grigio.
+    # Un disegno di un solo colore su fondo trasparente (catasto, aree allagate)
+    # è invece un livello legittimo.
+    opaque = mosaic.img[:, :, 3] >= 128
+    visible = mosaic.img[opaque][:, :3]
+    if opaque.mean() > 0.99 and int((visible.max(axis=0).astype(int) - visible.min(axis=0)).max()) <= 2:
+        raise TilesError("La fonte restituisce un'immagine di un solo colore: non ha dati qui"
+                         + (" in questa data." if "{time}" in template else ", o a questo zoom."))
     data, ext, width, height = mosaic.render(bbox, z)
     return {
         "bytes": data, "ext": ext, "bbox": bbox, "width": width, "height": height,
-        "zoom": z, "requested_zoom": requested, "tiles": mosaic.added, "missing": len(coords) - mosaic.added,
+        "zoom": z + shift, "requested_zoom": requested, "tiles": mosaic.added, "missing": len(coords) - mosaic.added,
     }
 
 

@@ -26,8 +26,11 @@ final class ExportBuilder
      * interno) e i contenuti dei due report generati al volo.
      *
      * Ritorna null se il confronto non esiste più.
+     *
+     * @param bool $withSources con gli originali delle fonti (GeoTIFF importati,
+     *   aree ruotate): nell'export della libreria si ripeterebbero a ogni confronto
      */
-    public static function comparisonBundle(int $comparisonId): ?array
+    public static function comparisonBundle(int $comparisonId, bool $withSources = true): ?array
     {
         $comparison = Comparison::find($comparisonId);
         if (!$comparison) {
@@ -69,7 +72,7 @@ final class ExportBuilder
         ];
 
         $files = [];
-        $add = function (string $key, string $sourceRelative) use (&$files, $zipNames, $root) {
+        $add = function (string $key, string $sourceRelative) use (&$files, &$zipNames, $root) {
             $full = $root . '/' . $sourceRelative;
             if (is_file($full)) {
                 $files[] = ['source' => $full, 'zip_name' => $zipNames[$key]];
@@ -77,6 +80,14 @@ final class ExportBuilder
         };
         $add('capture_a', $captureA['relative_path']);
         $add('capture_b', $captureB['relative_path']);
+        // L'originale della fonte, dove è diverso dall'immagine di lavoro.
+        foreach ($withSources ? ['a' => $captureA, 'b' => $captureB] : [] as $k => $c) {
+            $original = Custody::filesOf($c)['original'] ?? null;
+            if ($original && (int) @filesize($root . '/' . $original) <= self::MAX_SOURCE_BYTES) {
+                $zipNames["source_$k"] = ($k === 'a' ? '08_fonte_A.' : '09_fonte_B.') . self::extensionOf($original);
+                $add("source_$k", $original);
+            }
+        }
         if (!empty($resultPaths['aligned_b'])) $add('aligned_b', $resultPaths['aligned_b']);
         if (!empty($resultPaths['overlay'])) $add('overlay', $resultPaths['overlay']);
         if (!empty($resultPaths['heatmap'])) $add('heatmap', $resultPaths['heatmap']);
@@ -94,14 +105,121 @@ final class ExportBuilder
             'registration' => $registration,
             'objects' => $objects,
             'annotations' => $annotations,
+            'sheet_a' => Custody::sheet($captureA),
+            'sheet_b' => Custody::sheet($captureB),
         ];
+        // Impronte dei file nel pacchetto, calcolate adesso su ciò che vi entra.
+        foreach ($files as &$f) {
+            $f['sha256'] = (string) hash_file('sha256', $f['source']);
+        }
+        unset($f);
+        // Prima il registro, poi il sigillo: così il report contiene la riga
+        // della propria esportazione.
+        $what = 'pacchetto del confronto #' . $comparisonId;
+        Custody::recordExport($captureA, $what, null, null);
+        Custody::recordExport($captureB, $what, null, null);
+        $data['package'] = array_map(fn($f) => ['name' => $f['zip_name'], 'sha256' => $f['sha256']], $files);
+        $data['seal'] = Custody::seal();
+
+        // Tutto ciò che si genera al volo, con il nome che avrà nello ZIP.
+        $texts = ['report.html' => self::reportHtml($data, $zipNames), 'report.json' => self::reportJson($data)];
+        if ($gis = GisExport::forComparison($comparison)) {
+            $texts += ['livelli.kml' => GisExport::kml($gis), 'livelli.geojson' => GisExport::geoJson($gis)];
+        }
+        $sums = '';
+        foreach ($data['package'] as $f) {
+            $sums .= $f['sha256'] . '  ' . $f['name'] . "\n";
+        }
+        foreach ($texts as $name => $text) {
+            $sums .= hash('sha256', $text) . "  $name\n";
+        }
+        // Si controlla con: sha256sum -c SHA256SUMS.txt
+        $texts['SHA256SUMS.txt'] = $sums;
 
         return [
             'folder_name' => self::slug($study['title']) . '_' . self::slug($comparison['title'] ?: ('confronto_' . $comparisonId)),
             'files' => $files,
-            'report_html' => self::reportHtml($data, $zipNames),
-            'report_json' => self::reportJson($data),
+            'texts' => $texts,
         ];
+    }
+
+    /**
+     * Aggiunge un file senza comprimerlo: sono immagini già compresse, e
+     * ripassarle costava secondi per ogni confronto senza guadagnare spazio.
+     */
+    public static function addFile(ZipArchive $zip, string $source, string $name): void
+    {
+        $zip->addFile($source, $name);
+        $zip->setCompressionName($name, ZipArchive::CM_STORE);
+    }
+
+    /**
+     * Chiude lo ZIP, lo invia e lo elimina. close() è il momento in cui il
+     * file si scrive davvero: con il disco dei temporanei pieno fallisce, e
+     * senza controllo partiva un pacchetto vuoto con esito positivo.
+     */
+    public static function sendZip(ZipArchive $zip, string $path, string $filename): never
+    {
+        $ok = @$zip->close();
+        clearstatcache(true, $path);
+        if (!$ok || !@filesize($path)) {
+            @unlink($path);
+            http_response_code(500);
+            header('Content-Type: text/plain; charset=utf-8');
+            exit('Pacchetto non creato: controlla lo spazio libero sul disco dei file temporanei.');
+        }
+        header('Content-Type: application/zip');
+        header('Content-Disposition: attachment; filename="' . $filename . '"');
+        header('Content-Length: ' . filesize($path));
+        header('Cache-Control: private');
+        readfile($path);
+        unlink($path);
+        exit;
+    }
+
+    /** Oltre questa misura la fonte non entra nello ZIP: si scarica dalla ripresa. */
+    private const MAX_SOURCE_BYTES = 209715200;
+
+    /** Riquadro HTML di una ripresa: provenienza, area, impronte dei file. */
+    private static function sheetHtml(array $s, string $role): string
+    {
+        $e = fn($v) => htmlspecialchars((string) ($v ?? ''), ENT_QUOTES, 'UTF-8');
+        $corner = fn(array $c) => sprintf('%.6F, %.6F', $c[1], $c[0]);
+        $acquired = $s['acquired'] ?: ($s['capture_date'] ? format_date_it($s['capture_date']) : null);
+        if ($s['acquired_utc']) {
+            $acquired .= ' (' . gmdate('d/m/Y H:i:s', (int) strtotime($s['acquired_utc'])) . ' UTC)';
+        }
+        $rows = array_filter([
+            'Ruolo' => $role,
+            'Etichetta' => $s['label'] ?: '—',
+            'Fonte' => $s['source'],
+            'Sensore' => $s['sensor'],
+            'Risoluzione del sensore' => $s['sensor_resolution_m'] ? str_replace('.', ',', (string) $s['sensor_resolution_m']) . ' m' : null,
+            'Acquisita' => $acquired ?: 'data non nota',
+            'Orbita' => $s['orbit'],
+            'Nuvole' => $s['cloud'],
+            'Scaricata' => $s['fetched_at'] ? date('d/m/Y H:i:s T', (int) strtotime($s['fetched_at'])) : null,
+            'Attribuzione' => $s['attribution'],
+            'Copia della ripresa' => $s['derived_from'] ? '#' . $s['derived_from'] : null,
+            'Dimensioni' => $s['width'] . '×' . $s['height'] . ' px' . ($s['pixel_size_m'] ? ' (' . str_replace('.', ',', (string) $s['pixel_size_m']) . ' m/pixel)' : ''),
+            'Rotazione' => $s['rotation'] ? str_replace('.', ',', (string) round($s['rotation'], 2)) . '°' : null,
+        ], fn($v) => $v !== null && $v !== '');
+        $html = '';
+        foreach ($rows as $k => $v) {
+            $html .= '<div class="kv"><span>' . $e($k) . '</span><span>' . $e($v) . '</span></div>';
+        }
+        if ($s['corners_lon_lat']) {
+            foreach (['Alto sinistra', 'Alto destra', 'Basso destra', 'Basso sinistra'] as $i => $name) {
+                $html .= '<div class="kv"><span>' . $name . ' (lat, lon)</span><span>' . $corner($s['corners_lon_lat'][$i]) . '</span></div>';
+            }
+        } else {
+            $html .= '<div class="kv"><span>Area</span><span>coordinate non note</span></div>';
+        }
+        foreach ($s['files'] as $f) {
+            $html .= '<div class="hash"><span>SHA-256 · ' . $e(Custody::ROLES[$f['role']] ?? $f['role']) . ' · registrata '
+                . ($f['at_creation'] ? 'al salvataggio' : 'dopo il salvataggio') . ', ' . $e(format_datetime_it(rtrim($f['recorded_at'], 'Z'))) . '</span>' . $e($f['sha256']) . '</div>';
+        }
+        return '<div class="panel">' . $html . '</div>';
     }
 
     private static function extensionOf(string $relativePath): string
@@ -114,26 +232,16 @@ final class ExportBuilder
     {
         return json_encode([
             'generated_at' => date('c'),
+            'files' => $d['package'],
+            'custody_seal' => $d['seal'] ? ['entry' => $d['seal']['id'], 'sha256' => $d['seal']['hash'], 'at' => $d['seal']['at'] . 'Z'] : null,
             'study' => [
                 'title' => $d['study']['title'],
                 'area_name' => $d['study']['area_name'],
                 'notes' => $d['study']['notes'],
                 'bbox' => $d['study']['bbox_json'] ? json_decode($d['study']['bbox_json'], true) : null,
             ],
-            'capture_a' => [
-                'label' => $d['capture_a']['label'],
-                'source' => $d['capture_a']['source'],
-                'capture_date' => $d['capture_a']['capture_date'],
-                'width' => $d['capture_a']['width'],
-                'height' => $d['capture_a']['height'],
-            ],
-            'capture_b' => [
-                'label' => $d['capture_b']['label'],
-                'source' => $d['capture_b']['source'],
-                'capture_date' => $d['capture_b']['capture_date'],
-                'width' => $d['capture_b']['width'],
-                'height' => $d['capture_b']['height'],
-            ],
+            'capture_a' => $d['sheet_a'],
+            'capture_b' => $d['sheet_b'],
             'comparison' => [
                 'id' => (int) $d['comparison']['id'],
                 'title' => $d['comparison']['title'],
@@ -221,6 +329,14 @@ final class ExportBuilder
             }
         }
 
+        $sheetA = self::sheetHtml($d['sheet_a'], 'A · PRIMA');
+        $sheetB = self::sheetHtml($d['sheet_b'], 'B · DOPO');
+        $packageRows = '';
+        foreach ($d['package'] as $f) {
+            $packageRows .= '<tr><td>' . $e($f['name']) . '</td><td class="mono">' . $e($f['sha256']) . '</td></tr>';
+        }
+        $sealLine = $d['seal'] ? 'Sigillo del registro di custodia: riga ' . (int) $d['seal']['id'] . ', ' . $e($d['seal']['hash']) . '.' : '';
+
         $title = $e($cmp['title'] ?: ('Confronto #' . $cmp['id']));
         $changedPct = isset($stats['changed_ratio']) ? round($stats['changed_ratio'] * 100, 2) . '%' : '—';
 
@@ -252,6 +368,9 @@ final class ExportBuilder
   th, td { text-align: left; padding: 8px 10px; border-bottom: 1px solid var(--line); }
   th { color: var(--muted); text-transform: uppercase; font-size: 10px; letter-spacing: 0.05em; }
   .muted { color: var(--muted); font-style: italic; }
+  .hash, .mono { font-size: 11px; word-break: break-all; }
+  .hash { padding-top: 8px; }
+  .hash span { display: block; color: var(--muted); }
   .stat-row { display: flex; gap: 14px; flex-wrap: wrap; margin-bottom: 8px; }
   .stat { background: var(--panel); border: 1px solid var(--line); border-radius: 4px; padding: 14px 18px; min-width: 140px; }
   .stat .v { color: var(--cyan); font-size: 24px; font-weight: bold; }
@@ -282,20 +401,8 @@ final class ExportBuilder
 
   <h2>Riprese analizzate</h2>
   <div class="grid2">
-    <div class="panel">
-      <div class="kv"><span>Ruolo</span><span>A · PRIMA</span></div>
-      <div class="kv"><span>Etichetta</span><span>{$e($capA['label'] ?: '—')}</span></div>
-      <div class="kv"><span>Data ripresa</span><span>{$e(format_date_it($capA['capture_date']))}</span></div>
-      <div class="kv"><span>Fonte</span><span>{$e($capA['source'])}</span></div>
-      <div class="kv"><span>Dimensioni</span><span>{$e($capA['width'])}&times;{$e($capA['height'])}px</span></div>
-    </div>
-    <div class="panel">
-      <div class="kv"><span>Ruolo</span><span>B · DOPO</span></div>
-      <div class="kv"><span>Etichetta</span><span>{$e($capB['label'] ?: '—')}</span></div>
-      <div class="kv"><span>Data ripresa</span><span>{$e(format_date_it($capB['capture_date']))}</span></div>
-      <div class="kv"><span>Fonte</span><span>{$e($capB['source'])}</span></div>
-      <div class="kv"><span>Dimensioni</span><span>{$e($capB['width'])}&times;{$e($capB['height'])}px</span></div>
-    </div>
+    {$sheetA}
+    {$sheetB}
   </div>
 
   <h2>Parametri di analisi</h2>
@@ -338,6 +445,15 @@ final class ExportBuilder
     <table>
       <thead><tr><th>Etichetta</th><th>Note</th><th>Vista</th></tr></thead>
       <tbody>{$annotationRows}</tbody>
+    </table>
+  </div>
+
+  <h2>Integrità del pacchetto</h2>
+  <div class="panel">
+    <p class="muted">Impronte SHA-256 dei file allegati, da controllare con <code>sha256sum -c SHA256SUMS.txt</code>. {$sealLine}</p>
+    <table>
+      <thead><tr><th>File</th><th>SHA-256</th></tr></thead>
+      <tbody>{$packageRows}</tbody>
     </table>
   </div>
 

@@ -8,6 +8,7 @@ test('modelli di fonte accettati', function () {
         'http://h.example/{quad}',
         'https://{s}.h.example/{z}/{x}/{-y}',
         'https://t{switch:0,1,2}.h.example/x={x}&y={y}&z={z}',
+        'https://h/wmts/{0z}/{x}/{y}.png',
     ] as $ok) {
         assert_same(null, TileSources::templateError($ok), $ok);
     }
@@ -16,6 +17,7 @@ test('modelli di fonte accettati', function () {
 test('modelli di fonte rifiutati', function () {
     foreach ([
         'ftp://h/{z}/{x}/{y}',
+        'http://h\\@k/{z}/{x}/{y}',
         'https://h/{z}/{x}',
         'https://h/tile.png',
         'https://h/{z}/{x}/{y}/{r}',
@@ -92,4 +94,60 @@ test('import: pezzi in sequenza, fuori sequenza rifiutati', function () {
     assert_throws(InvalidArgumentException::class, fn() => TileImporter::appendChunk('../../etc/passwd', 104, $tmp));
     @unlink($tmp);
     @unlink(Config::storageRoot() . '/imports/' . $first['upload_id'] . '.upload');
+});
+
+/** Risposta del servizio di analisi per un WMS con due livelli, uno per data. */
+function ts_service(): array
+{
+    return ['kind' => 'wms', 'title' => 'Geoportale', 'fees' => '', 'constraints' => 'CC BY', 'total' => 2, 'skipped' => 0, 'layers' => [
+        ['name' => 'orto', 'title' => 'Ortofoto 2024', 'template' => 'https://g.example/wms?key=SEGRETO&LAYERS=orto&BBOX={bbox}', 'attribution' => 'Regione', 'time' => null, 'tile_px' => 1024, 'max_zoom' => null, 'abstract' => ''],
+        ['name' => 'giorno', 'title' => 'Giornaliero', 'template' => 'https://g.example/wms?LAYERS=giorno&TIME={time}&BBOX={bbox}', 'attribution' => '', 'time' => ['default' => '2026-01-01', 'values' => '2020-01-01/2026-01-01/P1D'], 'tile_px' => 512, 'max_zoom' => 9, 'abstract' => ''],
+    ]];
+}
+
+test('WMS: un livello diventa una fonte, senza che il modello passi dalla pagina', function () {
+    PythonServiceClient::$stub = function (string $path, array $p): array {
+        assert_same(['/fetch/ogc/layers', 'https://g.example/wms?key=SEGRETO'], [$path, $p['url']]);
+        return ts_service();
+    };
+    try {
+        $seen = TileSources::serviceLayers(' https://g.example/wms?key=SEGRETO ');
+        assert_same(2, count($seen['layers']));
+        assert_true(!str_contains(json_encode($seen), 'SEGRETO'), 'nessun modello nell\'elenco per la pagina');
+        $a = TileSources::addLayer('https://g.example/wms?key=SEGRETO', 'orto', '', '', 20);
+        assert_same(['Ortofoto 2024', 'Regione', 20, 1024, 'wms'], [$a['name'], $a['attribution'], $a['max_zoom'], $a['tile_px'], $a['kind']]);
+        $b = TileSources::addLayer('https://g.example/wms?key=SEGRETO', 'giorno', 'Mio', '', 20);
+        // Il limite del servizio vale più di quello scritto dall'analista.
+        assert_same(['Mio', 'Geoportale', 9, true], [$b['name'], $b['attribution'], $b['max_zoom'], TileSources::needsDate($b)]);
+        assert_throws(InvalidArgumentException::class, fn() => TileSources::addLayer('https://g.example/wms?key=SEGRETO', 'altro', '', '', null), 'non ha più');
+    } finally {
+        PythonServiceClient::$stub = null;
+    }
+    $client = array_column(TileSources::forClient(), null, 'id');
+    assert_same([false, true, '2020-01-01/2026-01-01/P1D'], [$client[$a['id']]['needs_date'], $client[$b['id']]['needs_date'], $client[$b['id']]['dates']]);
+    assert_true(!str_contains(json_encode($client), 'SEGRETO'));
+    TileSources::remove($a['id']);
+    TileSources::remove($b['id']);
+});
+
+test('WMS per data: la data è obbligatoria e arriva alla fonte', function () {
+    $s = cu_study();
+    $src = TileSources::add('Giornaliero', 'https://g.example/wms?TIME={time}&BBOX={bbox}', 'NASA', 9, ['tile_px' => 1024, 'kind' => 'wms']);
+    $fetch = ['study_id' => $s, 'source' => 'tiles', 'tile_source_id' => $src['id'], 'bbox' => [14.0, 37.0, 14.01, 37.008]];
+    assert_throws(CaptureFetchException::class, fn() => CaptureFetcher::fetchAndSave($fetch), 'indica la data');
+    $sent = null;
+    PythonServiceClient::$stub = function (string $path, array $p) use (&$sent): array {
+        $sent = $p;
+        file_put_contents(Config::storageRoot() . '/raw/wms1.png', cu_png(100, 100, 8));
+        return ['relative_path' => 'raw/wms1.png', 'width' => 100, 'height' => 100, 'zoom' => 9, 'requested_zoom' => 9, 'tiles' => 1, 'missing' => 0];
+    };
+    try {
+        $r = CaptureFetcher::fetchAndSave($fetch + ['capture_date' => '2025-07-10']);
+    } finally {
+        PythonServiceClient::$stub = null;
+    }
+    assert_same(['2025-07-10', 1024], [$sent['time'], $sent['tile_px']]);
+    $meta = json_decode(Capture::find($r['capture_id'])['meta_json'], true);
+    assert_same(['wms', true, 'g.example'], [$meta['tile_source']['kind'], $meta['tile_source']['date_requested'], $meta['tile_source']['host']]);
+    TileSources::remove($src['id']);
 });

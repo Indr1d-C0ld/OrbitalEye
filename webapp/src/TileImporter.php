@@ -24,7 +24,8 @@ final class TileImporter
         return $dir;
     }
 
-    private static function path(string $uploadId): string
+    /** File di un caricamento in corso. @throws InvalidArgumentException */
+    public static function uploadPath(string $uploadId): string
     {
         if (!preg_match('/^[0-9a-f]{32}$/', $uploadId)) {
             throw new InvalidArgumentException('Caricamento non valido.');
@@ -36,10 +37,11 @@ final class TileImporter
      * Aggiunge un pezzo. Il primo (offset 0, senza id) crea il caricamento e
      * ne controlla il formato, per non attendere gigabyte prima di rifiutarlo.
      *
+     * @param string $kind 'tiles' (archivio di tasselli) o 'geotiff' (vedi GeoTiff).
      * @return array{upload_id:string, size:int}
      * @throws InvalidArgumentException Messaggio già pronto per l'utente.
      */
-    public static function appendChunk(?string $uploadId, int $offset, string $chunkPath): array
+    public static function appendChunk(?string $uploadId, int $offset, string $chunkPath, string $kind = 'tiles'): array
     {
         $bytes = file_get_contents($chunkPath);
         if ($bytes === false || $bytes === '') {
@@ -47,23 +49,49 @@ final class TileImporter
         }
         if ($offset === 0) {
             self::purgeStale();
-            if (!str_starts_with($bytes, "SQLite format 3\0") && !str_starts_with($bytes, "PK\x03\x04")) {
-                throw new InvalidArgumentException('Formato non riconosciuto: servono un file MBTiles o uno ZIP con cartelle z/x/y.');
+            $magic = $kind === 'geotiff'
+                ? ["II*\0", "MM\0*", "II+\0", "MM\0+"]
+                : ["SQLite format 3\0", "PK\x03\x04"];
+            if (!array_filter($magic, fn($m) => str_starts_with($bytes, $m))) {
+                throw new InvalidArgumentException($kind === 'geotiff'
+                    ? 'Il file non è un TIFF.'
+                    : 'Formato non riconosciuto: servono un file MBTiles o uno ZIP con cartelle z/x/y.');
             }
             $uploadId = bin2hex(random_bytes(16));
         }
-        $path = self::path((string) $uploadId);
+        $path = self::uploadPath((string) $uploadId);
         $size = is_file($path) ? filesize($path) : 0;
         if ($offset !== $size) {
             throw new InvalidArgumentException('Caricamento fuori sequenza: riprova.');
         }
         if ($size + strlen($bytes) > self::MAX_BYTES) {
             @unlink($path);
-            throw new InvalidArgumentException('Archivio troppo grande (massimo 2 GB).');
+            throw new InvalidArgumentException('File troppo grande (massimo 2 GB).');
         }
-        file_put_contents($path, $bytes, FILE_APPEND | LOCK_EX);
+        if (@file_put_contents($path, $bytes, FILE_APPEND | LOCK_EX) !== strlen($bytes)) {
+            // Disco pieno: via il pezzo scritto a metà, o il file resterebbe
+            // tronco e verrebbe archiviato come originale.
+            if (is_file($path) && ($h = @fopen($path, 'r+'))) {
+                ftruncate($h, $size);
+                fclose($h);
+                clearstatcache(true, $path);
+            }
+            throw new InvalidArgumentException('Il server non riesce a scrivere il file: controlla lo spazio su disco.');
+        }
         chmod($path, 0660);
         return ['upload_id' => (string) $uploadId, 'size' => $size + strlen($bytes)];
+    }
+
+    /** Il file è arrivato tutto? $size è la dimensione dichiarata dal browser. */
+    public static function assertComplete(string $path, $size): void
+    {
+        clearstatcache(true, $path);
+        if (!is_file($path)) {
+            throw new RuntimeException('File caricato non trovato: ripeti il caricamento.');
+        }
+        if ($size !== null && (int) $size !== filesize($path)) {
+            throw new RuntimeException('Il file è arrivato incompleto: ripeti il caricamento.');
+        }
     }
 
     /** Elimina i caricamenti abbandonati (scheda chiusa a metà). */
@@ -86,15 +114,13 @@ final class TileImporter
     public static function run(array $p, ?callable $progress = null): array
     {
         $progress = $progress ?? fn() => null;
-        $path = self::path((string) ($p['upload_id'] ?? ''));
+        $path = self::uploadPath((string) ($p['upload_id'] ?? ''));
         try {
             $studyId = (int) ($p['study_id'] ?? 0);
             if (!$studyId || !Study::find($studyId)) {
                 throw new RuntimeException('Studio non trovato');
             }
-            if (!is_file($path)) {
-                throw new RuntimeException('File caricato non trovato: ripeti il caricamento.');
-            }
+            self::assertComplete($path, $p['size'] ?? null);
             $captureDate = TileSources::captureDate($p['capture_date'] ?? null);
             $zoom = isset($p['zoom']) && $p['zoom'] !== '' ? (int) $p['zoom'] : null;
 

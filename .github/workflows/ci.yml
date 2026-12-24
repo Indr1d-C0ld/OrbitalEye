@@ -20,7 +20,7 @@ jobs:
       - uses: shivammathur/setup-php@v2
         with:
           php-version: '8.4'
-          extensions: gd, pdo_sqlite, mbstring, curl, posix, fileinfo
+          extensions: gd, pdo_sqlite, mbstring, curl, posix, fileinfo, zip
           coverage: none
       - name: Font per la composizione delle schede di pubblicazione
         run: sudo apt-get update && sudo apt-get install -y --no-install-recommends fonts-dejavu-core

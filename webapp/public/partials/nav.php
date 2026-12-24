@@ -7,6 +7,7 @@ $unreadAlerts = Alert::unreadCount();
 $scheduleErrors = ScheduledDownload::errorCount();
 $schedulesStalled = ScheduledDownload::stalledSince() !== null;
 $pendingPublications = Publication::pendingCount();
+$custodyProblems = Custody::problems();
 ?>
 <div class="mobile-topbar">
   <button type="button" class="hamburger-btn" id="hamburger-btn" aria-label="Apri il menu" aria-expanded="false">☰</button>
@@ -37,6 +38,10 @@ $pendingPublications = Publication::pendingCount();
         <?php if ($pendingPublications > 0): ?><span class="badge badge-amber" style="margin-left:6px;" title="In attesa di revisione"><?= $pendingPublications ?></span><?php endif; ?>
       </a>
       <a href="quality.php" class="<?= $activeNav === 'quality' ? 'active' : '' ?>"><span class="icon">🎯</span> Qualità rilevamento</a>
+      <a href="custody.php" class="<?= $activeNav === 'custody' ? 'active' : '' ?>">
+        <span class="icon">🔏</span> Registro
+        <?php if ($custodyProblems > 0): ?><span class="badge" style="margin-left:6px; color:var(--danger);" title="File alterati o mancanti"><?= $custodyProblems ?></span><?php endif; ?>
+      </a>
       <a href="settings.php" class="<?= $activeNav === 'settings' ? 'active' : '' ?>"><span class="icon">⚙</span> Impostazioni</a>
     </nav>
     <div class="sidebar-footer">

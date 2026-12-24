@@ -132,6 +132,50 @@ require __DIR__ . '/partials/nav.php';
         <button class="btn btn-primary" type="submit">Carica</button>
         <span class="hint" id="upload-status"></span>
       </form>
+
+      <form id="geotiff-form" class="chunked-form" data-kind="geotiff" data-job="import_geotiff" style="margin-top:16px; padding-top:16px; border-top:1px solid var(--line);">
+        <input type="hidden" name="study_id" value="<?= (int)$studyId ?>">
+        <div class="field">
+          <label>Importa un GeoTIFF <span class="info-tip" tabindex="0" data-tip="Un raster georiferito (ortofoto, prodotto satellitare, esportazione di QGIS) in qualunque sistema di coordinate. Diventa una ripresa con la sua posizione esatta; il file originale resta conservato, con la sua impronta. Fino a 2 GB; oltre 25 megapixel la copia di lavoro si riduce.">?</span></label>
+          <input type="file" name="archive" accept=".tif,.tiff,.gtiff,image/tiff" required>
+        </div>
+        <?php if (!empty($study['bbox_json'])): ?>
+        <div class="checkbox-row field"><input type="checkbox" name="crop" value="1" id="geotiff-crop" checked><label for="geotiff-crop" style="margin:0;">Solo l'area dello studio <span class="info-tip" tabindex="0" data-tip="Ritaglia la copia di lavoro sull'area dello studio, così un file molto esteso conserva il suo dettaglio. L'originale resta intero.">?</span></label></div>
+        <?php endif; ?>
+        <div class="grid grid-2">
+          <div class="field">
+            <label>Etichetta</label>
+            <input type="text" name="label" maxlength="200" placeholder="dal nome del file">
+          </div>
+          <div class="field">
+            <label>Data dell'immagine</label>
+            <input type="date" name="capture_date">
+          </div>
+        </div>
+        <div class="field">
+          <label>Fonte / attribuzione</label>
+          <input type="text" name="attribution" maxlength="200" placeholder="dai metadati, se ci sono">
+        </div>
+        <details class="field">
+          <summary class="hint">Bande e sistema di coordinate</summary>
+          <div class="grid grid-3" style="margin-top:8px;">
+            <div class="field">
+              <label>Bande R,G,B <span class="info-tip" tabindex="0" data-tip="Quali bande usare come rosso, verde e blu, contando da 1. Vuoto: quelle dichiarate dal file, o le prime tre.">?</span></label>
+              <input type="text" name="bands" placeholder="auto (es. 3,2,1)">
+            </div>
+            <div class="field">
+              <label>Banda infrarossa <span class="info-tip" tabindex="0" data-tip="Vicino infrarosso, per NDVI, NDWI e falso colore. Vuoto: quella dichiarata dal file, o la quarta di quattro.">?</span></label>
+              <input type="number" name="nir_band" min="1" max="99" placeholder="auto">
+            </div>
+            <div class="field">
+              <label>Codice EPSG <span class="info-tip" tabindex="0" data-tip="Serve solo se il file ha una posizione ma non dice in quale sistema di coordinate (es. 32632 = UTM 32N, 3003 = Gauss-Boaga ovest).">?</span></label>
+              <input type="text" name="epsg" placeholder="dal file">
+            </div>
+          </div>
+        </details>
+        <button class="btn btn-primary" type="submit">Importa</button>
+        <span class="hint chunked-status"></span>
+      </form>
     </div>
 
     <div id="tab-sentinelhub" class="tab-pane" style="display:none;">
@@ -293,7 +337,7 @@ require __DIR__ . '/partials/nav.php';
     <div id="tab-tiles" class="tab-pane" style="display:none;">
       <?php $tileSources = TileSources::forClient(); ?>
       <?php if (!$tileSources): ?>
-        <div class="hint" style="margin-bottom:12px;">Nessuna fonte a tasselli: aggiungine una in <a href="settings.php">Impostazioni</a>, con un modello URL come <code class="k">https://…/{z}/{x}/{y}.png</code>.</div>
+        <div class="hint" style="margin-bottom:12px;">Nessuna fonte personale: aggiungine una in <a href="settings.php#fonti">Impostazioni</a>, dall'indirizzo di un servizio WMS o WMTS o con un modello URL come <code class="k">https://…/{z}/{x}/{y}.png</code>.</div>
       <?php else: ?>
       <form id="tiles-form" class="fetch-form" data-source="tiles">
         <input type="hidden" name="study_id" value="<?= (int)$studyId ?>">
@@ -329,7 +373,7 @@ require __DIR__ . '/partials/nav.php';
           <label>Fonte</label>
           <select name="tile_source_id" id="tiles-source">
             <?php foreach ($tileSources as $ts): ?>
-              <option value="<?= e($ts['id']) ?>" data-max-zoom="<?= (int) $ts['max_zoom'] ?>"><?= e($ts['name']) ?></option>
+              <option value="<?= e($ts['id']) ?>" data-max-zoom="<?= (int) $ts['max_zoom'] ?>" data-tile-px="<?= (int) $ts['tile_px'] ?>"<?= $ts['needs_date'] ? ' data-dates="' . e($ts['dates'] ?: 'non dichiarate') . '"' : '' ?>><?= e($ts['name']) ?></option>
             <?php endforeach; ?>
           </select>
         </div>
@@ -343,6 +387,7 @@ require __DIR__ . '/partials/nav.php';
             <input type="date" name="capture_date">
           </div>
         </div>
+        <div class="hint" id="tiles-dates" style="margin-bottom:6px;"></div>
         <div class="hint" id="tiles-estimate" style="margin-bottom:10px;"></div>
         <div class="tag-row">
           <button class="btn btn-primary" type="submit">Scarica la ripresa</button>
@@ -352,7 +397,7 @@ require __DIR__ . '/partials/nav.php';
       <div class="hint" style="margin-top:10px;">Fonti aggiunte da te in <a href="settings.php">Impostazioni</a>. Verifica che i loro termini permettano lo scarico: la responsabilità è di chi aggiunge la fonte.</div>
       <?php endif; ?>
 
-      <form id="tiles-import-form" style="margin-top:16px; padding-top:16px; border-top:1px solid var(--line);">
+      <form id="tiles-import-form" class="chunked-form" data-kind="tiles" data-job="import_tiles" style="margin-top:16px; padding-top:16px; border-top:1px solid var(--line);">
         <input type="hidden" name="study_id" value="<?= (int)$studyId ?>">
         <div class="field">
           <label>Importa un archivio di tasselli (MBTiles, o ZIP con cartelle z/x/y) <span class="info-tip" tabindex="0" data-tip="Il risultato di MapTilesDownloader (o di Sestante): nel formato MBTiles o repo, oppure la cartella output compressa in ZIP. Diventa una ripresa georiferita con tutta l'area dell'archivio. Fino a 2 GB.">?</span></label>
@@ -377,14 +422,14 @@ require __DIR__ . '/partials/nav.php';
           </div>
         </div>
         <button class="btn btn-primary" type="submit">Importa</button>
-        <span class="hint" id="tiles-import-status"></span>
+        <span class="hint chunked-status"></span>
       </form>
     </div>
   </div>
 
   <div class="panel">
     <h2>Riprese in archivio (<?= count($captures) ?>)</h2>
-    <div class="hint" style="margin-bottom:10px;">Seleziona due riprese: prima <span class="badge badge-cyan">A · PRIMA</span> poi <span class="badge badge-amber">B · DOPO</span>.</div>
+    <div class="hint" style="margin-bottom:10px;">Seleziona due riprese: prima <span class="badge badge-cyan">A · PRIMA</span> poi <span class="badge badge-amber">B · DOPO</span>. <a class="btn btn-sm" id="open-viewer-link" href="#" style="display:none; margin-left:8px;" title="Le due riprese scelte una accanto all'altra o alternate, allineate dalle coordinate: non serve eseguire un confronto">⧉ Apri nel visore A/B</a></div>
     <div class="thumb-grid" id="capture-grid">
       <?php foreach ($captures as $c):
           $linked = Capture::linkedComparisons((int) $c['id']);
@@ -740,7 +785,19 @@ require __DIR__ . '/partials/nav.php';
     <h2 style="margin:0;">Report differenze</h2>
     <div style="display:flex; flex-wrap:wrap; gap:8px; align-items:center;">
       <input type="text" id="result-title" placeholder="Titolo del confronto (opzionale)" style="width:260px; max-width:100%; display:inline-block;">
+      <a class="btn btn-sm" id="comparison-viewer-link" href="#" title="Le due riprese allineate, a tutta pagina">⧉ Visore A/B a tutta pagina</a>
       <a class="btn btn-sm" id="export-comparison-btn" href="#" title="Scarica uno ZIP con riprese originali, immagini di risultato e report">⬇ Esporta pacchetto</a>
+      <details class="menu" id="comparison-gis">
+        <summary class="btn btn-sm" title="Livelli e immagini georiferite, per QGIS e Google Earth">⬇ GIS</summary>
+        <div class="menu-items">
+          <a data-gis="api/export_geo.php?format=kml">KML — differenze, oggetti, annotazioni</a>
+          <a data-gis="api/export_geo.php?format=geojson">GeoJSON — gli stessi livelli</a>
+          <a data-gis="export_geotiff.php?view=aligned_b">GeoTIFF — B riallineata</a>
+          <a data-gis="export_geotiff.php?view=overlay">GeoTIFF — differenze sovrapposte</a>
+          <a data-gis="export_geotiff.php?view=heatmap">GeoTIFF — mappa di calore</a>
+          <a data-gis="export_geotiff.php?view=mask">GeoTIFF — maschera</a>
+        </div>
+      </details>
       <button class="btn btn-primary btn-sm" id="save-library-btn">💾 Salva in libreria</button>
     </div>
   </div>
@@ -752,7 +809,7 @@ require __DIR__ . '/partials/nav.php';
   <div class="viewer-tabs">
     <button type="button" class="view-tab-btn active" data-view="overlay">Overlay differenze <span class="info-tip" tabindex="0" data-tip="La ripresa 'dopo' con le zone di cambiamento evidenziate in ciano semi-trasparente e delimitate da riquadri numerati (uno per regione rilevata). È la vista principale per capire a colpo d'occhio dove sono i cambiamenti e la loro estensione relativa l'uno rispetto all'altro.">?</span></button>
     <button type="button" class="view-tab-btn" data-view="heatmap">Heatmap <span class="info-tip" tabindex="0" data-tip="Mappa di calore della differenza calcolata pixel per pixel (SSIM o differenza assoluta), prima di applicare la soglia: più il colore tende al bianco/giallo, maggiore è la differenza in quel punto. A differenza dell'overlay (sì/no cambiamento) mostra l'intensità in modo continuo — utile per capire quanto è netto un cambiamento, non solo dove si trova.">?</span></button>
-    <button type="button" class="view-tab-btn" data-view="swipe">Prima / Dopo (swipe) <span class="info-tip" tabindex="0" data-tip="Le due riprese originali (A e B riallineata su A) sovrapposte con uno slider trascinabile per confrontarle direttamente. Nessuna elaborazione: solo le due foto reali, una sopra l'altra — utile per un controllo visivo immediato prima di fidarsi dell'analisi automatica.">?</span></button>
+    <button type="button" class="view-tab-btn" data-view="swipe">⧉ Visore A/B <span class="info-tip" tabindex="0" data-tip="Le due riprese (A, e B riallineata su A) con zoom e spostamento comuni: affiancate, con la tendina, alternate nello stesso punto o in dissolvenza. Nessuna elaborazione: solo le due foto reali, per un controllo a occhio prima di fidarsi dell'analisi automatica.">?</span></button>
     <button type="button" class="view-tab-btn" data-view="mask">Maschera <span class="info-tip" tabindex="0" data-tip="Maschera binaria bianco/nero: bianco dove la differenza supera la soglia impostata ed è sopravvissuta alla pulizia dal rumore, nero altrove. È esattamente l'area che l'algoritmo sta contando come cambiamento — utile per capire concretamente cosa include (o esclude) il calcolo delle statistiche e delle regioni.">?</span></button>
     <button type="button" class="view-tab-btn" data-view="edges">Contorni <span class="info-tip" tabindex="0" data-tip="Rilevamento dei bordi (Canny) sulla ripresa 'dopo': evidenzia il profilo netto di strutture ed elementi. Utile per distinguere il contorno di una nuova costruzione dal rumore diffuso di un cambiamento non strutturale (es. variazione di colore/umidità del terreno), che nell'overlay potrebbe sembrare simile.">?</span></button>
     <button type="button" class="view-tab-btn" data-view="original-a">📷 Originale A <span class="info-tip" tabindex="0" data-tip="La ripresa 'prima' così come effettivamente usata nel calcolo: con gli stessi filtri di enhancement pre-analisi eventualmente selezionati (identici a quelli applicati a B), ma senza overlay/heatmap/altre viste elaborate. Se non hai selezionato alcun filtro, coincide con la foto originale.">?</span></button>
@@ -760,7 +817,7 @@ require __DIR__ . '/partials/nav.php';
   </div>
 
   <div style="margin:12px 0; padding:12px; border:1px solid var(--line); border-radius:4px;">
-    <label style="display:flex; align-items:center; gap:6px;">Condividi la vista corrente <span class="info-tip" tabindex="0" data-tip="Condivide l'immagine attualmente selezionata sopra (overlay/heatmap/maschera/contorni/originali — non disponibile per 'Prima/Dopo (swipe)', che non è un'immagine salvata). Anteprima e didascalia sono sempre modificabili prima dell'invio, mai una pubblicazione automatica.">?</span></label>
+    <label style="display:flex; align-items:center; gap:6px;">Condividi la vista corrente <span class="info-tip" tabindex="0" data-tip="Condivide l'immagine attualmente selezionata sopra (overlay/heatmap/maschera/contorni/originali — non disponibile per il visore A/B, che non è un'immagine salvata). Anteprima e didascalia sono sempre modificabili prima dell'invio, mai una pubblicazione automatica.">?</span></label>
     <textarea id="cmp-share-caption" rows="4" style="width:100%; margin-top:6px;"></textarea>
     <?php $publishPrefix = 'cmp'; $publishKind = 'comparison'; $publishTitle = $study['title']; require __DIR__ . '/partials/publish_options.php'; ?>
     <div id="cmp-esri-notice" style="display:none;"><?php $esriNoticeVisible = true; require __DIR__ . '/partials/esri_share_notice.php'; ?></div>
@@ -773,9 +830,9 @@ require __DIR__ . '/partials/nav.php';
     <span class="hint" id="cmp-share-status"></span>
   </div>
 
-  <div class="grid grid-2">
+  <div class="grid grid-2" id="result-grid">
     <div>
-      <div class="stage-toolbar">
+      <div class="stage-toolbar" id="stage-toolbar">
         <div class="mode-toggle" id="mode-toggle">
           <button type="button" class="mode-btn" data-mode="annotate" title="Trascina per disegnare un'annotazione">✎ Annota</button>
           <button type="button" class="mode-btn active" data-mode="pan" title="Trascina per spostare l'immagine ingrandita">✋ Sposta</button>
@@ -796,15 +853,8 @@ require __DIR__ . '/partials/nav.php';
           </div>
         </div>
       </div>
-      <div class="swipe-wrap" id="stage-swipe" style="display:none;">
-        <div class="zoom-viewport" id="swipe-viewport">
-          <div class="zoom-content" id="swipe-content">
-            <img id="swipe-before" src="" alt="">
-            <div class="swipe-after" id="swipe-after-wrap"><img id="swipe-after" src=""></div>
-            <div class="swipe-handle" id="swipe-handle"></div>
-          </div>
-        </div>
-      </div>
+      <div id="stage-ab" style="display:none;"></div>
+      <?php $geoBarId = 'cmp-geo-bar'; require __DIR__ . '/partials/geo_bar.php'; ?>
       <div class="hint" style="margin-top:8px;" id="stage-hint">Modalità <strong>Annota</strong>: trascina per disegnare un&rsquo;annotazione. Modalità <strong>Sposta</strong>: trascina per spostare l'immagine quando sei ingrandito. Rotellina del mouse per zoomare (o i pulsanti +/−).</div>
     </div>
     <div>
@@ -865,9 +915,10 @@ require __DIR__ . '/partials/nav.php';
 <script nonce="<?= Security::nonce() ?>">
 window.ORBITALEYE = {
   studyId: <?= (int)$studyId ?>,
-  // display_ratio: larghezza/altezza con cui mostrarla (Capture::displayRatio).
-  captures: <?= json_encode(array_map(fn($c) => $c + ['display_ratio' => Capture::displayRatio($c)], $captures)) ?>,
-  comparisons: <?= json_encode(array_map(function($c) {
+  // display_ratio: larghezza/altezza con cui mostrarla (Capture::displayRatio);
+  // geo_affine: da frazioni dell'immagine a gradi (Capture::affine).
+  captures: <?= js_json(array_map(fn($c) => $c + ['display_ratio' => Capture::displayRatio($c), 'geo_affine' => Capture::affine(Capture::resolveGeoRef($c))], $captures)) ?>,
+  comparisons: <?= js_json(array_map(function($c) {
       $c['stats'] = json_decode($c['stats_json'], true);
       $c['regions'] = json_decode($c['regions_json'], true);
       $c['result_paths'] = json_decode($c['result_paths_json'], true);
@@ -877,8 +928,8 @@ window.ORBITALEYE = {
   // (lo stesso che il server condivide su Telegram, vedi api/share.php).
   latestSavedComparisonId: <?= $latestComparison ? (int) $latestComparison['id'] : 'null' ?>,
   // Provenienza per ripresa e del riepilogo (vedi sopra e ImageryAttribution).
-  imagery: <?= json_encode((object) $imageryById) ?>,
-  summaryImagery: <?= json_encode($summaryImagery ? ['strip' => $summaryImagery['strip'], 'isEsri' => $summaryImagery['is_esri']] : null) ?>,
+  imagery: <?= js_json((object) $imageryById) ?>,
+  summaryImagery: <?= js_json($summaryImagery ? ['strip' => $summaryImagery['strip'], 'isEsri' => $summaryImagery['is_esri']] : null) ?>,
   mediaBase: 'media.php?path='
 };
 </script>
@@ -892,6 +943,8 @@ window.ORBITALEYE = {
 <link rel="stylesheet" href="assets/leaflet/leaflet.css">
 <script nonce="<?= Security::nonce() ?>" src="assets/leaflet/leaflet.js"></script>
 <script nonce="<?= Security::nonce() ?>" src="assets/js/coords.js?v=<?= @filemtime(__DIR__ . '/assets/js/coords.js') ?: time() ?>"></script>
+<script nonce="<?= Security::nonce() ?>" src="assets/js/geo-bar.js?v=<?= @filemtime(__DIR__ . '/assets/js/geo-bar.js') ?: time() ?>"></script>
+<script nonce="<?= Security::nonce() ?>" src="assets/js/ab-viewer.js?v=<?= @filemtime(__DIR__ . '/assets/js/ab-viewer.js') ?: time() ?>"></script>
 <script nonce="<?= Security::nonce() ?>" src="assets/js/map-picker.js?v=<?= @filemtime(__DIR__ . '/assets/js/map-picker.js') ?: time() ?>"></script>
 <script nonce="<?= Security::nonce() ?>" src="assets/js/study.js?v=<?= @filemtime(__DIR__ . '/assets/js/study.js') ?: time() ?>"></script>
 

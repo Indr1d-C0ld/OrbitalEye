@@ -5,7 +5,7 @@ Auth::requireLogin();
 /**
  * Lavori in background (vedi Job):
  *  POST {type, params}      avvia un lavoro ('fetch' | 'compare' | 'detect' |
- *                           'detail' | 'import_tiles'), con gli stessi
+ *                           'detail' | 'import_tiles' | 'import_geotiff' | 'verify_custody'), con gli stessi
  *                           parametri delle API dirette (fetch_capture.php,
  *                           compare.php,
  *                           detect.php; per 'detail' vedi DetailFetcher)
@@ -56,9 +56,11 @@ $studyId = (int) ($params['study_id'] ?? 0);
 if (!$studyId && !empty($params['capture_id']) && ($c = Capture::find((int) $params['capture_id']))) {
     $studyId = (int) $c['study_id'];
 }
-if (!$studyId || !Study::find($studyId)) {
+// La verifica delle impronte può riguardare tutto l'archivio.
+$optional = $type === 'verify_custody' && !$studyId;
+if (!$optional && (!$studyId || !Study::find($studyId))) {
     respond_json(['error' => 'Studio non trovato'], 404);
 }
 Job::purgeOld();
-$id = Job::start($type, $studyId, $params);
+$id = Job::start($type, $studyId ?: null, $params);
 respond_json(['job' => $public(Job::find($id))]);

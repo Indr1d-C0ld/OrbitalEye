@@ -78,6 +78,8 @@ foreach ($rows as $c) {
             ':l' => $newLabel,
             ':id' => $c['id'],
         ]);
+        Custody::log('metadata', ['study_id' => $c['study_id'], 'capture_id' => $c['id'], 'subject' => $newLabel ?: ('Ripresa #' . $c['id']),
+            'detail' => 'data dai metadati Esri: ' . $imagery['dominant_date'] . ($c['capture_date'] ? ' (era ' . $c['capture_date'] . ')' : '')]);
     }
     $done++;
 }

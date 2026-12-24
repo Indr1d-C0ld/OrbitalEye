@@ -4,6 +4,74 @@ Registro delle modifiche sincronizzate dal deployment live a questo repo.
 Ogni voce elenca i file toccati e cosa/perché è cambiato — stesso dettaglio
 riportato nel messaggio del commit corrispondente.
 
+## 2026-12-24 — Strumenti da analista
+
+Dopo l'aggiornamento serve la libreria `rasterio` nell'ambiente Python
+(`pip install -r requirements.txt`); la migrazione del database parte da sola.
+
+**Catena di custodia.**
+- **webapp/src/Custody.php** (nuovo), **webapp/migrations/009_custody.sql**
+  (nuovo), **webapp/public/custody.php** (nuovo), **webapp/public/api/custody.php**
+  (nuovo), **partials/nav.php**: impronta SHA-256 di ogni file delle riprese e
+  registro concatenato di acquisizioni, copie, verifiche, esportazioni ed
+  eliminazioni. Pagina **Registro** con filtri, CSV, verifica dell'archivio e
+  confronto del sigillo.
+- **webapp/src/Capture.php**, **Study.php**, **CaptureFetcher.php**, **Job.php**:
+  le impronte si prendono al salvataggio e passano nel registro prima di
+  un'eliminazione.
+- **webapp/cli/run_scheduled_downloads.php**: impronte delle riprese già in
+  archivio, controllo a rotazione e pulizia dei caricamenti lasciati a metà.
+  **webapp/cli/refresh_esri_metadata.php**: le date corrette finiscono nel registro.
+
+**Visore A/B e coordinate.**
+- **webapp/public/viewer.php** (nuovo), **ab-viewer.js** (nuovo), **viewer.js**
+  (nuovo), **study.php**, **study.js**, **style.css**: due riprese sulla stessa
+  inquadratura, affiancate, a tendina, in alternanza o in dissolvenza, con zoom
+  comune e spostamento fine di B in metri. Sostituisce lo slider prima/dopo.
+- **geo-bar.js** (nuovo), **partials/geo_bar.php** (nuovo), **coords.js**,
+  **analyze.js**, **analyze_capture.php**: coordinata sotto il puntatore in quattro
+  formati e "Vai a" una coordinata.
+
+**GeoTIFF.**
+- **python-service/app/core/geotiff.py** (nuovo), **app/routers/geo.py** (nuovo),
+  **requirements.txt**: lettura in qualunque sistema di coordinate, a 8 o 16 bit
+  o in virgola mobile, con infrarosso; scrittura con la georeferenza, anche ruotata.
+- **webapp/src/GeoTiff.php** (nuovo), **webapp/public/export_geotiff.php** (nuovo),
+  **webapp/src/TileImporter.php**, **api/import_tiles.php**, **export_capture.php**:
+  file fino a 2 GB inviati a pezzi, originale conservato e scaricabile. Un file
+  già inviato si riusa se manca solo il codice EPSG.
+
+**Servizi WMS e WMTS.**
+- **python-service/app/core/ogc.py** (nuovo), **app/routers/fetch.py**,
+  **app/core/tiles_client.py**: i livelli di un servizio diventano fonti personali;
+  nuovi segnaposto per il riquadro e la data, tasselli fino a 1024 pixel, errori
+  del servizio riportati. Un'immagine di un solo colore viene rifiutata: diverse
+  fonti rispondono così quando non hanno dati.
+- **app/core/tiles_client.py**: il controllo che impedisce a una fonte di puntare
+  alla rete locale guarda ora l'indirizzo effettivamente usato per collegarsi;
+  un URL scritto in modo ambiguo poteva aggirarlo. Di una risposta che non è un
+  errore OGC non si riporta più il contenuto, e le chiavi non compaiono nei messaggi.
+- **webapp/src/TileSources.php**, **webapp/public/settings.php**: scelta del livello
+  dall'elenco del servizio, con ricerca e condizioni d'uso.
+
+**Esportazioni.**
+- **webapp/src/GisExport.php** (nuovo), **api/export_geo.php**: KML e GeoJSON con
+  impronta, annotazioni, misure, oggetti, zone e differenze, anche per un confronto.
+- **webapp/src/ExportBuilder.php**, **export_comparison.php**, **export_library.php**:
+  report con la provenienza di ogni ripresa, livelli GIS e impronte nello ZIP. Con
+  il disco pieno si scaricava uno ZIP vuoto senza alcun avviso: ora c'è l'errore.
+  Gli archivi grandi non si interrompono più per il limite di tempo di PHP.
+
+**Altro.**
+- **webapp/src/Capture.php**, **Study.php**: eliminando si toglie prima la riga dal
+  database e poi i file, così un errore a metà non lascia riprese senza immagine.
+- **analyze.js**, **study.js**: il tasto destro del mouse non disegna più.
+- **style.css**: da telefono le pagine con tabelle o barre larghe uscivano dallo
+  schermo.
+- **webapp/tests/**, **python-service/tests/**, **.github/workflows/ci.yml**: test su
+  custodia, export GIS, visore, coordinate, GeoTIFF e servizi OGC.
+- **README.md**, **docs/img/**: guida alle nuove funzioni e schermate aggiornate.
+
 ## 2026-12-23 (4) — Lavori in background
 
 - **webapp/src/Job.php**: se il webserver non poteva scrivere in

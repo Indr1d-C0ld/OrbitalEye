@@ -7,3 +7,5 @@ opencv-python-headless>=4.10
 pydantic-settings==2.16.4
 requests==2.34.2
 python-dotenv==1.2.4
+# GeoTIFF e sistemi di coordinate (GDAL e PROJ sono dentro il pacchetto).
+rasterio==1.5.2

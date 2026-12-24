@@ -23,6 +23,7 @@ storage/results/*
 storage/config/*
 storage/publications/*
 storage/thumbs/
+storage/imports/
 !storage/raw/.gitkeep
 !storage/processed/.gitkeep
 !storage/results/.gitkeep

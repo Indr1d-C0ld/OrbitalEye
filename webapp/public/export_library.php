@@ -28,11 +28,12 @@ if ($zip->open($tmpZip, ZipArchive::OVERWRITE) !== true) {
     exit('Impossibile creare il pacchetto di esportazione');
 }
 
+set_time_limit(0); // una libreria grande richiede minuti
 $usedFolders = [];
 $index = "ORBITALEYE — Esportazione libreria\nGenerata il " . date('d/m/Y H:i') . "\n\n";
 
 foreach ($comparisons as $c) {
-    $bundle = ExportBuilder::comparisonBundle((int) $c['id']);
+    $bundle = ExportBuilder::comparisonBundle((int) $c['id'], false);
     if (!$bundle) {
         continue;
     }
@@ -43,22 +44,15 @@ foreach ($comparisons as $c) {
     $usedFolders[$folder] = true;
 
     foreach ($bundle['files'] as $f) {
-        $zip->addFile($f['source'], $folder . '/' . $f['zip_name']);
+        ExportBuilder::addFile($zip, $f['source'], $folder . '/' . $f['zip_name']);
     }
-    $zip->addFromString($folder . '/report.html', $bundle['report_html']);
-    $zip->addFromString($folder . '/report.json', $bundle['report_json']);
+    foreach ($bundle['texts'] as $name => $text) {
+        $zip->addFromString($folder . '/' . $name, $text);
+    }
 
     $index .= "- {$folder}/ (confronto #{$c['id']}" . ($c['title'] ? ', "' . $c['title'] . '"' : '') . ")\n";
 }
 
+$index .= "\nGli originali delle fonti (GeoTIFF importati, aree ruotate) non sono qui: si scaricano dal singolo confronto o dalla ripresa.\n";
 $zip->addFromString('INDICE.txt', $index);
-$zip->close();
-
-$filename = 'orbitaleye_libreria_' . date('Ymd_His') . '.zip';
-
-header('Content-Type: application/zip');
-header('Content-Disposition: attachment; filename="' . $filename . '"');
-header('Content-Length: ' . filesize($tmpZip));
-header('Cache-Control: private');
-readfile($tmpZip);
-unlink($tmpZip);
+ExportBuilder::sendZip($zip, $tmpZip, 'orbitaleye_libreria_' . date('Ymd_His') . '.zip');

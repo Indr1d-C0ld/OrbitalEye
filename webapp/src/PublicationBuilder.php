@@ -125,10 +125,10 @@ final class PublicationBuilder
         $view = (string) ($p['view'] ?? 'overlay');
         $view = $kind === 'study' ? 'overlay' : (self::VIEW_ALIASES[$view] ?? $view);
         // La scheda affiancata non usa la vista (prende sempre le due riprese
-        // confrontate): va bene anche dalla vista Prima/Dopo.
+        // confrontate): va bene anche dal visore A/B ('swipe').
         if ($format !== 'pair' && !in_array($view, self::SHAREABLE_VIEWS, true)) {
             throw new PublicationException($view === 'swipe'
-                ? 'La vista Prima/Dopo non è una singola immagine: passa a un\'altra vista, o scegli il formato "Prima e Dopo affiancate".'
+                ? 'Il visore A/B non è una singola immagine: passa a un\'altra vista, o scegli il formato "Prima e Dopo affiancate".'
                 : 'Vista non condivisibile.');
         }
         $paths = json_decode($comparison['result_paths_json'], true) ?: [];

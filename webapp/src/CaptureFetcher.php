@@ -194,16 +194,14 @@ final class CaptureFetcher
             if (abs($rotation) >= 0.01) {
                 try {
                     // Sentinel Hub copre sempre esattamente la bbox richiesta.
-                    $cropped = self::applyRotationToStoredImage($result['relative_path'], $fetchBbox, $rect, $rotation);
-                    $result['relative_path'] = $cropped['relative_path'];
-                    $result['width'] = $cropped['width'];
-                    $result['height'] = $cropped['height'];
+                    $result = self::rotated($result, $fetchBbox, $rect, $rotation);
                     if (!empty($result['nir_relative_path'])) {
-                        $croppedNir = self::applyRotationToStoredImage($result['nir_relative_path'], $fetchBbox, $rect, $rotation);
-                        $result['nir_relative_path'] = $croppedNir['relative_path'];
+                        $nir = $result['nir_relative_path'];
+                        $result['nir_relative_path'] = self::applyRotationToStoredImage($nir, $fetchBbox, $rect, $rotation)['relative_path'];
+                        $result['original']['nir_relative_path'] = $nir;
                     }
                 } catch (Throwable $e) {
-                    self::discardFiles([$result['relative_path'] ?? null, $result['nir_relative_path'] ?? null]);
+                    self::discardFiles([$result['relative_path'] ?? null, $result['nir_relative_path'] ?? null, $result['original']['relative_path'] ?? null]);
                     throw new CaptureFetchException('Ripresa scaricata ma ritaglio ruotato fallito: ' . $e->getMessage(), 500, $e);
                 }
             }
@@ -236,6 +234,7 @@ final class CaptureFetcher
                     // Guadagno della coppia Rosso+NIR (vedi sentinelhub_client.py):
                     // serve a NDWI/falso colore per combinarla col vero colore.
                     'nir_gain' => !empty($result['nir_relative_path']) ? ($result['nir_gain'] ?? null) : null,
+                    'original' => $result['original'] ?? null,
                     'rotation' => abs($rotation) >= 0.01 ? $rotation : null,
                     'rotation_model' => abs($rotation) >= 0.01 ? ImageRotateCrop::ROTATION_MODEL : null,
                     'fetch_aabb' => abs($rotation) >= 0.01 ? $fetchBbox : null,
@@ -251,6 +250,10 @@ final class CaptureFetcher
             } catch (InvalidArgumentException $e) {
                 throw new CaptureFetchException($e->getMessage());
             }
+            $byDate = TileSources::needsDate($tileSource);
+            if ($byDate && !$captureDate) {
+                throw new CaptureFetchException('Questa fonte ha immagini di date diverse: indica la data dell\'immagine.');
+            }
             $zoom = isset($params['zoom']) && $params['zoom'] !== '' ? (int) $params['zoom'] : null;
             if ($zoom !== null) {
                 $zoom = max(1, min($zoom, (int) $tileSource['max_zoom']));
@@ -263,6 +266,8 @@ final class CaptureFetcher
                     'bbox' => array_map('floatval', $fetchBbox),
                     'zoom' => $zoom,
                     'max_zoom' => (int) $tileSource['max_zoom'],
+                    'tile_px' => TileSources::tilePx($tileSource),
+                    'time' => $byDate ? $captureDate : null,
                 ], fn($v) => $v !== null), self::TILES_TIMEOUT);
             } catch (PythonServiceException $e) {
                 throw new CaptureFetchException($e->getMessage(), 502, $e);
@@ -270,10 +275,7 @@ final class CaptureFetcher
 
             if (abs($rotation) >= 0.01) {
                 try {
-                    $cropped = self::applyRotationToStoredImage($result['relative_path'], $fetchBbox, $rect, $rotation);
-                    $result['relative_path'] = $cropped['relative_path'];
-                    $result['width'] = $cropped['width'];
-                    $result['height'] = $cropped['height'];
+                    $result = self::rotated($result, $fetchBbox, $rect, $rotation);
                 } catch (Throwable $e) {
                     self::discardFiles([$result['relative_path'] ?? null]);
                     throw new CaptureFetchException('Ripresa scaricata ma ritaglio ruotato fallito: ' . $e->getMessage(), 500, $e);
@@ -299,12 +301,16 @@ final class CaptureFetcher
                         'id' => $tileSource['id'],
                         'name' => $tileSource['name'],
                         'host' => TileSources::host($tileSource['template']),
+                        'kind' => $tileSource['kind'] ?? 'xyz',
+                        // La data è stata chiesta alla fonte, non solo dichiarata dall'analista.
+                        'date_requested' => $byDate,
                         'zoom' => (int) $result['zoom'],
                         'requested_zoom' => (int) $result['requested_zoom'],
                         'tiles' => (int) $result['tiles'],
                         'missing' => (int) $result['missing'],
                     ],
                     'fetched_at' => date('c'),
+                    'original' => $result['original'] ?? null,
                     'rotation' => abs($rotation) >= 0.01 ? $rotation : null,
                     'rotation_model' => abs($rotation) >= 0.01 ? ImageRotateCrop::ROTATION_MODEL : null,
                     'fetch_aabb' => abs($rotation) >= 0.01 ? $fetchBbox : null,
@@ -350,10 +356,7 @@ final class CaptureFetcher
             $actualFetchedBbox = $result['bbox'] ?? $fetchBbox;
             if (abs($rotation) >= 0.01) {
                 try {
-                    $cropped = self::applyRotationToStoredImage($result['relative_path'], $actualFetchedBbox, $rect, $rotation);
-                    $result['relative_path'] = $cropped['relative_path'];
-                    $result['width'] = $cropped['width'];
-                    $result['height'] = $cropped['height'];
+                    $result = self::rotated($result, $actualFetchedBbox, $rect, $rotation);
                 } catch (Throwable $e) {
                     self::discardFiles([$result['relative_path'] ?? null]);
                     throw new CaptureFetchException('Ripresa scaricata ma ritaglio ruotato fallito: ' . $e->getMessage(), 500, $e);
@@ -401,6 +404,7 @@ final class CaptureFetcher
                         'zoom' => $result['zoom'] ?? null,
                     ] : null,
                     'source' => $wayback ? 'esri-world-imagery-wayback' : 'esri-world-imagery', 'fetched_at' => date('c'),
+                    'original' => $result['original'] ?? null,
                     'rotation' => abs($rotation) >= 0.01 ? $rotation : null,
                     'rotation_model' => abs($rotation) >= 0.01 ? ImageRotateCrop::ROTATION_MODEL : null,
                     'fetch_aabb' => abs($rotation) >= 0.01 ? $actualFetchedBbox : null,
@@ -498,11 +502,29 @@ final class CaptureFetcher
     }
 
     /**
+     * Il risultato dello scaricamento con l'immagine ritagliata sull'area
+     * ruotata. Il file arrivato dalla fonte (tutta l'area di raccolta, che
+     * racchiude il rettangolo ruotato) resta in archivio come originale: è il
+     * solo che la fonte ha davvero consegnato, il ritaglio è una nostra
+     * elaborazione (vedi Custody).
+     */
+    private static function rotated(array $result, array $fetchedBbox, array $rect, float $rotation): array
+    {
+        $cropped = self::applyRotationToStoredImage($result['relative_path'], $fetchedBbox, $rect, $rotation);
+        $size = @getimagesize(Config::storageRoot() . '/' . $result['relative_path']);
+        $result['original'] = [
+            'relative_path' => $result['relative_path'],
+            'bbox' => array_map('floatval', $fetchedBbox),
+            'width' => $size[0] ?? null,
+            'height' => $size[1] ?? null,
+        ];
+        return array_merge($result, $cropped);
+    }
+
+    /**
      * Applica il ritaglio ruotato (vedi ImageRotateCrop) a un file già salvato
-     * dal servizio Python nello storage condiviso, sostituendolo con la
-     * versione ritagliata: il file "grezzo" allargato (l'intera area di
-     * raccolta scaricata per racchiudere il rettangolo ruotato) non serve a
-     * nessuno degli usi successivi della ripresa, quindi viene eliminato.
+     * dal servizio Python nello storage condiviso e scrive il risultato in un
+     * file nuovo; quello di partenza non si tocca.
      */
     private static function applyRotationToStoredImage(string $relativePath, array $fetchedBboxActual, array $rect, float $rotation): array
     {
@@ -519,9 +541,11 @@ final class CaptureFetcher
         // altrimenti risulterebbe visibilmente distorto su aree non quadrate.
         $croppedBytes = ImageRotateCrop::rotateAndCrop($bytes, $format, $fetchedBboxActual, $rect, $rotation);
         $newRelative = 'raw/' . bin2hex(random_bytes(8)) . '.' . $ext;
-        file_put_contents($storageRoot . '/' . $newRelative, $croppedBytes);
+        if (@file_put_contents($storageRoot . '/' . $newRelative, $croppedBytes) !== strlen($croppedBytes)) {
+            @unlink($storageRoot . '/' . $newRelative);
+            throw new RuntimeException('scrittura del ritaglio non riuscita (disco pieno o permessi)');
+        }
         $size = getimagesizefromstring($croppedBytes);
-        @unlink($absPath);
         return ['relative_path' => $newRelative, 'width' => $size[0], 'height' => $size[1]];
     }
 }

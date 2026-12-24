@@ -14,6 +14,7 @@ from ..core.sentinelhub_client import (
     search_sentinel1,
     search_sentinel2,
 )
+from ..core.ogc import read_service
 from ..core.tiles_client import MAX_ZOOM, TilesError, fetch_tiles, import_archive
 from ..core.wayback_client import WaybackError, fetch_wayback
 from ..core.utils import new_id, safe_storage_path
@@ -202,6 +203,9 @@ class TilesFetchRequest(BaseModel):
     # Senza zoom: il più dettagliato che sta nei tetti, entro max_zoom.
     zoom: int | None = Field(None, ge=1, le=MAX_ZOOM)
     max_zoom: int = Field(19, ge=1, le=MAX_ZOOM)
+    tile_px: int = 256
+    # Data per i livelli che ne hanno una ({time} nel modello).
+    time: str | None = Field(None, pattern=r"^\d{4}-\d{2}-\d{2}$")
 
 
 def _store_tile_image(result: dict) -> dict:
@@ -217,10 +221,24 @@ def _store_tile_image(result: dict) -> dict:
 @router.post("/tiles")
 def fetch_tile_source(req: TilesFetchRequest):
     try:
-        result = fetch_tiles(req.template, req.bbox, req.zoom, req.max_zoom)
+        result = fetch_tiles(req.template, req.bbox, req.zoom, req.max_zoom, req.tile_px, req.time)
     except TilesError as e:
         raise HTTPException(status_code=502, detail=str(e))
     return _store_tile_image(result)
+
+
+class ServiceRequest(BaseModel):
+    url: str = Field(..., max_length=2000)
+
+
+@router.post("/ogc/layers")
+def ogc_layers(req: ServiceRequest):
+    """Livelli di un servizio WMS o WMTS. I modelli possono contenere la
+    chiave dell'indirizzo: il webapp li tiene per sé."""
+    try:
+        return read_service(req.url)
+    except TilesError as e:
+        raise HTTPException(status_code=400, detail=str(e))
 
 
 class TilesImportRequest(BaseModel):

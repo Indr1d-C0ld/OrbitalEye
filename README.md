@@ -44,9 +44,9 @@ Uno studio dimostrativo su Roswell Air Center (Nuovo Messico, USA), uno scalo ci
 
 ![Confronto fra due date: riquadri verdi attorno agli aerei comparsi](docs/img/oggetti-comparsi.jpg)
 
-**Prima e dopo, con il cursore.** Le due riprese allineate, una sopra l'altra: qui il 2020 a sinistra e il 2018 a destra.
+**Visore A/B.** Due date sulla stessa inquadratura, con zoom e spostamento sincronizzati e la coordinata sotto il puntatore: affiancate, a tendina, in alternanza o in dissolvenza. Qui la tendina, con il 2018 a sinistra e il 2020 a destra.
 
-![Vista Prima / Dopo con il cursore verticale](docs/img/swipe.jpg)
+![Visore A/B: due date della stessa area separate da una tendina verticale, con la barra delle coordinate](docs/img/visore.jpg)
 
 **Vista di analisi.** Originale e copia di lavoro affiancate e sincronizzate, con annotazioni, misure, ritaglio e rilevamento automatico degli oggetti.
 
@@ -56,11 +56,15 @@ Uno studio dimostrativo su Roswell Air Center (Nuovo Messico, USA), uno scalo ci
 
 ![Tabella degli oggetti rilevati con misure, tipi compatibili e pulsanti di verifica](docs/img/rilevamento.png)
 
+**Registro di custodia.** Le impronte SHA-256 dei file, l'esito dell'ultima verifica e il registro concatenato di ciò che è successo a ogni ripresa.
+
+![Registro di custodia: file con impronta, sigillo del registro ed elenco degli eventi](docs/img/custodia.jpg)
+
 **Storico dell'area.** I conteggi data per data: 28 aerei nel 2016, 9 nel 2018, 106 nel 2020, 88 nel 2022, 66 nel 2024. Sono i numeri dopo la verifica, in cui 5 rilevamenti su 302 sono stati scartati perché doppi o sbagliati.
 
 ![Storico dell'area: grafico e tabella dei conteggi dal 2016 al 2024](docs/img/storico-area.png)
 
-*Immagini: USDA Farm Service Agency, National Agriculture Imagery Program (NAIP), di [pubblico dominio](https://www.usgs.gov/centers/eros/science/usgs-eros-archive-aerial-photography-national-agriculture-imagery-program-naip), prese dai tasselli del [Planetary Computer](https://planetarycomputer.microsoft.com/dataset/naip) con una [fonte personale](#fonti-a-tasselli-personali). Non sono riprese Esri, i cui termini chiedono un permesso per la pubblicazione (vedi [Pubblicare le immagini](#pubblicare-le-immagini-termini-duso-e-attribuzione)).*
+*Immagini: USDA Farm Service Agency, National Agriculture Imagery Program (NAIP), di [pubblico dominio](https://www.usgs.gov/centers/eros/science/usgs-eros-archive-aerial-photography-national-agriculture-imagery-program-naip), prese dai tasselli del [Planetary Computer](https://planetarycomputer.microsoft.com/dataset/naip) con una [fonte personale](#fonti-personali-tasselli-wms-e-wmts). Non sono riprese Esri, i cui termini chiedono un permesso per la pubblicazione (vedi [Pubblicare le immagini](#pubblicare-le-immagini-termini-duso-e-attribuzione)).*
 
 ## Caratteristiche
 
@@ -68,7 +72,9 @@ Uno studio dimostrativo su Roswell Air Center (Nuovo Messico, USA), uno scalo ci
 - Caricamento manuale di immagini da qualunque fonte tu sia autorizzato a usare offline
 - Fetch automatico da **Copernicus** — **Sentinel-2** ottico (~10 m/pixel, con coppia Rosso+NIR scaricata a parte per gli indici spettrali) e **Sentinel-1** radar SAR (vede di notte e attraverso le nuvole) — e da **Esri World Imagery** (risoluzione spesso sub-metrica; retry automatico a risoluzione ridotta contro il limite di complessità del servizio) tramite le rispettive API ufficiali
 - **Ogni ripresa Copernicus è un singolo passaggio con data e ora certe**: "Cerca passaggi" elenca tutti i passaggi del periodo sull'area con satellite e orbita e, per Sentinel-2, la **nuvolosità sulla sola area di interesse** (non sull'intero tassello di 110 km, che può dire 60% con l'area sgombra o 5% con l'area coperta) e la quota di area coperta. Senza scelta, si scarica il passaggio più recente entro la soglia di nuvole
-- **Fonti a tasselli personali**: qualunque servizio di mappe a tasselli, aggiunto in Impostazioni con un modello URL (`{x} {y} {z}` o `{quad}`). Riquadro, rotazione e zoom come per le altre fonti, con la stima di tasselli e metri/pixel prima di scaricare: il risultato è una ripresa georiferita, allineata alle altre. Si importano anche gli **archivi di [MapTilesDownloader](https://github.com/AliFlux/MapTilesDownloader)** (MBTiles, formato repo, cartella `z/x/y` in ZIP). Vedi [Fonti a tasselli personali](#fonti-a-tasselli-personali)
+- **GeoTIFF**: ortofoto, immagini satellitari acquistate o prodotte da un GIS, fino a 2 GB, in qualunque sistema di coordinate, a 8 o 16 bit o in virgola mobile, con la banda infrarossa se c'è. La copia di lavoro è allineata alle altre riprese; il file consegnato resta com'è, conservato e scaricabile. Vedi [GeoTIFF](#geotiff)
+- **Servizi WMS e WMTS**: basta l'indirizzo di un geoportale (Geoportale Nazionale, IGN, NASA GIBS, ortofoto regionali…), i livelli li elenca il servizio. Anche i livelli con immagini di date diverse, scegliendo la data
+- **Fonti a tasselli personali**: qualunque servizio di mappe a tasselli, aggiunto in Impostazioni con un modello URL (`{x} {y} {z}` o `{quad}`). Riquadro, rotazione e zoom come per le altre fonti, con la stima di tasselli e metri/pixel prima di scaricare: il risultato è una ripresa georiferita, allineata alle altre. Si importano anche gli **archivi di [MapTilesDownloader](https://github.com/AliFlux/MapTilesDownloader)** (MBTiles, formato repo, cartella `z/x/y` in ZIP). Vedi [Fonti personali](#fonti-personali-tasselli-wms-e-wmts)
 - **Archivio storico Esri (Wayback)**: le versioni del mosaico World Imagery pubblicate dal 2014 in cui l'immagine dell'area è davvero diversa, raggruppate per acquisizione e ciascuna con la data reale dello scatto — su una base aerea tipica una decina di immagini sub-metriche dal 2011 a oggi, già allineate pixel per pixel con le riprese Esri correnti della stessa area
 - **Data reale delle immagini Esri**: il mosaico World Imagery è composto da acquisizioni di epoche diverse e aggiornato di rado, quindi la data del download non dice nulla su quando è stata scattata la foto. Per ogni ripresa vengono letti dai metadati ufficiali Esri data, sensore (WorldView-2/3, Legion…), risoluzione nativa e fornitore di ogni acquisizione che copre l'area, con la quota di area di ciascuna; la data prevalente diventa la data della ripresa. Le riprese più vecchie si datano com'erano il giorno del download grazie all'archivio storico Wayback
 - Selettore d'area interattivo su mappa (Leaflet, incluso nel progetto) con mappa stradale Esri World Street Map, basemap satellitare opzionale e **ricerca luogo** per nome (Nominatim/OpenStreetMap, solo su richiesta esplicita)
@@ -90,7 +96,9 @@ Uno studio dimostrativo su Roswell Air Center (Nuovo Messico, USA), uno scalo ci
 - Soglia di sensibilità manuale o automatica (Otsu, con un minimo misurato sotto cui due immagini uguali restano uguali), con preset rapidi (bassa/media/alta)
 - Pulizia morfologica e filtro per area minima, per scartare rumore fotografico e falsi positivi
 - Filtri di enhancement pre-analisi con **parametri regolabili**: bilanciamento del bianco, riduzione rumore (4 metodi + intensità), CLAHE (clip limit + tile), equalizzazione istogramma, correzione gamma, sharpening, desaturazione, contorni
-- Viste multiple: overlay differenze, heatmap, contorni (edge detection), maschera binaria, slider prima/dopo
+- Viste multiple: overlay differenze, heatmap, contorni (edge detection), maschera binaria
+- **Visore A/B sincronizzato**: due riprese qualunque di uno studio, anche senza farne il confronto, sulla stessa inquadratura e con lo stesso zoom — affiancate, a tendina, in alternanza (a mano o automatica) o in dissolvenza. Le posizioni vengono dalle coordinate; se la georeferenza di una delle due è imprecisa, B si sposta a mano e lo scarto è mostrato in metri
+- **Coordinate sotto il puntatore** in gradi decimali, gradi-primi-secondi, UTM o MGRS, copiabili, e **Vai a** una coordinata in qualunque formato, nel visore e nella vista di analisi. Esatte anche sulle riprese ruotate
 - Statistiche: superficie variata (%), numero di regioni e — quando la scala reale è nota — **aree in m²/km²** (totale variato, regione più estesa, area di ogni regione)
 - Regioni di cambiamento rilevate automaticamente, numerate, cliccabili (zoom automatico sulla regione) e convertibili in annotazioni con un click
 - **Indici spettrali** per le riprese Sentinel-2 con banda NIR: NDVI (vegetazione), NDWI (acqua), falso colore infrarosso. La banda NIR è scaricata senza saturazione, così l'NDVI della vegetazione densa non viene compresso
@@ -139,6 +147,12 @@ Uno studio dimostrativo su Roswell Air Center (Nuovo Messico, USA), uno scalo ci
 - **Storico dell'area**: per ogni ripresa di uno studio, nell'ordine della data reale dell'immagine, quanti aerei, elicotteri, navi e veicoli sono stati rilevati e quali tipi identificati, con grafico (velivoli, navi o veicoli), rilevamento in serie e export CSV.
   - **Zone di conteggio**: un rettangolo o un poligono disegnato su una ripresa (▦ nell'elenco delle annotazioni) diventa una zona geografica, per esempio un piazzale, una banchina o un deposito. Lo storico conta gli oggetti al suo interno in ogni ripresa dello studio, anche di altre fonti o rotazioni, e segnala le riprese che coprono la zona solo in parte o per niente.
 
+**Catena di custodia**
+- **Impronta SHA-256** di ogni file, presa quando la ripresa viene salvata; per i GeoTIFF anche del file consegnato, per Sentinel-2 anche della banda infrarossa
+- **Registro concatenato**: scaricamenti, copie derivate, verifiche, esportazioni ed eliminazioni, con utente e ora. Ogni riga contiene l'impronta della precedente: una riga cambiata o tolta si vede. Il registro resta quando la ripresa viene eliminata, si filtra e si esporta in CSV
+- **Verifica** di una ripresa, di tutto l'archivio o automatica a rotazione (dal cron, ogni ripresa circa una volta al mese); file alterati o mancanti si vedono nel menu
+- **Report con provenienza**: ogni esportazione riporta per ciascuna ripresa fonte, date, area, impronte e il sigillo del registro. Vedi [Catena di custodia](#catena-di-custodia)
+
 **Organizzazione e output**
 - Annotazioni e misurazioni persistenti, disegnabili direttamente sulle immagini
 - Libreria degli studi salvati, con ricerca
@@ -148,8 +162,8 @@ Uno studio dimostrativo su Roswell Air Center (Nuovo Messico, USA), uno scalo ci
 - **Album Telegram** con l'immagine principale e le due riprese confrontate, e **file a piena risoluzione** allegato (Telegram comprime le foto)
 - **Coda di revisione** facoltativa: le condivisioni vanno prima a una chat privata, dove si vedono esattamente come usciranno, e partono verso il canale solo dopo l'approvazione nella piattaforma (pagina **Pubblicazioni**, con il registro di tutto ciò che è stato pubblicato)
 - **Provenienza in ogni pubblicazione**: data reale dell'immagine, sensore e attribuzione richiesta dalla fonte (Esri, Copernicus o quella dichiarata al caricamento) nella didascalia e, a scelta, in una striscia sull'immagine stessa; avviso sui termini d'uso Esri accanto ai pulsanti di condivisione; segnalazione quando si confrontano due riprese della stessa acquisizione
-- **Export georeferenziato KML/GeoJSON** di annotazioni e misurazioni (per Google Earth / QGIS), esatto anche per riprese ruotate, ritagli e copie derivate
-- Export per singola immagine, per confronto (ZIP con immagini + report HTML/JSON) o per l'intera libreria
+- **Export GIS completo**: KML e GeoJSON (per Google Earth / QGIS) con impronta delle riprese, annotazioni, misurazioni, oggetti rilevati con tipo e misure, zone di conteggio, differenze e oggetti comparsi o spariti; **GeoTIFF** della ripresa e delle immagini di un confronto. Esatto anche per riprese ruotate, ritagli e copie derivate
+- Export per singola immagine, per confronto (ZIP con immagini, livelli GIS, impronte + report HTML/JSON) o per l'intera libreria
 - Tooltip esplicativi su ogni parametro/filtro
 
 **Interfaccia e fondamenta**
@@ -166,8 +180,9 @@ orbitaleye/
 │   └── app/
 │       ├── core/          registrazione, diff, enhancement, rilevamento oggetti, sagoma dei velivoli,
 │       │                   scafo delle navi, vettori della libreria visiva, classificatore dei tipi,
-│       │                   client Copernicus/Esri/Wayback
-│       └── routers/        /fetch/*, /analysis/compare, /analysis/enhance, /analysis/detect
+│       │                   client Copernicus/Esri/Wayback, tasselli e servizi WMS/WMTS, GeoTIFF
+│       └── routers/        /fetch/*, /geo/import, /geo/export, /analysis/compare, /analysis/enhance,
+│                           /analysis/detect
 │   ├── models/            modelli di rilevamento, libreria visiva e classificatore (non versionati, vedi Installazione)
 │   └── tools/             script di installazione dei modelli e di addestramento del classificatore
 ├── webapp/                 Frontend PHP (autenticazione, libreria, annotazioni, DB SQLite)
@@ -186,22 +201,30 @@ Il webapp PHP e il servizio Python girano sulla stessa macchina e comunicano in 
 
 ## Fonti immagini e note legali
 
-Le tile satellitari di **Google Maps/Earth non sono scaricabili in blocco** per analisi offline: i relativi Termini di Servizio vietano l'estrazione e l'archiviazione massiva delle tile al di fuori del visualizzatore ufficiale (lo stesso vale, in generale, per lo scraping di tile XYZ grezze da qualunque provider di basemap tramite strumenti di terze parti pensati per aggirare questi limiti). Per questo le fonti **preimpostate** di OrbitalEye sono solo quelle che espongono un **punto di integrazione ufficiale** pensato per richieste programmatiche (per aggiungerne altre sotto la propria responsabilità, vedi [Fonti a tasselli personali](#fonti-a-tasselli-personali)):
+Le tile satellitari di **Google Maps/Earth non sono scaricabili in blocco** per analisi offline: i relativi Termini di Servizio vietano l'estrazione e l'archiviazione massiva delle tile al di fuori del visualizzatore ufficiale (lo stesso vale, in generale, per lo scraping di tile XYZ grezze da qualunque provider di basemap tramite strumenti di terze parti pensati per aggirare questi limiti). Per questo le fonti **preimpostate** di OrbitalEye sono solo quelle che espongono un **punto di integrazione ufficiale** pensato per richieste programmatiche (per aggiungerne altre sotto la propria responsabilità, vedi [Fonti personali](#fonti-personali-tasselli-wms-e-wmts)):
 
 - **[Copernicus Data Space Ecosystem](https://dataspace.copernicus.eu)** (ESA/UE) — gratuito, richiede un client OAuth gratuito. **Sentinel-2** L2A (ottico, ~10 m/pixel, un passaggio ogni 2–5 giorni, archivio dal 2015) e **Sentinel-1** GRD (radar, ~10 m/pixel, calibrato, ortorettificato sul DEM Copernicus, filtro anti-speckle; archivio dal 2014). Si usano le API Catalog (elenco dei passaggi), Statistical (nuvole sull'area) e Process (scaricamento), tutte con lo stesso client; le ricerche consumano poche unità di elaborazione del piano gratuito.
 - **[Esri World Imagery](https://developers.arcgis.com)** — immagine attuale tramite l'operazione REST ufficiale `/export` del MapServer pubblico, risoluzione spesso sub-metrica (varia per zona). Funziona anche senza API key per uso leggero; per un uso sostenuto è consigliato un account ArcGIS Developer gratuito.
 - **[Esri World Imagery Wayback](https://livingatlas.arcgis.com/wayback/)** — versioni storiche del mosaico, dal servizio WMTS che Esri documenta per l'uso in client GIS di terze parti (es. QGIS): per una ripresa si scaricano solo i pochi tasselli che coprono l'area, come fa un client GIS quando esporta una mappa. Valgono gli stessi termini d'uso di World Imagery (vedi sotto).
 
-Per immagini a risoluzione ancora più alta puoi sempre usare il **caricamento manuale**, con qualunque fonte tu sia legalmente autorizzato a usare offline (dataset pubblici come USGS/NAIP per gli USA, riprese aeree proprie, immagini acquistate da provider commerciali con licenza per uso offline, ecc.).
+Per immagini a risoluzione ancora più alta puoi sempre usare il **caricamento manuale** (PNG, JPEG, WebP o, con la posizione già dentro, [GeoTIFF](#geotiff)), con qualunque fonte tu sia legalmente autorizzato a usare offline (dataset pubblici come USGS/NAIP per gli USA, riprese aeree proprie, immagini acquistate da provider commerciali con licenza per uso offline, ecc.).
 
-### Fonti a tasselli personali
+### Fonti personali: tasselli, WMS e WMTS
 
-La sezione **Fonte personale** dello studio riprende le funzioni di [MapTilesDownloader](https://github.com/AliFlux/MapTilesDownloader) (MIT), riscritte nel servizio di analisi anziché eseguite: il server originale ascolta su tutte le interfacce senza autenticazione, scrive in percorsi scelti dalla richiesta e disattiva la verifica TLS.
+**Da un servizio WMS o WMTS.** In Impostazioni si scrive l'indirizzo del servizio, si preme **Leggi i livelli** e si sceglie dall'elenco, che ha una ricerca. OrbitalEye mostra le condizioni d'uso dichiarate dal gestore e ne riprende l'attribuzione.
 
-- **Fonti**: in Impostazioni, con nome, modello URL, attribuzione e zoom massimo. Segnaposto: `{x} {y} {z}` oppure `{quad}`, come in MapTilesDownloader, più `{-y}` per i server TMS e `{s}` o `{switch:0,1,2}` per la rotazione degli host.
+- **Versioni**: WMS 1.1.1 e 1.3.0, WMTS 1.0.0 (a parametri o con indirizzi `ResourceURL`). Servono livelli in Web Mercator o, per i WMS, anche in gradi WGS84: gli altri sono contati e saltati. Le immagini in gradi vengono riportate sulla griglia della ripresa.
+- **Provato** con Geoportale Nazionale (ortofoto 2012), IGN Francia, NASA GIBS e USGS. Le stesse immagini IGN e NASA scaricate via WMS e via WMTS coincidono entro 0,01 pixel.
+- **Zoom massimo**: un WMS ingrandisce senza limiti, quindi va indicato il dettaglio vero dell'immagine. A metà latitudine 14 vale circa 7 m/pixel, 17 circa 0,8 m, 18 circa 0,4 m, 19 circa 0,2 m.
+- **Date**: se il livello ha immagini di date diverse (⏱), la data è obbligatoria allo scaricamento ed è quella chiesta al servizio, non solo dichiarata.
+- **Risposte senza immagini**: i messaggi d'errore del servizio sono riportati; un'immagine tutta trasparente o di un solo colore, il modo in cui molti servizi dicono "nessun dato", viene rifiutata.
+
+**Da un modello URL.** La sezione **Fonte personale** dello studio riprende le funzioni di [MapTilesDownloader](https://github.com/AliFlux/MapTilesDownloader) (MIT), riscritte nel servizio di analisi anziché eseguite: il server originale ascolta su tutte le interfacce senza autenticazione, scrive in percorsi scelti dalla richiesta e disattiva la verifica TLS.
+
+- **Fonti**: in Impostazioni, con nome, modello URL, attribuzione e zoom massimo. Segnaposto: `{x} {y} {z}` oppure `{quad}`, come in MapTilesDownloader, più `{-y}` per i server TMS, `{0z}` per lo zoom a due cifre e `{s}` o `{switch:0,1,2}` per la rotazione degli host. Per un WMS scritto a mano: `{bbox}` (EPSG:3857), `{bbox4326}` (longitudine, latitudine) o `{bbox4326yx}` (latitudine, longitudine), e `{time}` per la data.
 - **Responsabilità**: non è preimpostata alcuna fonte e il campo accetta qualunque modello; rispettare i termini del servizio spetta a chi lo aggiunge. Google e Bing, ad esempio, non consentono lo scarico fuori dalle loro API. OrbitalEye si presenta con il proprio User-Agent e non aggira i limiti: una fonte che rifiuta le richieste resta rifiutata.
 - **Limiti di una ripresa**: 600 tasselli, 25 megapixel, 8000 px per lato, 4 richieste alla volta. In automatico si usa lo zoom più dettagliato che ci sta; se a quel livello la fonte non ha immagini (404, o lo stesso tassello "dati non disponibili" per tutta l'area) si scende da soli.
-- **Data**: le fonti a tasselli non dichiarano quando è stata scattata la foto e possono mescolare epoche diverse. La data è solo quella che indichi tu; altrimenti la ripresa resta con data non nota. Per questa ragione servono prudenza nel leggere un confronto nel tempo e, dove possibile, una fonte datata.
+- **Data**: salvo i livelli WMS e WMTS con la data, queste fonti non dichiarano quando è stata scattata la foto e possono mescolare epoche diverse. La data è solo quella che indichi tu; altrimenti la ripresa resta con data non nota. Per questa ragione servono prudenza nel leggere un confronto nel tempo e, dove possibile, una fonte datata.
 - **Chiavi**: il modello può contenere una chiave. Resta nelle impostazioni, sul server: al browser, ai metadati delle riprese e ai messaggi d'errore arrivano al più nome e host.
 - **Rete locale**: gli indirizzi locali e riservati sono rifiutati, anche dopo un redirect, perché il modello lo scarica il server. Per un proprio server di tasselli in LAN: `TILES_ALLOW_PRIVATE_HOSTS=true` in `python-service/.env`.
 - **Archivi**: un file MBTiles (anche nel formato "repo" di MapTilesDownloader) o uno ZIP con cartelle `z/x/y`, fino a 2 GB, inviato a pezzi per non dipendere dal limite di caricamento di PHP. Diventa una ripresa con tutta l'area dell'archivio al livello più dettagliato o a quello indicato, ridotta entro i 25 megapixel; i tasselli mancanti restano trasparenti e fuori dal confronto. Il file si elimina a import concluso.
@@ -219,7 +242,7 @@ Il selettore mappa integrato usa tile **Esri World Street Map** per la navigazio
 
 ## Requisiti
 
-- Linux con Apache2 (mod_php) + **PHP 8.1+** (estensioni: `pdo_sqlite`, `curl`, `fileinfo`, `session`, `zip`)
+- Linux con Apache2 (mod_php) + **PHP 8.1+** (estensioni: `pdo_sqlite`, `curl`, `fileinfo`, `session`, `gd`, `zip`)
 - **Python 3.10+**
 - Un client OAuth Copernicus Data Space Ecosystem (gratuito) se si vuole il fetch automatico da Sentinel-2 — non necessario per Esri (uso leggero) né per il solo caricamento manuale
 
@@ -348,7 +371,7 @@ Il file nasce alla prima apertura della pagina e sparisce una volta creato l'acc
    In automatico la scelta dipende dal dettaglio reale delle riprese. Se è diverso, la più nitida viene prima portata al dettaglio dell'altra; le nuvole di Sentinel-2 e le zone senza dati restano fuori.
 4. **Soglia** — manuale o Otsu automatica.
 5. **Pulizia** — apertura/chiusura morfologica + filtro per area minima del blob, per scartare rumore fotografico e micro-disallineamenti residui.
-6. **Report grafico** — overlay in falso colore con bounding box numerate e cliccabili, heatmap, contorni, maschera binaria, slider prima/dopo.
+6. **Report grafico** — overlay in falso colore con bounding box numerate e cliccabili, heatmap, contorni, maschera binaria, visore A/B.
 7. **Statistiche** — superficie variata (%), numero di regioni e, quando la scala reale della ripresa è nota, aree in m²/km² (totale e per regione).
 
 ### Indicare l'area
@@ -378,8 +401,36 @@ Nel nuovo studio e nelle sezioni Copernicus ed Esri l'area si indica in tre modi
 
 - **Sentinel-2** (sezione Copernicus): imposta il periodo e premi **Cerca passaggi**. Ogni riga è un passaggio con data e ora UTC, satellite, nuvole e copertura *sulla tua area*; scegli due passaggi sgombri e scaricali. A ~10 m per pixel servono aree di qualche chilometro.
 - **Sentinel-1** (radar): utile quando le nuvole coprono l'area per settimane o per osservare di notte. Piste e piazzali appaiono scuri, edifici e oggetti metallici — velivoli compresi — punti chiari. Per confrontare due riprese radar scegli passaggi **della stessa orbita** (stessa geometria di vista): da orbite diverse le strutture sono viste da lati opposti e quasi tutto risulterebbe "cambiato". La piattaforma lo segnala.
-- **Esri, versioni storiche**: **🕰 Versioni storiche** elenca le immagini diverse disponibili nell'archivio Wayback per l'area, con data reale, sensore e risoluzione; le versioni dell'archivio che contengono la stessa acquisizione sono raggruppate ("+N"). Le immagini storiche e quella attuale della stessa area sono già allineate pixel per pixel. Il confronto automatico tra immagini sub-metriche di anni e sensori diversi è sensibile a ombre, colori e vegetazione: usa soglie più alte e un'area minima più grande, o guarda le immagini affiancate con lo slider prima/dopo.
+- **Esri, versioni storiche**: **🕰 Versioni storiche** elenca le immagini diverse disponibili nell'archivio Wayback per l'area, con data reale, sensore e risoluzione; le versioni dell'archivio che contengono la stessa acquisizione sono raggruppate ("+N"). Le immagini storiche e quella attuale della stessa area sono già allineate pixel per pixel. Il confronto automatico tra immagini sub-metriche di anni e sensori diversi è sensibile a ombre, colori e vegetazione: usa soglie più alte e un'area minima più grande, o guarda le due immagini nel visore A/B.
 - Se due riprese sono **la stessa acquisizione** (stesso passaggio, o la stessa immagine Esri scaricata due volte o in due versioni dell'archivio), il confronto lo dice: le differenze misurate vengono solo da risoluzione, ritaglio o elaborazione.
+
+### Confrontare a occhio: il visore A/B
+
+Si apre da uno studio, con due riprese selezionate (**⧉ Visore A/B**), oppure dai risultati di un confronto.
+
+- **Affiancate**: due riquadri che si muovono insieme. **Tendina**: il cursore si trascina o si sposta con le frecce. **Alternanza**: A e B si scambiano allo stesso posto, da sole (barra spaziatrice) o a mano (X): è il modo più rapido per vedere che cosa è comparso. **Dissolvenza**: B in trasparenza su A.
+- **Allineamento**: dalle coordinate delle due riprese, che possono avere aree, rotazioni e risoluzioni diverse. Aperto da un confronto, il visore usa l'allineamento calcolato lì. Se resta uno scarto, le frecce di **Allineamento fine di B** lo correggono e mostrano i metri.
+- **Coordinate**: sotto le immagini, il punto sotto il puntatore nel formato scelto. **C** lo copia; il tasto destro ci mette anche un segnaposto. **Vai a** accetta gli stessi formati di [Indicare l'area](#indicare-larea), link di mappe compresi.
+
+### GeoTIFF
+
+In **Carica manualmente → Importa un GeoTIFF**. Il file si invia a pezzi, fino a 2 GB.
+
+- **Sistema di coordinate**: qualunque codice EPSG, UTM e Gauss-Boaga compresi. Se il file ha una posizione ma non dice in quale sistema, lo si indica, senza doverlo inviare di nuovo. Un file senza posizione viene rifiutato: si carica come immagine.
+- **Bande**: si usano quelle che il file dichiara come rosso, verde e blu, altrimenti le prime tre; la quarta come infrarosso, per NDVI, NDWI e falso colore. Si possono scegliere a mano.
+- **16 bit e virgola mobile**: portati a 8 bit con un unico intervallo per tutte le bande visibili, che conserva i colori; l'intervallo resta nei metadati.
+- **Dettaglio**: la copia di lavoro sta nei 25 megapixel. **Solo l'area dello studio** ritaglia prima di ridurre, così un file molto esteso conserva la sua risoluzione.
+- **Originale**: resta intero, con la sua impronta SHA-256, e si scarica dalla vista di analisi.
+- **In uscita**: **GeoTIFF** nella vista di analisi e nel menu GIS di un confronto. I pixel non vengono ricampionati; per un'area ruotata la rotazione sta nella georeferenza, che QGIS e gli altri programmi leggono.
+
+### Catena di custodia
+
+Serve a dimostrare che l'immagine di un report è quella acquisita, e quando.
+
+- **Al salvataggio** ogni file riceve l'impronta SHA-256. Le riprese già in archivio la ricevono al primo giro del cron o alla prima verifica, segnate come *registrate dopo*: l'impronta garantisce il file da quella data in poi, non prima.
+- **Verifica**: dal riquadro **Catena di custodia** della vista di analisi, oppure per tutto l'archivio dalla pagina **Registro**. Il cron controlla a rotazione le riprese non verificate da un mese.
+- **Sigillo**: numero e impronta dell'ultima riga del registro, scritti in ogni report esportato. Chi può scrivere nel database potrebbe ricalcolare tutto il registro; confrontando il sigillo di un report conservato altrove, nella pagina **Registro**, la riscrittura si scopre. Non è una marca temporale qualificata: per un uso legale va aggiunta da un servizio esterno.
+- **Confine**: la catena comincia quando il file arriva a OrbitalEye. Non dice nulla su ciò che la fonte ha fatto prima.
 
 ### Identificare velivoli, navi e veicoli
 
@@ -412,16 +463,16 @@ Nella vista di analisi ripresa singola sono disponibili anche **misurazioni** di
   - *Confronto o riepilogo:* data, sensore e fonte di Prima e Dopo, scala, centro, box ed estensione, vista pubblicata, allineamento, metodo di confronto, variazione (% dell'area e m²), pre-elaborazione, oggetti comparsi e spariti.
 - **Album e file a piena risoluzione** (Telegram): per un confronto, un album con l'immagine principale e le due riprese a piena dimensione, ciascuna con la propria data; per qualunque condivisione, la stessa immagine anche come file, senza la compressione di Telegram.
 - **Revisione**: con una chat di revisione configurata, l'opzione **Passa dalla revisione** (attiva di default) manda il contenuto prima lì, con un link alla pagina **📤 Pubblicazioni**. Lì si vede com'è, si può correggere la didascalia, e lo si **approva** — solo allora parte, identico, verso il canale — o lo si **scarta**. La chat di revisione riceve l'esito. Il bot non riceve comandi da Telegram: l'approvazione avviene sempre nella piattaforma, dopo il login.
-- **Export georeferenziato KML / GeoJSON** di annotazioni e misurazioni, pronto per Google Earth / QGIS. La conversione in coordinate geografiche è esatta anche per le riprese ruotate e per ritagli e copie derivate (che conservano l'area geografica della sorgente); solo per un'immagine caricata a mano senza alcun riferimento viene usata, con un avviso esplicito, l'area dello studio.
+- **Export GIS** (KML, GeoJSON, GeoTIFF), pronto per Google Earth / QGIS, da una ripresa o da un confronto: impronta delle riprese, annotazioni, misurazioni, oggetti rilevati, zone di conteggio e, per un confronto, differenze e oggetti comparsi, spariti o rimasti. I file contengono coordinate: sono per l'analista, non per la pubblicazione. La conversione in coordinate geografiche è esatta anche per le riprese ruotate e per ritagli e copie derivate (che conservano l'area geografica della sorgente); solo per un'immagine caricata a mano senza alcun riferimento viene usata, con un avviso esplicito, l'area dello studio.
 - **Singola immagine**: download diretto con nome file descrittivo.
-- **Confronto**: ZIP con le due riprese originali, le immagini di risultato, un report HTML autonomo (apribile offline, con tutti i parametri/statistiche/regioni/annotazioni) e gli stessi dati in JSON.
-- **Libreria**: export massivo (tutta la libreria, il risultato di una ricerca, o una selezione) in un unico ZIP con una sottocartella per confronto.
+- **Confronto**: ZIP con le due riprese originali, le immagini di risultato, i livelli GIS, un report HTML autonomo (apribile offline, con tutti i parametri/statistiche/regioni/annotazioni e la scheda di provenienza di ogni ripresa), gli stessi dati in JSON e le impronte dei file in `SHA256SUMS.txt`, da controllare con `sha256sum -c`. Gli originali delle fonti entrano fino a 200 MB ciascuno.
+- **Libreria**: export massivo (tutta la libreria, il risultato di una ricerca, o una selezione) in un unico ZIP con una sottocartella per confronto, senza gli originali delle fonti.
 
 ## Configurazione avanzata
 
 Dalla pagina **Impostazioni** puoi modificare in qualunque momento, senza toccare file:
 - Credenziali Copernicus (Sentinel Hub) e token Esri (sincronizzate automaticamente col servizio Python)
-- Fonti a tasselli personali (nome, modello URL, attribuzione, zoom massimo)
+- Fonti personali: livelli di un servizio WMS o WMTS, oppure modello URL (con nome, attribuzione e zoom massimo)
 - Bot Telegram per la condivisione (token + chat id; restano nel DB, mai in un file versionato), chat di revisione facoltativa e indirizzo pubblico della piattaforma (per il link "approva" nei messaggi di revisione)
 - Parametri di analisi predefiniti (metodo diff, soglia, area minima blob, kernel morfologico, opacità overlay)
 - **Avvisi degli alert**: la chat Telegram che li riceve e quanto dicono (vedi sotto)
@@ -443,7 +494,8 @@ metadati Esri) e scarica solo in quel caso: un controllo senza novità costa
 una richiesta leggera e ha esito "niente di nuovo". Lo stesso cron esegue
 anche la **manutenzione dello storage**: le anteprime mai salvate e i resti dei
 confronti interrotti vengono rimossi dopo 48 ore; i confronti riusciti restano
-nella cronologia dello studio finché non li elimini. Un'esecuzione alla volta (lock), e le
+nella cronologia dello studio finché non li elimini. Lo stesso giro registra le
+impronte che mancano e verifica una parte dell'archivio (vedi [Catena di custodia](#catena-di-custodia)). Un'esecuzione alla volta (lock), e le
 pianificazioni rispettano la cadenza impostata anche se il giro precedente è
 terminato qualche secondo dopo l'orario del cron.
 
@@ -514,6 +566,7 @@ cd python-service && venv/bin/python -m unittest discover -s tests -t .
 
 - [FastAPI](https://fastapi.tiangolo.com/) / [Uvicorn](https://www.uvicorn.org/) — servizio di analisi
 - [OpenCV](https://opencv.org/) / [NumPy](https://numpy.org/) — elaborazione immagini
+- [rasterio](https://rasterio.readthedocs.io/) (BSD-3-Clause), con [GDAL](https://gdal.org/) e [PROJ](https://proj.org/) (MIT) inclusi nel pacchetto — lettura e scrittura dei GeoTIFF e sistemi di coordinate
 - [Leaflet](https://leafletjs.com/) — selettore mappa interattivo (incluso in `webapp/public/assets/leaflet/`)
 - [Orbitron](https://fonts.google.com/specimen/Orbitron) e [Share Tech Mono](https://fonts.google.com/specimen/Share+Tech+Mono) — caratteri dell'interfaccia, licenza SIL Open Font 1.1 (inclusi in `webapp/public/assets/fonts/` con le licenze)
 - [Esri World Street Map](https://www.esri.com/) — tile di navigazione della mappa
@@ -541,6 +594,8 @@ La piattaforma è completa per l'uso previsto. Il registro delle modifiche, con 
 - **Sagome dei velivoli:** oltre 0,5 m/pixel apertura e lunghezza possono risultare corte fino al 20%, e a volte scambiate fra loro.
 - **Nuvole:** la maschera c'è solo per i passaggi Sentinel-2 scaricati con questa versione o una successiva; per gli altri il confronto avvisa.
 - **Immagini Esri:** alcune basi sono sfocate dal fornitore (per esempio la base navale di Tolone).
+- **GeoTIFF non ortorettificati:** con i soli coefficienti RPC non sono importati, vanno prima ortorettificati in un GIS; con i soli punti di controllo la posizione è approssimata da una trasformazione lineare.
+- **WMS e WMTS:** solo livelli pubblici o con chiave nell'indirizzo, in Web Mercator o in gradi WGS84; i servizi con nome utente e password non sono previsti.
 - **Misure di qualità:** precisione del rilevamento e dell'identificazione si misurano sulle verifiche dell'analista: la pagina **Qualità del rilevamento** dice quanto sono affidabili sui propri dati solo dopo alcune decine di verifiche.
 
 **Sviluppi possibili** (valutati, non realizzati)
@@ -551,7 +606,6 @@ La piattaforma è completa per l'uso previsto. Il registro delle modifiche, con 
   - classi navali, con ShipRSImageNet (uso accademico).
 - **Altre fonti d'immagine:**
   - radar ad alta risoluzione gratuito sui siti scelti dal fornitore (Umbra Open Data, CC BY 4.0);
-  - ortofoto nazionali;
   - acquisti mirati, che però rivelano area d'interesse e identità.
 - **Correlazione AIS** con archivi scaricabili in blocco (solo alcune acque, senza le navi militari).
 

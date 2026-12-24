@@ -72,7 +72,7 @@ test('un lavoro finito mentre lo si controlla resta finito', function () {
 });
 
 test('tipi di lavoro previsti', function () {
-    assert_same(['fetch', 'compare', 'detect', 'detail', 'import_tiles'], Job::types());
+    assert_same(['fetch', 'compare', 'detect', 'detail', 'import_tiles', 'import_geotiff', 'verify_custody'], Job::types());
 });
 
 test('lavori: un registro non scrivibile non impedisce di avviare il processo', function () {

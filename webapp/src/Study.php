@@ -52,8 +52,8 @@ final class Study
      * meccanismo vive dentro SQLite e non può eseguire codice PHP: i file su
      * disco (riprese in raw/processed e output dei confronti in results/)
      * restavano quindi orfani per sempre, invisibili all'applicazione.
-     * Qui i file vengono rimossi PRIMA della DELETE, finché le righe che li
-     * referenziano esistono ancora ed è possibile sapere quali siano.
+     * Qui le righe si leggono PRIMA della DELETE, finché dicono quali siano i
+     * file; i file si tolgono dopo, quando nessuna verifica li può più cercare.
      */
     public static function delete(int $id): void
     {
@@ -61,24 +61,28 @@ final class Study
 
         $comparisons = $pdo->prepare('SELECT result_paths_json FROM comparisons WHERE study_id = :id');
         $comparisons->execute([':id' => $id]);
-        foreach ($comparisons->fetchAll() as $row) {
-            Comparison::deleteResultFiles($row['result_paths_json']);
-        }
+        $results = $comparisons->fetchAll();
 
         // Tutte le riprese dello studio spariscono insieme: si passano i
         // rispettivi id come "da ignorare" così un file condiviso fra due
         // riprese dello STESSO studio viene comunque rimosso, mentre resta
         // protetto se a referenziarlo è una ripresa di un altro studio.
-        $captures = $pdo->prepare('SELECT id, relative_path, meta_json FROM captures WHERE study_id = :id');
+        $captures = $pdo->prepare('SELECT id, study_id, label, relative_path, meta_json FROM captures WHERE study_id = :id');
         $captures->execute([':id' => $id]);
         $rows = $captures->fetchAll();
         $allIds = array_map(fn($r) => (int) $r['id'], $rows);
+        Custody::atomic(function () use ($pdo, $rows, $id) {
+            foreach ($rows as $row) {
+                Custody::recordDeletion($row);
+            }
+            $pdo->prepare('DELETE FROM studies WHERE id = :id')->execute([':id' => $id]);
+        });
+        foreach ($results as $row) {
+            Comparison::deleteResultFiles($row['result_paths_json']);
+        }
         foreach ($rows as $row) {
             Capture::deleteOwnedFiles($row, $allIds);
         }
-
-        $stmt = $pdo->prepare('DELETE FROM studies WHERE id = :id');
-        $stmt->execute([':id' => $id]);
     }
 
     public static function counts(int $id): array

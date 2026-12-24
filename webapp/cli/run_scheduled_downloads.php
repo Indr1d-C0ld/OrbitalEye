@@ -57,5 +57,22 @@ if ($cleaned['processed'] || $cleaned['results']) {
     ));
 }
 
+// Caricamenti a pezzi lasciati a metà o mai importati.
+TileImporter::purgeStale();
+
+// Catena di custodia: impronte delle riprese che non l'hanno ancora e
+// controllo a rotazione di quelle non verificate da un mese (vedi Custody).
+try {
+    if ($recorded = Custody::backfill(500)) {
+        sched_log("Custodia: impronta registrata per $recorded riprese già in archivio.");
+    }
+    $checked = Custody::verifyStale();
+    if ($checked['altered'] || $checked['missing']) {
+        sched_log(sprintf('Custodia: ATTENZIONE, %d file alterati e %d mancanti (pagina Registro).', $checked['altered'], $checked['missing']));
+    }
+} catch (Throwable $e) {
+    sched_log('Custodia: controllo non riuscito: ' . $e->getMessage());
+}
+
 flock($lockHandle, LOCK_UN);
 fclose($lockHandle);

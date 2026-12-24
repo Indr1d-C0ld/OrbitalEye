@@ -4,7 +4,6 @@
     selectedB: null,
     currentComparison: null, // { comparisonId, stats, regions, urls }
     currentView: 'overlay',
-    swipeCaptureAUrl: null,
     alignMode: 'auto', // 'auto' | 'manual' — vedi editor punti di controllo
     manualControlPoints: [], // punti già salvati per la coppia A/B selezionata
   };
@@ -85,7 +84,11 @@
         meta.appendChild(b);
       }
     });
-    $('#compare-panel').style.display = state.selectedA && state.selectedB ? '' : 'none';
+    const pair = state.selectedA && state.selectedB;
+    $('#compare-panel').style.display = pair ? '' : 'none';
+    const viewerLink = $('#open-viewer-link');
+    viewerLink.style.display = pair ? '' : 'none';
+    if (pair) viewerLink.href = `viewer.php?a=${state.selectedA}&b=${state.selectedB}`;
 
     // Se la selezione corrente non è più la stessa coppia di riprese del
     // risultato mostrato, nascondi il pannello invece di lasciarlo "congelato"
@@ -260,18 +263,24 @@
       const r = (Math.max(-85.05112878, Math.min(85.05112878, lat)) * Math.PI) / 180;
       return ((1 - Math.log(Math.tan(r) + 1 / Math.cos(r)) / Math.PI) / 2) * 2 ** z;
     };
+    const option = () => sourceEl.options[sourceEl.selectedIndex];
     function measure(b, z) {
-      const tiles = (Math.floor(lonToX(b[2], z)) - Math.floor(lonToX(b[0], z)) + 1)
-        * (Math.floor(latToY(b[1], z)) - Math.floor(latToY(b[3], z)) + 1);
+      // Tasselli più grandi (WMS): stessa risoluzione, griglia più rada.
+      const g = Math.max(0, z - Math.log2((parseInt(option() && option().dataset.tilePx, 10) || 256) / 256));
+      const tiles = (Math.floor(lonToX(b[2], g)) - Math.floor(lonToX(b[0], g)) + 1)
+        * (Math.floor(latToY(b[1], g)) - Math.floor(latToY(b[3], g)) + 1);
       const lat = (((b[1] + b[3]) / 2) * Math.PI) / 180;
       const w = ((b[2] - b[0]) / 360) * 256 * 2 ** z;
       const h = (w * (b[3] - b[1])) / (b[2] - b[0]) / Math.cos(lat);
       const fits = tiles <= MAX_TILES && w * h <= MAX_PIXELS && Math.max(w, h) <= MAX_SIDE;
       return { tiles, w, h, fits, mpp: (40075016.686 * Math.cos(lat)) / (256 * 2 ** z) };
     }
-    function maxZoom() {
-      const opt = sourceEl.options[sourceEl.selectedIndex];
-      return opt ? parseInt(opt.dataset.maxZoom, 10) || 19 : 19;
+    const maxZoom = () => parseInt(option() && option().dataset.maxZoom, 10) || 19;
+    // Un livello con immagini di date diverse: la data si chiede alla fonte.
+    function showDates() {
+      const dates = option() && option().dataset.dates;
+      form.elements.capture_date.required = !!dates;
+      $('#tiles-dates').textContent = dates ? `Questa fonte ha immagini di date diverse: indica quella che vuoi. Date dichiarate: ${dates}.` : '';
     }
     function fillZooms() {
       const keep = zoomEl.value;
@@ -293,7 +302,7 @@
       }
       const m = measure(b, z);
       if (m.fits) {
-        out.textContent = `Zoom ${z}: ${num(m.tiles)} tasselli, circa ${num(m.w)} × ${num(m.h)} px, ${m.mpp.toLocaleString('it-IT', { maximumFractionDigits: 2 })} m/pixel.`;
+        out.textContent = `Zoom ${z}: ${num(m.tiles)} ${m.tiles === 1 ? 'tassello' : 'tasselli'}, circa ${num(m.w)} × ${num(m.h)} px, ${m.mpp.toLocaleString('it-IT', { maximumFractionDigits: 2 })} m/pixel.`;
       } else {
         let best = z;
         while (best > 1 && !measure(b, best).fits) best--;
@@ -301,7 +310,8 @@
       }
     }
     fillZooms();
-    sourceEl.addEventListener('change', () => { fillZooms(); update(); });
+    showDates();
+    sourceEl.addEventListener('change', () => { fillZooms(); showDates(); update(); });
     zoomEl.addEventListener('change', update);
     // La mappa scrive i campi senza generare eventi.
     setInterval(() => { if (form.offsetParent !== null) update(); }, 700);
@@ -310,25 +320,30 @@
 
   // Archivio di tasselli: a pezzi, per non dipendere dal limite di caricamento
   // di PHP, poi l'import come lavoro in background (vedi TileImporter).
-  const tilesImportForm = $('#tiles-import-form');
-  if (tilesImportForm) {
+  // Archivi di tasselli e GeoTIFF: file fino a 2 GB, inviati a pezzi.
+  $$('.chunked-form').forEach((form) => {
     const CHUNK_BYTES = 1500000;
-    tilesImportForm.addEventListener('submit', async (e) => {
+    form.addEventListener('submit', async (e) => {
       e.preventDefault();
-      if (tilesImportForm.dataset.busy === '1') return;
-      const status = $('#tiles-import-status');
-      const submitBtn = tilesImportForm.querySelector('button[type="submit"]');
-      const fd = new FormData(tilesImportForm);
+      if (form.dataset.busy === '1') return;
+      const status = form.querySelector('.chunked-status');
+      const submitBtn = form.querySelector('button[type="submit"]');
+      const fd = new FormData(form);
       const file = fd.get('archive');
-      tilesImportForm.dataset.busy = '1';
+      form.dataset.busy = '1';
       submitBtn.disabled = true;
       try {
-        let uploadId = null;
-        for (let offset = 0; offset < file.size; offset += CHUNK_BYTES) {
-          status.textContent = `Invio dell'archivio: ${Math.floor((offset / file.size) * 100)}%`;
+        // Un GeoTIFF già arrivato sul server e non importato (manca il codice
+        // EPSG, bande sbagliate) non si rimanda da capo.
+        const key = [file.name, file.size, file.lastModified].join('|');
+        let uploadId = form.dataset.kind === 'geotiff' && form.sent && form.sent.key === key ? form.sent.id : null;
+        form.sent = null;
+        for (let offset = uploadId ? file.size : 0; offset < file.size; offset += CHUNK_BYTES) {
+          status.textContent = `Invio del file: ${Math.floor((offset / file.size) * 100)}%`;
           const part = new FormData();
           part.append('chunk', file.slice(offset, offset + CHUNK_BYTES), 'chunk');
           part.append('offset', String(offset));
+          part.append('kind', form.dataset.kind);
           if (uploadId) part.append('upload_id', uploadId);
           const res = await fetch('api/import_tiles.php', { method: 'POST', body: part });
           let data;
@@ -336,26 +351,27 @@
           if (!res.ok) throw new Error(data.error || 'Errore');
           uploadId = data.upload_id;
         }
-        await runJob('import_tiles', {
-          study_id: parseInt(fd.get('study_id'), 10),
+        form.sent = { key, id: uploadId };
+        const params = Object.fromEntries([...fd].filter(([k]) => k !== 'archive' && k !== '_csrf'));
+        await runJob(form.dataset.job, {
+          ...params,
+          study_id: parseInt(params.study_id, 10),
           upload_id: uploadId,
           filename: file.name,
-          label: fd.get('label'),
-          capture_date: fd.get('capture_date'),
-          zoom: fd.get('zoom'),
-          attribution: fd.get('attribution'),
+          size: file.size,
         }, status);
         if (!reloadWhenFree(status, 'Ripresa importata.')) {
-          tilesImportForm.dataset.busy = '';
+          form.dataset.busy = '';
           submitBtn.disabled = false;
         }
       } catch (err) {
+        if (/ripeti il caricamento/.test(err.message)) form.sent = null;
         status.textContent = 'Errore: ' + err.message;
-        tilesImportForm.dataset.busy = '';
+        form.dataset.busy = '';
         submitBtn.disabled = false;
       }
     });
-  }
+  });
 
   // ---------- Copernicus: Sentinel-2 / Sentinel-1 e passaggi ----------
   (function setupCopernicus() {
@@ -1003,7 +1019,7 @@
     Object.keys(cmp.result_paths).forEach((k) => {
       urls[k] = window.ORBITALEYE.mediaBase + encodeURIComponent(cmp.result_paths[k]);
     });
-    // Fondamentale: senza questo, "Originale A/B" e lo swipe prima/dopo non
+    // Fondamentale: senza questo, "Originale A/B" e il visore A/B non
     // sanno più quali riprese sono state usate (restano su null), quindi
     // falliscono silenziosamente o mostrano la stessa immagine due volte.
     state.selectedA = parseInt(cmp.capture_a_id, 10);
@@ -1091,7 +1107,7 @@
     }
     if (s.changed_ratio > 0.35) {
       notes.push('⚠ Risulta variata una quota molto ampia dell\'area (' + Math.round(s.changed_ratio * 100) + '%): oltre ai cambiamenti reali '
-        + 'possono contare stagione e vegetazione, ombre e angolo di vista. Verifica con lo swipe Prima/Dopo prima di '
+        + 'possono contare stagione e vegetazione, ombre e angolo di vista. Verifica con il visore A/B prima di '
         + 'trarre conclusioni o pubblicare.');
     }
     if (p.diff_method === 'robust' && notes.length === 0 && s.changed_ratio > 0) {
@@ -1136,6 +1152,10 @@
     const o = objects && objects.objects ? objects.objects[index] : null;
     if (!o) return;
     if (view) setView(view);
+    if (focusInViewer(objectBox(o, $('#stage-img')))) {
+      $$('.object-item').forEach((el) => el.classList.toggle('selected', Number(el.dataset.objectIndex) === index));
+      return;
+    }
     whenStageReady(() => {
       const img = $('#stage-img');
       const box = objectBox(o, img);
@@ -1248,6 +1268,8 @@
     $('#results-panel').style.display = '';
     const exportBtn = $('#export-comparison-btn');
     if (exportBtn) exportBtn.href = 'export_comparison.php?id=' + result.comparisonId;
+    $('#comparison-viewer-link').href = 'viewer.php?cmp=' + result.comparisonId;
+    $$('#comparison-gis [data-gis]').forEach((a) => { a.href = a.dataset.gis + '&cmp=' + result.comparisonId; });
 
     const s = result.stats;
     const fmtArea = (m2) => (m2 >= 1e6 ? (m2 / 1e6).toFixed(2) + ' km²' : Math.round(m2).toLocaleString('it-IT') + ' m²');
@@ -1281,8 +1303,11 @@
 
     renderRegionList(result.regions);
     renderObjectChange(result.objects);
-    [stageZoom, swipeZoom].forEach((z) => z.reset());
+    stageZoom.reset();
+    abViewer.setView({ scale: 1, cx: 0.5, cy: 0.5 });
+    abLoaded = null;
     setView('overlay');
+    geoBar.refresh();
 
     // Didascalia di default per la condivisione (vedi blocco "Condividi
     // confronto" più sotto): dati generici non sensibili (percentuale/
@@ -1395,7 +1420,7 @@
 
   // Aspetta che l'immagine dello stage principale sia effettivamente
   // caricata prima di procedere (serve quando selectRegion deve prima
-  // uscire dalla vista swipe, che non mostra le regioni).
+  // uscire dal visore A/B, che non mostra le regioni).
   function whenStageReady(callback) {
     const img = $('#stage-img');
     if (state.currentView === 'swipe') {
@@ -1431,6 +1456,10 @@
     if (!state.currentComparison) return;
     const region = state.currentComparison.regions[index];
     if (!region) return;
+    if (focusInViewer(region)) {
+      highlightRegionListItem(index);
+      return;
+    }
     whenStageReady(() => {
       flashRegion(region);
       const img = $('#stage-img');
@@ -1439,6 +1468,17 @@
       }
       highlightRegionListItem(index);
     });
+  }
+
+  // Nel visore A/B le regioni non si disegnano: si porta il punto al centro
+  // dei due riquadri, senza uscire dalla vista. Restituisce false altrove.
+  function focusInViewer(box) {
+    const img = $('#stage-img');
+    if (state.currentView !== 'swipe' || !img.naturalWidth) return false;
+    const [w, h] = [img.naturalWidth, img.naturalHeight];
+    const fit = Math.min(w / (box.w * 2.2), h / (box.h * 2.2));
+    abViewer.setView({ scale: Math.max(1, Math.min(8, fit)), cx: (box.x + box.w / 2) / w, cy: (box.y + box.h / 2) / h });
+    return true;
   }
 
   // Scorciatoia: salta direttamente alla ripresa originale (A o B, senza
@@ -1508,20 +1548,18 @@
   }
 
   // ---------- Zoom & pan ----------
-  // Un'unica utility riusata sia per lo stage principale (overlay/heatmap/
-  // maschera, dove convive con il tool di annotazione tramite un toggle di
-  // modalità) sia per lo swipe prima/dopo (dove offriamo solo lo zoom con
-  // rotellina/pulsanti, senza drag-to-pan, per non entrare in conflitto con
-  // il drag che regola la posizione dello slider di confronto).
+  // Per lo stage principale (overlay/heatmap/maschera), dove convive con il
+  // tool di annotazione tramite un toggle di modalità. Il visore A/B ha il suo
+  // (ab-viewer.js); i due si passano l'inquadratura con getView/setView.
   function createZoomPan(viewport, content, opts) {
     opts = opts || {};
     const MIN_SCALE = 1, MAX_SCALE = 8, STEP = 1.25;
     let scale = 1, tx = 0, ty = 0;
     let mode = opts.mode || 'pan';
-    let justPanned = false;
 
     function apply() {
       content.style.transform = `translate(${tx}px, ${ty}px) scale(${scale})`;
+      content.style.setProperty('--zoom', scale);
       if (opts.onChange) opts.onChange(scale);
     }
 
@@ -1554,9 +1592,7 @@
     if (opts.enablePan !== false) {
       let panning = false, panStartX = 0, panStartY = 0, startTx = 0, startTy = 0;
       viewport.addEventListener('mousedown', (e) => {
-        justPanned = false;
-        if (mode !== 'pan' || scale <= 1.001) return;
-        if (opts.excludeSelector && e.target.closest(opts.excludeSelector)) return;
+        if (e.button !== 0 || mode !== 'pan' || scale <= 1.001) return;
         panning = true;
         panStartX = e.clientX; panStartY = e.clientY;
         startTx = tx; startTy = ty;
@@ -1564,7 +1600,6 @@
       });
       window.addEventListener('mousemove', (e) => {
         if (!panning) return;
-        if (Math.hypot(e.clientX - panStartX, e.clientY - panStartY) > 4) justPanned = true;
         tx = startTx + (e.clientX - panStartX);
         ty = startTy + (e.clientY - panStartY);
         clampPan();
@@ -1580,7 +1615,6 @@
       let touchPanning = false, touchStartX = 0, touchStartY = 0, touchStartTx = 0, touchStartTy = 0;
       viewport.addEventListener('touchstart', (e) => {
         if (e.touches.length !== 1 || mode !== 'pan' || scale <= 1.001) return;
-        if (opts.excludeSelector && e.target.closest(opts.excludeSelector)) return;
         touchPanning = true;
         const t = e.touches[0];
         touchStartX = t.clientX; touchStartY = t.clientY;
@@ -1636,12 +1670,22 @@
       reset() { scale = 1; tx = 0; ty = 0; apply(); },
       setMode(m) { mode = m; viewport.classList.toggle('mode-pan', m === 'pan'); },
       getScale() { return scale; },
-      // Stessa inquadratura in un altro visore della stessa immagine.
-      getView() { return { scale, tx, ty }; },
-      setView(v) { scale = v.scale; tx = v.tx; ty = v.ty; apply(); },
-      // Il gesto appena finito ha spostato l'immagine? Il clic che lo chiude
-      // non è allora un clic (vedi initSwipe).
-      justPanned() { return justPanned; },
+      // Inquadratura {scale, cx, cy} (vedi ab-viewer.js): ingrandimento e
+      // punto al centro in frazioni, valida in qualunque visore della stessa
+      // immagine.
+      getView() {
+        const vw = viewport.clientWidth, vh = viewport.clientHeight;
+        return vw && vh ? { scale, cx: (vw / 2 - tx) / (vw * scale), cy: (vh / 2 - ty) / (vh * scale) } : { scale: 1, cx: 0.5, cy: 0.5 };
+      },
+      setView(v) {
+        const vw = viewport.clientWidth, vh = viewport.clientHeight;
+        scale = Math.max(MIN_SCALE, Math.min(MAX_SCALE, v.scale));
+        tx = vw / 2 - v.cx * vw * scale;
+        ty = vh / 2 - v.cy * vh * scale;
+        clampPan();
+        apply();
+      },
+      focus(fx, fy, minScale = 4) { this.setView({ scale: Math.max(scale, minScale), cx: fx, cy: fy }); },
       // Centra e ingrandisce lo stage su una regione data in coordinate
       // pixel dell'immagine originale (px, py, pw, ph in natW×natH) — usato
       // per lo "zoom automatico" quando si seleziona una regione rilevata,
@@ -1670,13 +1714,23 @@
     mode: 'pan',
     onChange: (s) => { $('#zoom-level').textContent = Math.round(s * 100) + '%'; },
   });
-  const swipeZoom = createZoomPan($('#swipe-viewport'), $('#swipe-content'), {
-    mode: 'pan',
-    excludeSelector: '#swipe-handle',
-    onChange: (s) => { $('#zoom-level').textContent = Math.round(s * 100) + '%'; },
-  });
-  swipeZoom.setMode('pan');
+  // Visore A/B: le due riprese così come usate nel calcolo, B già portata nella
+  // griglia di A. Le immagini si caricano la prima volta che lo si apre.
+  const abViewer = createABViewer($('#stage-ab'), { active: () => state.currentView === 'swipe' });
+  let abLoaded = null;
   let activeZoom = stageZoom;
+
+  // Coordinate sotto il cursore: tutte le viste sono nella griglia di A.
+  const geoBar = OrbitalGeo.bar($('#cmp-geo-bar'), {
+    affine: () => {
+      const cmp = state.currentComparison;
+      const a = cmp && window.ORBITALEYE.captures.find((c) => c.id === cmp.captureAId);
+      return a ? a.geo_affine : null;
+    },
+    surfaces: [{ viewport: $('#stage-viewport'), content: $('#stage-content') }, ...abViewer.surfaces],
+    focus: (fx, fy) => activeZoom.focus(fx, fy),
+    active: () => !!state.currentComparison,
+  });
   // Sposta di default (non Annota): appena apri un confronto vuoi prima
   // esplorarlo/zoomarci dentro, l'annotazione è un'azione volontaria
   // successiva — partire già in modalità disegno rischiava annotazioni
@@ -1694,7 +1748,7 @@
   $('#zoom-out').addEventListener('click', () => activeZoom.zoomOut());
   $('#zoom-reset').addEventListener('click', () => activeZoom.reset());
 
-  // ---------- View switching (overlay / heatmap / swipe / mask) ----------
+  // ---------- View switching (overlay / heatmap / visore A/B / mask) ----------
   $$('.view-tab-btn').forEach((btn) => {
     btn.addEventListener('click', () => setView(btn.dataset.view));
   });
@@ -1712,11 +1766,14 @@
     state.currentView = view;
     highlightedRegion = null;
     const framing = activeZoom.getView();
-    ['#stage-img', '#swipe-before'].forEach((sel) => applyAspect($(sel), state.currentComparison.captureAId));
+    applyAspect($('#stage-img'), state.currentComparison.captureAId);
     $$('.view-tab-btn').forEach((b) => b.classList.toggle('active', b.dataset.view === view));
 
     const single = $('#stage-single');
-    const swipe = $('#stage-swipe');
+    const swipe = $('#stage-ab');
+    // Il visore A/B ha i suoi comandi e prende tutta la larghezza.
+    $('#stage-toolbar').style.display = view === 'swipe' ? 'none' : '';
+    $('#result-grid').classList.toggle('ab-wide', view === 'swipe');
 
     // "Originale A" mostra enhanced_a: la ripresa A così come è stata
     // effettivamente usata nel calcolo (con gli stessi filtri di enhancement
@@ -1736,13 +1793,20 @@
     if (view === 'swipe') {
       single.style.display = 'none';
       swipe.style.display = '';
-      const beforeUrl = captureAUrl() || state.currentComparison.urls.aligned_b;
-      $('#swipe-before').src = beforeUrl;
-      $('#swipe-after').src = state.currentComparison.urls.aligned_b;
-      initSwipe();
-      activeZoom = swipeZoom;
+      if (abLoaded !== state.currentComparison) {
+        abLoaded = state.currentComparison;
+        const captures = window.ORBITALEYE.captures;
+        const [a, b] = [abLoaded.captureAId, abLoaded.captureBId].map((id) => captures.find((c) => c.id === id) || {});
+        const name = (c) => [c.capture_date ? c.capture_date.split('-').reverse().join('/') : '', c.label || ''].filter(Boolean).join(' — ');
+        abViewer.load({
+          a: { url: captureAUrl() || abLoaded.urls.aligned_b, label: name(a) || 'prima' },
+          b: { url: abLoaded.urls.aligned_b, label: name(b) || 'dopo' },
+          ratio: a.display_ratio || (a.width && a.height ? a.width / a.height : 1),
+        });
+      }
+      activeZoom = abViewer;
       $('#mode-toggle').style.display = 'none';
-      $('#stage-hint').textContent = 'Rotellina del mouse o pulsanti +/− per zoomare, trascina l\'immagine ingrandita per spostarti. Trascina il cursore ↔ (o clicca) per spostare la linea di confronto prima/dopo.';
+      $('#stage-hint').textContent = '';
     } else if (view === 'original-a' || view === 'original-b') {
       // Ripresa satellitare così come usata nel confronto: stessi filtri di
       // enhancement pre-analisi applicati (per A) e stessa correzione
@@ -1787,6 +1851,7 @@
     // Tutte le viste mostrano la stessa area: cambiando vista l'inquadratura
     // resta, per vedere lo stesso punto prima e dopo.
     activeZoom.setView(framing);
+    if (view === 'swipe') abViewer.show();
   }
 
   // Riquadro della regione o dell'oggetto scelto: ridisegnato con il resto
@@ -1822,59 +1887,6 @@
     ctx.shadowColor = '#ff2b6d';
     ctx.shadowBlur = 10;
     ctx.strokeRect(region.x * scaleX, region.y * scaleY, region.w * scaleX, region.h * scaleY);
-  }
-
-  // ---------- Swipe slider ----------
-  // Lo slider sta DENTRO #swipe-content, che viene ingrandito e spostato
-  // dallo zoom: la posizione del cursore va quindi misurata rispetto al
-  // rettangolo del contenuto trasformato, non del contenitore esterno —
-  // prima, a zoom 2×, un clic a 3/4 della vista portava la linea al bordo.
-  // I listener si registrano una volta sola: prima si accumulavano su
-  // window a ogni riapertura della vista.
-  let swipeReady = false;
-  let swipePct = 50;
-  function swipeSetPct(pct) {
-    swipePct = Math.max(0, Math.min(100, pct));
-    $('#swipe-after-wrap').style.width = swipePct + '%';
-    $('#swipe-handle').style.left = swipePct + '%';
-    // L'immagine "dopo" deve restare larga quanto l'intero contenuto (non
-    // quanto il suo contenitore ritagliato), anche dopo un ridimensionamento.
-    $('#swipe-after').style.width = $('#stage-swipe').clientWidth + 'px';
-  }
-  function swipePctFromClientX(clientX) {
-    const rect = $('#swipe-content').getBoundingClientRect();
-    return rect.width ? ((clientX - rect.left) / rect.width) * 100 : swipePct;
-  }
-  function initSwipe() {
-    swipeSetPct(50);
-    if (swipeReady) return;
-    swipeReady = true;
-    const wrap = $('#stage-swipe');
-    const handle = $('#swipe-handle');
-
-    let dragging = false;
-    handle.addEventListener('mousedown', () => (dragging = true));
-    window.addEventListener('mouseup', () => (dragging = false));
-    window.addEventListener('mousemove', (e) => {
-      if (!dragging) return;
-      swipeSetPct(swipePctFromClientX(e.clientX));
-    });
-    wrap.addEventListener('click', (e) => { if (!swipeZoom.justPanned()) swipeSetPct(swipePctFromClientX(e.clientX)); });
-
-    // Touch: trascina la maniglia con un dito (equivalente del drag mouse).
-    handle.addEventListener('touchstart', (e) => {
-      dragging = true;
-      e.preventDefault();
-    }, { passive: false });
-    window.addEventListener('touchend', () => (dragging = false));
-    window.addEventListener('touchmove', (e) => {
-      if (!dragging || e.touches.length !== 1) return;
-      e.preventDefault();
-      swipeSetPct(swipePctFromClientX(e.touches[0].clientX));
-    }, { passive: false });
-    window.addEventListener('resize', () => {
-      if (wrap.style.display !== 'none') swipeSetPct(swipePct);
-    });
   }
 
   // ---------- Save to library ----------
@@ -2218,7 +2230,7 @@
     }
 
     canvas.addEventListener('mousedown', (e) => {
-      if (!canStartDrawing()) return;
+      if (e.button !== 0 || !canStartDrawing()) return;
       const [x, y] = toCanvasCoords(e, canvas);
       startX = x;
       startY = y;

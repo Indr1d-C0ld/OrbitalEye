@@ -31,6 +31,7 @@
     const t = `translate(${tx}px, ${ty}px) scale(${scale})`;
     contentLeft.style.transform = t;
     contentRight.style.transform = t;
+    [contentLeft, contentRight].forEach((c) => c.style.setProperty('--zoom', scale));
     $('#an-zoom-level').textContent = Math.round(scale * 100) + '%';
   }
 
@@ -74,7 +75,7 @@
   function setupPan(viewport) {
     let panning = false, startX = 0, startY = 0, startTx = 0, startTy = 0;
     viewport.addEventListener('mousedown', (e) => {
-      if (mode !== 'pan' || scale <= 1.001) return;
+      if (e.button !== 0 || mode !== 'pan' || scale <= 1.001) return;
       panning = true;
       startX = e.clientX; startY = e.clientY;
       startTx = tx; startTy = ty;
@@ -139,6 +140,21 @@
   }
   setupPan(viewportLeft);
   setupPan(viewportRight);
+
+  // ---------- Coordinate sotto il cursore, "vai a coordinata" (geo-bar.js) ----------
+  OrbitalGeo.bar($('#an-geo-bar'), {
+    affine: () => CFG.geoAffine,
+    surfaces: [{ viewport: viewportLeft, content: contentLeft }, { viewport: viewportRight, content: contentRight }],
+    focus(fx, fy) {
+      const vw = viewportRight.clientWidth, vh = viewportRight.clientHeight;
+      scale = Math.max(scale, 4);
+      tx = vw / 2 - fx * vw * scale;
+      ty = vh / 2 - fy * vh * scale;
+      clampPan(viewportRight);
+      applyTransform();
+      resizeAnnotateCanvas();
+    },
+  });
 
   $$('#an-mode-toggle .mode-btn').forEach((btn) => {
     btn.addEventListener('click', () => {
@@ -3321,7 +3337,7 @@
     }
 
     canvas.addEventListener('mousedown', (e) => {
-      if (!canInteract()) return;
+      if (e.button !== 0 || !canInteract()) return; // il destro mette il segnaposto (geo-bar.js)
       const [x, y] = pointAt(e);
       handleStart(x, y);
     });

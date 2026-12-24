@@ -27,6 +27,13 @@ if (PHP_SAPI !== 'cli') {
     $_SESSION = [];
 }
 
+/** Dati per uno script della pagina: con "<" non scritto com'è, un'etichetta
+ * che contiene "<!--<script>" non può sospendere la lettura dello script. */
+function js_json($value): string
+{
+    return json_encode($value, JSON_HEX_TAG | JSON_INVALID_UTF8_SUBSTITUTE);
+}
+
 function e(?string $value): string
 {
     return htmlspecialchars($value ?? '', ENT_QUOTES, 'UTF-8');

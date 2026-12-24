@@ -265,6 +265,66 @@ const OrbitalCoords = (() => {
     return { ok: false, error: 'coordinate UTM incoerenti con la zona o la fascia' };
   }
 
+  /** Zona UTM di un punto, con le eccezioni di Norvegia e Svalbard. */
+  function utmZone(lat, lon) {
+    const l = ((lon + 540) % 360) - 180;
+    if (lat >= 56 && lat < 64 && l >= 3 && l < 12) return 32;
+    if (lat >= 72 && l >= 0 && l < 42) return l < 9 ? 31 : l < 21 ? 33 : l < 33 ? 35 : 37;
+    return Math.min(60, Math.floor((l + 180) / 6) + 1);
+  }
+
+  /**
+   * Da gradi a UTM (WGS84): formule di Snyder, l'inverso di utmToLatLon.
+   * Null oltre 84° nord e 80° sud, dove la griglia UTM non esiste.
+   */
+  function toUtm(lat, lon) {
+    if (!inRange(lat, lon) || lat > 84 || lat < -80) return null;
+    const zone = utmZone(lat, lon);
+    const p = lat * Math.PI / 180;
+    let dl = lon - ((zone - 1) * 6 - 177);
+    if (dl > 180) dl -= 360;
+    if (dl < -180) dl += 360;
+    const sin = Math.sin(p), cos = Math.cos(p), tan = Math.tan(p);
+    const n = A / Math.sqrt(1 - E2 * sin * sin);
+    const t = tan * tan, c = EP2 * cos * cos, a = cos * dl * Math.PI / 180;
+    const easting = K0 * n * (a + (1 - t + c) * a ** 3 / 6 + (5 - 18 * t + t * t + 72 * c - 58 * EP2) * a ** 5 / 120) + 500000;
+    const northing = northingAt(lat) + K0 * n * tan * (a * a / 2 + (5 - t + 9 * c + 4 * c * c) * a ** 4 / 24
+      + (61 - 58 * t + t * t + 600 * c - 330 * EP2) * a ** 6 / 720);
+    return { zone, band: BANDS[Math.min(19, Math.floor((lat + 80) / 8))], north: lat >= 0, easting, northing };
+  }
+
+  /** Da gradi a MGRS, al metro (quadrato che contiene il punto). Null fuori dalla griglia. */
+  function toMgrs(lat, lon) {
+    const u = toUtm(lat, lon);
+    if (!u) return null;
+    const set = ((u.zone - 1) % 6) + 1;
+    const col = COLS[(set - 1) % 3][Math.floor(u.easting / 100000) - 1];
+    const row = ROWS[(Math.floor(u.northing / 100000) + (set % 2 === 0 ? 5 : 0)) % 20];
+    const five = (v) => String(Math.floor(v % 100000)).padStart(5, '0');
+    return `${u.zone}${u.band} ${col}${row} ${five(u.easting)} ${five(u.northing)}`;
+  }
+
+  /** 37°24'27.6"N 14°54'46.4"E: arrotondato prima di dividere, così non escono 60 secondi. */
+  function toDms(lat, lon) {
+    const one = (v, pos, neg) => {
+      const tenths = Math.round(Math.abs(v) * 36000);
+      const s = (tenths % 600) / 10;
+      return `${Math.floor(tenths / 36000)}°${String(Math.floor(tenths / 600) % 60).padStart(2, '0')}'${s.toFixed(1).padStart(4, '0')}"${v < 0 ? neg : pos}`;
+    };
+    return `${one(lat, 'N', 'S')} ${one(lon, 'E', 'W')}`;
+  }
+
+  /** Un punto nel formato scelto: 'dd' (gradi decimali), 'dms', 'utm', 'mgrs'. */
+  function display(lat, lon, kind) {
+    if (kind === 'dms') return toDms(lat, lon);
+    if (kind === 'mgrs') return toMgrs(lat, lon) || 'fuori dalla griglia MGRS';
+    if (kind === 'utm') {
+      const u = toUtm(lat, lon);
+      return u ? `${u.zone}${u.band} ${Math.round(u.easting)} ${Math.round(u.northing)}` : 'fuori dalla griglia UTM';
+    }
+    return `${lat.toFixed(6)}, ${lon.toFixed(6)}`;
+  }
+
   const COLS = ['ABCDEFGH', 'JKLMNPQR', 'STUVWXYZ'];
   const ROWS = 'ABCDEFGHJKLMNPQRSTUV';
 
@@ -424,7 +484,7 @@ const OrbitalCoords = (() => {
     return { width: (b[2] - b[0]) * 111320 * Math.cos(lat * Math.PI / 180), height: (b[3] - b[1]) * 111320 };
   }
 
-  return { parsePoint, parseAxis, format, boxAround, boxSize, utmToLatLon };
+  return { parsePoint, parseAxis, format, display, toUtm, toMgrs, toDms, boxAround, boxSize, utmToLatLon };
 })();
 
 if (typeof module !== 'undefined') module.exports = OrbitalCoords;

@@ -2,6 +2,7 @@
 require __DIR__ . '/../src/bootstrap.php';
 Auth::requireLogin();
 
+set_time_limit(0); // impronte e ZIP di file da centinaia di MB
 $id = (int) ($_GET['id'] ?? 0);
 $bundle = $id ? ExportBuilder::comparisonBundle($id) : null;
 if (!$bundle) {
@@ -17,17 +18,9 @@ if ($zip->open($tmpZip, ZipArchive::OVERWRITE) !== true) {
 }
 
 foreach ($bundle['files'] as $f) {
-    $zip->addFile($f['source'], $f['zip_name']);
+    ExportBuilder::addFile($zip, $f['source'], $f['zip_name']);
 }
-$zip->addFromString('report.html', $bundle['report_html']);
-$zip->addFromString('report.json', $bundle['report_json']);
-$zip->close();
-
-$filename = 'orbitaleye_' . $bundle['folder_name'] . '_' . date('Ymd_His') . '.zip';
-
-header('Content-Type: application/zip');
-header('Content-Disposition: attachment; filename="' . $filename . '"');
-header('Content-Length: ' . filesize($tmpZip));
-header('Cache-Control: private');
-readfile($tmpZip);
-unlink($tmpZip);
+foreach ($bundle['texts'] as $name => $text) {
+    $zip->addFromString($name, $text);
+}
+ExportBuilder::sendZip($zip, $tmpZip, 'orbitaleye_' . $bundle['folder_name'] . '_' . date('Ymd_His') . '.zip');

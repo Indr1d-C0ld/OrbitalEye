@@ -129,6 +129,7 @@ require __DIR__ . '/partials/nav.php';
     </label>
     <span class="hint" style="margin:0;">Utile per far risaltare meglio i segni a seconda dello sfondo della ripresa.</span>
   </div>
+  <?php $geoBarId = 'an-geo-bar'; require __DIR__ . '/partials/geo_bar.php'; ?>
   <div id="an-persist-status" class="alert alert-error" style="display:none; margin-bottom:10px;"></div>
 
   <div class="grid grid-2">
@@ -316,9 +317,12 @@ require __DIR__ . '/partials/nav.php';
   <h2>Annotazioni</h2>
   <div id="an-annotation-list"><div class="hint">Nessuna annotazione su questa ripresa.</div></div>
   <div class="tag-row" style="margin-top:8px;">
-    <span class="hint" style="margin:0;">Esporta annotazioni + misurazioni georeferenziate:</span>
+    <span class="hint" style="margin:0;">Esporta per i GIS <span class="info-tip" tabindex="0" data-tip="KML e GeoJSON: impronta della ripresa, annotazioni, misure, oggetti rilevati (corretti con le tue verifiche) e zone di conteggio, ciascuno nel suo livello. GeoTIFF: l'immagine con la sua posizione esatta, pixel per pixel.">?</span>:</span>
     <a class="btn btn-sm" href="api/export_geo.php?capture_id=<?= (int)$capture['id'] ?>&format=kml" title="Layer KML per Google Earth (poligoni/linee con etichette e colori)">⬇ KML</a>
     <a class="btn btn-sm" href="api/export_geo.php?capture_id=<?= (int)$capture['id'] ?>&format=geojson" title="GeoJSON per QGIS e altri strumenti GIS">⬇ GeoJSON</a>
+    <?php if ($geoRef): ?>
+    <a class="btn btn-sm" href="export_geotiff.php?capture_id=<?= (int)$capture['id'] ?>" title="L'immagine georiferita (EPSG:4326), da aprire in QGIS">⬇ GeoTIFF</a>
+    <?php endif; ?>
   </div>
 </div>
 
@@ -490,6 +494,48 @@ require __DIR__ . '/partials/nav.php';
   </div>
 </div>
 
+<?php $custodyFiles = Custody::files($captureId); $custodySheet = Custody::sheet($capture); ?>
+<div class="panel" id="custodia">
+  <h2>Catena di custodia <span class="info-tip" tabindex="0" data-tip="L'impronta SHA-256 identifica il contenuto esatto di un file: se cambia anche un solo bit, cambia l'impronta. È presa quando la ripresa viene salvata; la verifica rilegge i file e la confronta.">?</span></h2>
+  <?php foreach (array_filter([
+      'Fonte' => $custodySheet['source'],
+      'Sensore' => $custodySheet['sensor'],
+      'Acquisita' => $custodySheet['acquired'],
+      'Orbita' => $custodySheet['orbit'],
+      'Scaricata' => $custodySheet['fetched_at'] ? date('d/m/Y H:i:s', strtotime($custodySheet['fetched_at'])) : null,
+      'Attribuzione' => $custodySheet['attribution'],
+  ]) as $k => $v): ?>
+    <div class="kv"><span><?= e($k) ?></span><span><?= e((string) $v) ?></span></div>
+  <?php endforeach; ?>
+  <?php if ($custodyFiles): ?>
+  <div class="table-responsive" style="margin-top:12px;">
+    <table class="custody-table">
+      <thead><tr><th>File</th><th>SHA-256</th><th>Registrata</th><th>Ultima verifica</th></tr></thead>
+      <tbody>
+      <?php foreach ($custodyFiles as $f): ?>
+        <tr data-role="<?= e($f['role']) ?>">
+          <td><?= e(ucfirst(Custody::ROLES[$f['role']] ?? $f['role'])) ?><br><span class="hint"><?= e(StorageMaintenance::formatBytes((int) $f['size_bytes'])) ?></span></td>
+          <td class="mono hash full"><?= e($f['sha256']) ?></td>
+          <td class="hint"><?= e(format_datetime_it($f['recorded_at'])) ?><br><?= $f['basis'] === 'creation' ? 'al salvataggio' : 'dopo il salvataggio' ?></td>
+          <td class="custody-result <?= e($f['check_result'] ?? '') ?>"><?= ['ok' => '✓ integro', 'altered' => '✕ alterato', 'missing' => '✕ mancante'][$f['check_result'] ?? ''] ?? '—' ?><?php if ($f['checked_at']): ?><br><span class="hint"><?= e(format_datetime_it($f['checked_at'])) ?></span><?php endif; ?></td>
+        </tr>
+      <?php endforeach; ?>
+      </tbody>
+    </table>
+  </div>
+  <?php else: ?>
+    <div class="hint">Nessuna impronta registrata: la prima verifica la registra.</div>
+  <?php endif; ?>
+  <div class="tag-row" style="margin-top:12px; align-items:center;">
+    <button type="button" class="btn btn-sm" id="custody-verify-btn">✓ Verifica ora</button>
+    <?php if (isset(Custody::filesOf($capture)['original'])): ?>
+      <a class="btn btn-sm" href="export_capture.php?id=<?= $captureId ?>&amp;file=original" title="Il file come è arrivato dalla fonte, prima del ritaglio o della conversione">⬇ Originale della fonte</a>
+    <?php endif; ?>
+    <a class="btn btn-sm" href="custody.php?capture_id=<?= $captureId ?>">🔏 Storia nel registro</a>
+    <span class="hint" id="custody-verify-status" style="margin:0;"></span>
+  </div>
+</div>
+
 <div class="panel">
   <h2>Condividi <span class="info-tip" tabindex="0" data-tip="Invia la copia di lavoro (con le regolazioni correnti già applicate) su Telegram, oppure apri la finestra di composizione X e incolla/trascina l'immagine a mano. Anteprima e didascalia sono sempre modificabili prima dell'invio: nessuna pubblicazione automatica.">?</span></h2>
   <div class="field">
@@ -511,50 +557,88 @@ require __DIR__ . '/partials/nav.php';
 window.ORBITALEYE_ANALYZE = {
   // Provenienza dell'immagine per la striscia da incorporare nelle immagini
   // condivise, e per l'avviso Esri prima della pubblicazione.
-  imagery: <?= json_encode([
+  imagery: <?= js_json([
       'strip' => $imagery['strip'],
       'isEsri' => $imagery['is_esri'],
       'termsUrl' => ImageryAttribution::ESRI_TERMS_URL,
   ]) ?>,
   studyId: <?= (int)$study['id'] ?>,
   captureId: <?= (int)$capture['id'] ?>,
-  imageUrl: <?= json_encode(storage_url($capture['relative_path'])) ?>,
+  imageUrl: <?= js_json(storage_url($capture['relative_path'])) ?>,
   // Scala reale già risolta (metri/pixel, per asse) se disponibile —
   // preferita alla bbox qui sopra quando presente (vedi Capture::resolveMpp
   // lato PHP e computeGeoScale() in analyze.js).
   // Larghezza/altezza a terra di un pixel, 1 se è quadrato (Capture::pixelAspect).
-  pixelAspect: <?= json_encode(Capture::pixelAspect($capture) ?? 1) ?>,
-  mppX: <?= $measureMpp ? json_encode($measureMpp['mpp_x']) : 'null' ?>,
-  mppY: <?= $measureMpp ? json_encode($measureMpp['mpp_y']) : 'null' ?>,
+  pixelAspect: <?= js_json(Capture::pixelAspect($capture) ?? 1) ?>,
+  mppX: <?= $measureMpp ? js_json($measureMpp['mpp_x']) : 'null' ?>,
+  mppY: <?= $measureMpp ? js_json($measureMpp['mpp_y']) : 'null' ?>,
   // Data di acquisizione (per la stima altezza da ombra: pre-compila il
   // campo data; l'ora resta da inserire, non nota per Esri).
-  captureDate: <?= json_encode($capture['capture_date'] ?? null) ?>,
+  captureDate: <?= js_json($capture['capture_date'] ?? null) ?>,
   // Dettaglio reale con cui il server decide se il rilevamento automatico
   // è possibile (vedi Detection::resolution, fino a 2 m).
-  detectMpp: <?= json_encode(Detection::resolution($capture)) ?>,
+  detectMpp: <?= js_json(Detection::resolution($capture)) ?>,
   // Verifica dei rilevamenti (DetectionReview): tipi della tabella dei
   // velivoli e classi che si possono indicare come vere.
-  aircraftTypes: <?= json_encode(array_column(AircraftCatalog::types(), 'name')) ?>,
-  reviewClasses: <?= json_encode(DetectionReview::CLASSES) ?>,
-  reviewTypes: <?= json_encode(DetectionReview::typesByClass()) ?>,
+  aircraftTypes: <?= js_json(array_column(AircraftCatalog::types(), 'name')) ?>,
+  reviewClasses: <?= js_json(DetectionReview::CLASSES) ?>,
+  reviewTypes: <?= js_json(DetectionReview::typesByClass()) ?>,
   // Data e ora esatte del passaggio, se note (Sentinel): l'ora pre-compila
   // la stima dell'altezza da ombra.
-  captureDatetime: <?= json_encode($passDatetime) ?>,
+  captureDatetime: <?= js_json($passDatetime) ?>,
   // Bbox geografica grezza (per centro area -> lat/lon nella stima ombra).
-  geoBbox: <?= $geoBbox ? json_encode(array_map('floatval', $geoBbox)) : 'null' ?>,
+  geoBbox: <?= $geoBbox ? js_json(array_map('floatval', $geoBbox)) : 'null' ?>,
   // Georeferenza propria della ripresa (non il riquadro dello studio usato
   // come ripiego): serve alle zone di conteggio.
-  hasGeoRef: <?= Capture::resolveGeoRef($capture) ? 'true' : 'false' ?>,
+  hasGeoRef: <?= $geoRef ? 'true' : 'false' ?>,
+  // Da frazioni dell'immagine a gradi, per le coordinate sotto il cursore: solo
+  // con una georeferenza propria, mai dal riquadro dello studio.
+  geoAffine: <?= js_json(Capture::affine($geoRef)) ?>,
   // Angolo (gradi) applicato in fase di scaricamento se l'area era stata
   // ruotata (vedi ImageRotateCrop.php): gli assi pixel di questa immagine
   // non sono allineati a lon/lat come al solito, serve per calcolare
   // correttamente le distanze reali — vedi pixelDistance() in analyze.js.
-  rotation: <?= json_encode($captureRotation) ?>,
+  rotation: <?= js_json($captureRotation) ?>,
   // 'metric' = immagine ruotata in spazio metrico (pixel isotropi); assente =
   // ruotata nello spazio dei gradi (riprese precedenti). Vedi ImageRotateCrop.
-  rotationModel: <?= json_encode($rotationModel) ?>,
+  rotationModel: <?= js_json($rotationModel) ?>,
 };
 </script>
+<script nonce="<?= Security::nonce() ?>">
+document.getElementById('custody-verify-btn').addEventListener('click', async (e) => {
+  const status = document.getElementById('custody-verify-status');
+  e.target.disabled = true;
+  status.textContent = 'Lettura dei file…';
+  try {
+    const res = await fetch('api/custody.php', {
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ action: 'verify', capture_id: <?= $captureId ?> }),
+    });
+    const data = await res.json();
+    if (!res.ok) throw new Error(data.error || 'errore ' + res.status);
+    // Prima verifica di una ripresa d'archivio: le impronte sono appena nate.
+    if (!document.querySelector('#custodia tr[data-role]')) {
+      window.location.reload();
+      return;
+    }
+    const text = { ok: '✓ integro', altered: '✕ alterato', missing: '✕ mancante' };
+    data.files.forEach((f) => {
+      const cell = document.querySelector(`#custodia tr[data-role="${f.role}"] .custody-result`);
+      if (!cell) return;
+      cell.className = 'custody-result ' + f.result;
+      cell.textContent = text[f.result] + ' · adesso';
+    });
+    status.textContent = data.altered || data.missing
+      ? `Attenzione: ${data.altered} file alterati, ${data.missing} mancanti rispetto alle impronte registrate.`
+      : (data.ok === 1 ? 'File identico a quando è stato registrato.' : `${data.ok} file identici a quando sono stati registrati.`);
+  } catch (err) {
+    status.textContent = 'Verifica non riuscita: ' + err.message;
+  }
+  e.target.disabled = false;
+});
+</script>
+<script nonce="<?= Security::nonce() ?>" src="assets/js/coords.js?v=<?= @filemtime(__DIR__ . '/assets/js/coords.js') ?: time() ?>"></script>
+<script nonce="<?= Security::nonce() ?>" src="assets/js/geo-bar.js?v=<?= @filemtime(__DIR__ . '/assets/js/geo-bar.js') ?: time() ?>"></script>
 <script nonce="<?= Security::nonce() ?>" src="assets/js/shadow.js?v=<?= @filemtime(__DIR__ . '/assets/js/shadow.js') ?: time() ?>"></script>
 <script nonce="<?= Security::nonce() ?>" src="assets/js/analyze.js?v=<?= @filemtime(__DIR__ . '/assets/js/analyze.js') ?: time() ?>"></script>
 
