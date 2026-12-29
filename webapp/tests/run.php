@@ -31,6 +31,9 @@ Config::set([
     'app_name' => 'TEST',
 ]);
 
+require __DIR__ . '/OpenReads.php';
+Database::get()->setAttribute(PDO::ATTR_STATEMENT_CLASS, [OpenReads::class, [Database::get()]]);
+
 final class AssertionFailed extends Exception
 {
 }
@@ -95,8 +98,12 @@ foreach ($tests as [$name, $fn, $from]) {
         continue;
     }
     $run++;
+    OpenReads::$found = [];
     try {
         $fn();
+        if (OpenReads::$found) {
+            throw new AssertionFailed(implode('; ', array_unique(OpenReads::$found)));
+        }
         echo "  ok   $name\n";
     } catch (Throwable $e) {
         $failed++;

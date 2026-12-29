@@ -69,15 +69,10 @@ foreach ($rows as $c) {
     );
 
     if (!$dryRun) {
-        $meta['esri_imagery'] = $imagery;
-        unset($meta['esri_imagery_error']);
-        $stmt = Database::get()->prepare('UPDATE captures SET meta_json = :m, capture_date = :d, label = :l WHERE id = :id');
-        $stmt->execute([
-            ':m' => json_encode($meta),
-            ':d' => $imagery['dominant_date'],
-            ':l' => $newLabel,
-            ':id' => $c['id'],
-        ]);
+        if (!Capture::saveEsriImagery($c, $imagery, $newLabel)) {
+            echo "#{$c['id']}: eliminata nel frattempo.\n";
+            continue;
+        }
         Custody::log('metadata', ['study_id' => $c['study_id'], 'capture_id' => $c['id'], 'subject' => $newLabel ?: ('Ripresa #' . $c['id']),
             'detail' => 'data dai metadati Esri: ' . $imagery['dominant_date'] . ($c['capture_date'] ? ' (era ' . $c['capture_date'] . ')' : '')]);
     }

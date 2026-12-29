@@ -6,8 +6,16 @@ cd "$(dirname "$0")"
 
 if [ ! -d venv ]; then
     python3 -m venv venv
-    ./venv/bin/pip install --upgrade pip
-    ./venv/bin/pip install -r requirements.txt
+    # Versioni esatte e verificate con l'impronta (vedi requirements.lock); su
+    # un Python più vecchio quelle non ci sono, e si prendono le compatibili.
+    if ./venv/bin/python -c 'import sys; sys.exit(sys.version_info < (3, 12))'; then
+        deps=(--require-hashes -r requirements.lock)
+    else
+        echo "Python precedente alla 3.12: installo da requirements.txt, senza versioni esatte."
+        deps=(-r requirements.txt)
+    fi
+    # Un venv a metà non si ripara da solo al prossimo avvio.
+    ./venv/bin/pip install "${deps[@]}" || { rm -rf venv; exit 1; }
 fi
 
 if [ ! -f .env ]; then

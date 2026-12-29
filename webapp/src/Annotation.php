@@ -87,7 +87,7 @@ final class Annotation
         $db = Database::get();
         $exists = $db->prepare('SELECT 1 FROM annotations WHERE id = :id');
         $exists->execute([':id' => $id]);
-        if (!$exists->fetchColumn()) {
+        if (!$exists->fetchAll()) {
             return false;
         }
         if ($fields) {

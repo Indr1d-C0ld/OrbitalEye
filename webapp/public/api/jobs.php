@@ -71,5 +71,9 @@ if (!$optional && (!$studyId || !Study::find($studyId))) {
 }
 Job::purgeOld();
 $before = (int) Database::get()->query('SELECT COALESCE(MAX(id), 0) FROM jobs')->fetchColumn();
-$id = Job::start($type, $studyId ?: null, $params);
+try {
+    $id = Job::start($type, $studyId ?: null, $params);
+} catch (JobQueueFull $e) {
+    respond_json(['error' => $e->getMessage()], 429);
+}
 respond_json(['job' => $public(Job::find($id))] + ($id <= $before ? ['existing' => true] : []));

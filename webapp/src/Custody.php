@@ -84,40 +84,13 @@ final class Custody
             'size_bytes' => isset($entry['size_bytes']) ? (int) $entry['size_bytes'] : null,
             'detail' => $entry['detail'] ?? null,
         ];
-        return self::atomic(function () use ($db, $row) {
+        return Database::atomic(function () use ($db, $row) {
             $row['prev_hash'] = $db->query('SELECT entry_hash FROM custody_log ORDER BY id DESC LIMIT 1')->fetchColumn() ?: self::GENESIS;
             $row['entry_hash'] = self::entryHash($row);
             $columns = array_keys($row);
             $db->prepare('INSERT INTO custody_log (' . implode(', ', $columns) . ') VALUES (:' . implode(', :', $columns) . ')')->execute($row);
             return (int) $db->lastInsertId();
         });
-    }
-
-    private static bool $inside = false;
-
-    /** Tutto o niente: ciò che il registro racconta e il fatto stesso, insieme. */
-    public static function atomic(callable $work)
-    {
-        $db = Database::get();
-        if (self::$inside || $db->inTransaction()) {
-            return $work();
-        }
-        $db->exec('BEGIN IMMEDIATE');
-        self::$inside = true;
-        try {
-            $result = $work();
-            $db->exec('COMMIT');
-            return $result;
-        } catch (Throwable $e) {
-            try {
-                $db->exec('ROLLBACK');
-            } catch (Throwable $ignored) {
-                // SQLite l'ha già annullata da sé (disco pieno)
-            }
-            throw $e;
-        } finally {
-            self::$inside = false;
-        }
     }
 
     private static function entryHash(array $row): string
@@ -306,7 +279,7 @@ final class Custody
         if (!$found) {
             return false;
         }
-        return self::atomic(function () use ($capture, $basis, $event, $found) {
+        return Database::atomic(function () use ($capture, $basis, $event, $found) {
             $insert = Database::get()->prepare('INSERT OR IGNORE INTO custody_files (capture_id, role, relative_path, sha256, size_bytes, basis)
                 VALUES (:c, :r, :p, :h, :s, :b)');
             $any = false;

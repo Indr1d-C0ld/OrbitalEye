@@ -224,7 +224,7 @@ Un'app nativa (Kotlin e Compose, Android 9 o successivo, circa 4 MB) porta la pi
 - Tooltip esplicativi su ogni parametro/filtro
 
 **Interfaccia e fondamenta**
-- **Lavori in background**: scaricamenti, confronti, rilevamenti e dettagli girano sul server in un processo separato, con barra di avanzamento e fase in corso; cambiando pagina il lavoro continua e, riaprendo lo studio, si ritrovano i lavori ancora in corso
+- **Lavori in background**: scaricamenti, confronti, rilevamenti e dettagli girano sul server in un processo separato, con barra di avanzamento e fase in corso; cambiando pagina il lavoro continua e, riaprendo lo studio, si ritrovano i lavori ancora in corso. Ne girano tre insieme (`max_jobs` in `config.php`), gli altri aspettano in coda in ordine d'arrivo e si possono annullare
 - **Migrazioni del database** numerate e applicate da sole all'avvio; **test automatici** del webapp e del servizio di analisi, eseguiti a ogni push dalla CI del repository
 - Responsive: utilizzabile da desktop, tablet e smartphone (menu a scomparsa, target touch dedicati)
 - Tema scuro in stile console di analisi, con font monospace/display dedicati, inclusi nel progetto
@@ -309,7 +309,7 @@ Il selettore mappa integrato usa tile **Esri World Street Map** per la navigazio
 
 - Linux con Apache2 (mod_php) + **PHP 8.1+** (estensioni: `pdo_sqlite`, `curl`, `fileinfo`, `session`, `gd`, `zip`)
 - **Limiti di caricamento di PHP**: quelli di serie (2 MB a file, 8 MB a richiesta) rifiutano quasi ogni ripresa. Servono almeno `upload_max_filesize = 16M` e `post_max_size = 70M` in `php.ini`; i GeoTIFF e gli archivi grandi arrivano a pezzi e non ne risentono
-- **Python 3.10+**
+- **Python 3.10+**; dalla 3.12 le librerie si installano nelle versioni esatte provate, verificate con l'impronta (`python-service/requirements.lock`)
 - **Memoria**: un confronto fra due riprese da 25 megapixel usa fino a 3 GB. Il motore ne fa al massimo due insieme, gli altri aspettano
 - **ffmpeg**, solo per le animazioni in MP4: senza, si ha la GIF
 - Un client OAuth Copernicus Data Space Ecosystem (gratuito) se si vuole il fetch automatico da Sentinel-2 — non necessario per Esri (uso leggero) né per il solo caricamento manuale
@@ -376,6 +376,15 @@ cp webapp/config/config.example.php webapp/config/config.php
 Modifica `config.php`:
 - `python_service_key` deve combaciare con `SERVICE_API_KEY` del `.env` Python
 - `storage_root` deve combaciare con `STORAGE_ROOT`
+
+Voci facoltative, spiegate nel file di esempio:
+
+| Voce | A che serve |
+| --- | --- |
+| `https_url` | Indirizzo HTTPS del sito: chi arriva in chiaro da un altro computer viene mandato lì. Consigliata se il sito si apre anche con l'indirizzo IP |
+| `hsts_max_age` | Dice al browser di usare solo HTTPS (HSTS). Vale per **tutto il dominio e per ogni porta**: non attivarla se sullo stesso nome c'è un altro servizio in HTTP |
+| `max_jobs` | Lavori in background eseguiti insieme (3) |
+| `db_wal` | `false` se il database sta su un disco di rete |
 
 ### 4. Webserver
 
@@ -673,7 +682,7 @@ curl -H 'Authorization: Bearer <chiave>' https://esempio.org/orbitaleye/api/over
 
 ### Salvataggio e pulizia
 
-- **Salvataggio**: servono il database (`webapp/data/orbitaleye.sqlite`), la cartella `storage/` e i due file di configurazione. Il database si copia anche a sito acceso con `sqlite3 webapp/data/orbitaleye.sqlite "VACUUM INTO '/percorso/copia.sqlite'"`; copiare il file a mano mentre si scrive può dare una copia guasta. La copia contiene le credenziali salvate: va protetta come l'originale.
+- **Salvataggio**: servono il database (`webapp/data/orbitaleye.sqlite`), la cartella `storage/` e i due file di configurazione. Il database si copia anche a sito acceso con `sqlite3 webapp/data/orbitaleye.sqlite "VACUUM INTO '/percorso/copia.sqlite'"`; copiare il file a mano non basta, perché le ultime modifiche possono essere ancora in `orbitaleye.sqlite-wal`. Per ripristinare una copia si ferma Apache, si tolgono `orbitaleye.sqlite-wal` e `orbitaleye.sqlite-shm` e si mette la copia al posto del database. La copia contiene le credenziali salvate: va protetta come l'originale.
 - **File rimasti in `storage/raw/`** che nessuna ripresa nomina più, per esempio dopo uno scaricamento interrotto: `php webapp/cli/clean_raw.php` li elenca, con `--elimina` li toglie.
 
 Per le riprese Esri archiviate prima che la data reale venisse letta al
@@ -694,6 +703,7 @@ dell'immagine; quelle scritte a mano non vengono toccate.
 - **Tentativi di accesso** contati nel database per indirizzo di provenienza, non nel cookie: dopo 8 errori si aspettano 5 minuti, poi sempre di più fino a un'ora. Se gli errori arrivano da molti indirizzi si fermano quelli mai visti, non quello da cui accedi di solito né un browser da cui sei già entrato: chi prova password a caso non chiude fuori te. Ogni rifiuto finisce nel log di PHP come `OrbitalEye: accesso rifiutato da …`, leggibile da fail2ban
 - **Primo account** protetto dal codice di installazione. Se il database sparisce ma ci sono già riprese, OrbitalEye si ferma con un errore invece di ripartire vuoto e aperto a chiunque
 - Cookie di sessione dedicato e limitato al percorso dell'installazione, `HttpOnly`, `SameSite=Lax`, `Secure` in HTTPS. Vale solo una sessione aperta da OrbitalEye: quelle create da altre applicazioni PHP dello stesso server, che condividono la cartella delle sessioni, sono rifiutate. Cambiare password chiude tutte le altre sessioni
+- **Solo HTTPS**, se si indica `https_url`: chi apre il sito in chiaro da un altro computer viene rimandato all'indirizzo sicuro prima di ricevere un cookie o di scrivere la password, e le API rispondono 403
 - Ogni azione che modifica dati è una richiesta POST, PUT o DELETE con il **token anti-CSRF** della sessione
 - Le **esportazioni** lasciano una riga nel registro di custodia, quindi partono solo dalle pagine della piattaforma o da un'app collegata: un collegamento su un altro sito non può farne comparire a tuo nome
 - **App collegate**: una chiave casuale per dispositivo, di cui il server conserva solo l'impronta; revocabile, decade cambiando la password
@@ -714,7 +724,8 @@ dell'immagine; quelle scritte a mano non vengono toccate.
 Vedi [Architettura](#architettura) sopra per l'albero delle cartelle principali. In più:
 
 - `webapp/migrations/` — migrazioni del database (`NNN_descrizione.sql`), applicate una volta sola, in ordine, al primo accesso dopo un aggiornamento e registrate in `schema_migrations`. `schema.sql` resta lo schema di base, idempotente; le migrazioni servono a ciò che lo schema da solo non può fare (aggiungere colonne, trasformare dati)
-- `webapp/cli/run_job.php` — esecutore dei lavori in background, avviato dal webserver uno per lavoro (nessun demone da installare; se `exec` è disabilitato il lavoro gira dentro la richiesta). Gli errori d'avvio finiscono in `webapp/data/jobs.log`, che il webserver deve poter scrivere (ci pensa `fix_permissions.sh`)
+- `webapp/cli/run_job.php` — esecutore dei lavori in background, avviato dal webserver uno per lavoro, che aspetta il suo turno se ce ne sono già troppi (nessun demone da installare; se `exec` è disabilitato il lavoro gira dentro la richiesta). Gli errori d'avvio finiscono in `webapp/data/jobs.log`, che il webserver deve poter scrivere (ci pensa `fix_permissions.sh`)
+- `python-service/requirements.txt` elenca le librerie usate, `requirements.lock` le versioni esatte di tutte, anche indirette, con le impronte SHA-256; in testa c'è il comando per rigenerarlo
 - `app-android/` — l'app, con il suo README e le sue prove
 - `webapp/tests/`, `python-service/tests/` — test automatici, su database e storage temporanei, senza contattare servizi esterni:
 

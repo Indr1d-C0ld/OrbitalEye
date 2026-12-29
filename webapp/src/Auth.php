@@ -238,7 +238,7 @@ final class Auth
         }
         $stmt = $db->prepare('SELECT * FROM users WHERE id = :id');
         $stmt->execute([':id' => $userId]);
-        $user = $stmt->fetch();
+        $user = $stmt->fetchAll()[0];
         self::open($user);
         KnownBrowser::remember($user);
         session_write_close();

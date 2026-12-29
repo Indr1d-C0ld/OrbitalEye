@@ -83,6 +83,68 @@ test('lavori: annullarne uno ne ferma il processo; uno finito non si annulla', f
     Database::get()->exec('DELETE FROM jobs');
 });
 
+test('lavori: ne girano tre insieme, gli altri aspettano in ordine d\'arrivo', function () {
+    $take = new ReflectionMethod(Job::class, 'take');
+    $running = $waiting = [];
+    try {
+        foreach ([1, 2, 3] as $n) {
+            $id = test_insert_job('fetch', ['n' => $n], 'running');
+            $running[$id] = rl_process($id)[0];
+            Database::get()->exec("UPDATE jobs SET progress_at = datetime('now') WHERE id = $id");
+        }
+        foreach ([4, 5] as $n) {
+            $id = test_insert_job('fetch', ['n' => $n]);
+            $waiting[$id] = rl_process($id)[0];
+            // Uno che aspetta da dieci minuti con il suo processo non è "mai partito".
+            Database::get()->exec("UPDATE jobs SET created_at = datetime('now', '-10 minutes') WHERE id = $id");
+        }
+        [$first, $second] = array_keys($waiting);
+        assert_same([false, 'queued'], [$take->invoke(null, $first, 1, 3), Job::find($first)['status']]);
+        Database::get()->exec("UPDATE jobs SET status = 'done' WHERE id = " . array_key_first($running));
+        assert_same(false, $take->invoke(null, $second, 1, 3), 'tocca a chi aspetta da prima');
+        assert_same(true, $take->invoke(null, $first, 1, 3));
+        assert_same(false, $take->invoke(null, $second, 1, 3), 'di nuovo tre in corso');
+        // Chi non può avviare un processo esegue dentro la richiesta, senza aspettare.
+        assert_same(true, $take->invoke(null, $second, null, null));
+    } finally {
+        foreach ($running + $waiting as $p) {
+            proc_terminate($p, 9);
+        }
+        Database::get()->exec('DELETE FROM jobs');
+    }
+});
+
+test('lavori: chi aspetta libera il posto di un processo sparito, e smette se lo si annulla', function () {
+    $wait = new ReflectionMethod(Job::class, 'waitTurn');
+    foreach ([1, 2, 3] as $n) {
+        $dead = test_insert_job('fetch', ['n' => $n], 'running');
+        Database::get()->exec("UPDATE jobs SET pid = 4194000, started_at = datetime('now') WHERE id = $dead");
+    }
+    $id = test_insert_job('fetch', ['n' => 4]);
+    // Il processo dei test non è run_job.php: si aggiunge ciò che lo rende riconoscibile.
+    [$process, $pid] = rl_process($id);
+    assert_same(true, $wait->invoke(null, $id, $pid));
+    proc_terminate($process, 9);
+    $dead = Job::find($dead);
+    assert_same(['error', true], [$dead['status'], str_contains($dead['error'], 'interrotto')]);
+    $id = test_insert_job('fetch', ['n' => 5]);
+    Job::cancel($id);
+    assert_same([false, 'Annullato.'], [$wait->invoke(null, $id, $pid), Job::find($id)['error']]);
+    Database::get()->exec('DELETE FROM jobs');
+});
+
+test('lavori: oltre trenta non finiti se ne rifiuta un altro, ma non uno già in coda', function () {
+    $s = test_study();
+    for ($n = 1; $n <= Job::MAX_ACTIVE; $n++) {
+        [$last] = Job::register('fetch', $s, ['n' => $n]);
+    }
+    assert_throws(JobQueueFull::class, fn() => Job::register('compare', $s, ['n' => 0]), 'aspetta');
+    assert_same([$last, true], Job::register('fetch', $s, ['n' => Job::MAX_ACTIVE]));
+    Job::cancel($last);
+    assert_same(false, Job::register('compare', $s, ['n' => 0])[1]);
+    Database::get()->exec('DELETE FROM jobs');
+});
+
 /** Catalogo e scaricamento Sentinel-2 finti: i passaggi dati, e quante volte si scarica ciascuno. */
 function rl_sentinel(array $passes, array &$fetched, ?Closure $onCompare = null): void
 {

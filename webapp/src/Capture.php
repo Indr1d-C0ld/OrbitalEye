@@ -223,6 +223,23 @@ final class Capture
         return array_values($out);
     }
 
+    /**
+     * Metadati Esri letti dal servizio, con la data e l'etichetta che ne
+     * vengono. Fra la lettura della ripresa e la risposta del servizio passano
+     * secondi: si scrive solo il campo suo, e l'etichetta solo se è ancora
+     * quella letta allora. Riscrivere tutto cancellava le modifiche altrui.
+     * @return bool false se la ripresa non c'è più
+     */
+    public static function saveEsriImagery(array $capture, array $imagery, ?string $newLabel): bool
+    {
+        $stmt = Database::get()->prepare(
+            "UPDATE captures SET meta_json = json_remove(json_set(CASE WHEN json_valid(meta_json) THEN meta_json ELSE '{}' END, '$.esri_imagery', json(:m)), '$.esri_imagery_error'),
+                capture_date = :d, label = CASE WHEN label IS :old THEN :new ELSE label END WHERE id = :id"
+        );
+        $stmt->execute([':m' => json_encode($imagery, JSON_INVALID_UTF8_SUBSTITUTE), ':d' => $imagery['dominant_date'], ':old' => $capture['label'], ':new' => $newLabel, ':id' => $capture['id']]);
+        return $stmt->rowCount() === 1;
+    }
+
     /** Conserva nelle riprese derivate ciò che serve della sorgente che sta per
      * essere eliminata (vedi source). */
     private static function keepInDerived(array $capture): void
@@ -233,15 +250,11 @@ final class Capture
             'label' => $capture['label'], 'source' => $capture['source'], 'capture_date' => $capture['capture_date'],
             'width' => $capture['width'], 'height' => $capture['height'], 'meta' => $meta,
         ];
-        $db = Database::get();
-        $rows = $db->query("SELECT id, meta_json FROM captures WHERE meta_json LIKE '%source_capture_id%'")->fetchAll();
-        $update = $db->prepare('UPDATE captures SET meta_json = :m WHERE id = :id');
-        foreach ($rows as $r) {
-            $m = json_decode($r['meta_json'], true) ?: [];
-            if ((int) ($m['source_capture_id'] ?? 0) === (int) $capture['id'] && (int) $r['id'] !== (int) $capture['id']) {
-                $update->execute([':m' => json_encode($m + ['deleted_source' => $kept]), ':id' => $r['id']]);
-            }
-        }
+        // json_insert: chi ha già la sua (una copia di una copia) la tiene.
+        Database::get()->prepare(
+            "UPDATE captures SET meta_json = json_insert(meta_json, '$.deleted_source', json(:k))
+             WHERE id != :id AND CASE WHEN json_valid(meta_json) THEN CAST(json_extract(meta_json, '$.source_capture_id') AS INTEGER) = :id END"
+        )->execute([':k' => json_encode($kept, JSON_INVALID_UTF8_SUBSTITUTE), ':id' => (int) $capture['id']]);
     }
 
     /** Risoluzione del sensore in metri (dai metadati della fonte), null se non nota. */
@@ -547,7 +560,7 @@ final class Capture
         // verifica in corso li troverebbe mancanti, e lo scriverebbe nel
         // registro; e se il database rifiuta (disco pieno, occupato) ripresa e
         // confronti resterebbero, ma senza immagini.
-        Custody::atomic(function () use ($capture, $id) {
+        Database::atomic(function () use ($capture, $id) {
             self::keepInDerived($capture);
             Custody::recordDeletion($capture);
             Database::get()->prepare('DELETE FROM captures WHERE id = :id')->execute([':id' => $id]);

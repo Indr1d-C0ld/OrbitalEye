@@ -56,7 +56,7 @@ final class ApiToken
         $db = Database::get();
         $stmt = $db->prepare('SELECT t.*, u.username, u.password_hash FROM api_tokens t JOIN users u ON u.id = t.user_id WHERE t.token_hash = :h');
         $stmt->execute([':h' => hash('sha256', $token)]);
-        $row = $stmt->fetch();
+        $row = $stmt->fetchAll()[0] ?? null;
         if (!$row) {
             return null;
         }

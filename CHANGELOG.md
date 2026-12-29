@@ -4,6 +4,53 @@ Registro delle modifiche sincronizzate dal deployment live a questo repo.
 Ogni voce elenca i file toccati e cosa/perché è cambiato — stesso dettaglio
 riportato nel messaggio del commit corrispondente.
 
+## 2026-12-29 — Manutenzione: database, coda dei lavori, dipendenze, HTTPS
+
+La seconda parte della revisione: niente di nuovo da vedere, ma pagine, lavori e cron si
+intralciano meno. La migrazione 014 parte da sola. Le voci nuove di `config.php` sono
+facoltative.
+
+**Database** (webapp).
+
+- **src/Database.php**: registro WAL, così chi legge non aspetta chi scrive. Con quattro
+  lettori e tre scrittori insieme, l'1% più lento delle letture scende da 230 a 4
+  millisecondi. Si attiva da solo; `db_wal` lo toglie, per un database su un disco di rete.
+  `atomic()` arriva da **Custody.php** e serve a tutti.
+- **migrations/014_indexes.sql** (nuova): un indice per le undici chiavi esterne che non ne
+  avevano, e una sola zona per area e per studio.
+- **src/DetectionReview.php, StudyZone.php, ManualControlPoints.php**,
+  **public/api/save_enhanced_capture.php**: controllo e inserimento in un passo solo. Otto
+  richieste contemporanee lasciavano 64 verifiche per 40 oggetti; ora 40.
+- **src/Capture.php, cli/refresh_esri_metadata.php**: dei metadati di una ripresa si scrive
+  solo il campo che cambia. Prima si riscrivevano tutti, cancellando le modifiche fatte nel
+  frattempo; un'etichetta cambiata intanto dall'analista ora resta.
+- **src/AircraftLog.php, Annotation.php, ApiToken.php, Auth.php, Detection.php,
+  IntelReport.php, SourceWatch.php, Hotspots.php, Study.php**,
+  **public/api/detection_reviews.php**: nessuna lettura resta a metà mentre si scrive. Con il
+  registro WAL darebbe "database is locked" sotto carico.
+
+**Lavori in background** (webapp).
+
+- **src/Job.php, JobQueueFull.php** (nuovo), **public/api/jobs.php**: ne girano tre insieme
+  (`max_jobs`), gli altri aspettano in ordine d'arrivo. Oltre trenta non finiti si rifiuta il
+  successivo, con la risposta 429. Un lavoro in coda si annulla, e se il suo processo sparisce
+  libera il posto.
+
+**HTTPS** (webapp).
+
+- **src/Security.php, bootstrap.php, config/config.example.php**: con `https_url` chi arriva
+  in chiaro da un altro computer passa da HTTPS prima di ricevere un cookie; `hsts_max_age`
+  attiva HSTS, spento di serie perché riguarda tutto il dominio e ogni porta.
+
+**Servizio di analisi** (python-service).
+
+- **requirements.lock** (nuovo), **run.sh**, **.github/workflows/ci.yml**: versioni esatte di
+  tutte le librerie, anche indirette, verificate con l'impronta. Un'installazione interrotta
+  non lascia più un ambiente a metà. Chi ha già l'ambiente non deve fare niente.
+
+**Prove**: 13 in più per il webapp (281). **tests/OpenReads.php** (nuovo) controlla in ogni
+prova che non si scriva con una lettura a metà.
+
 ## 2026-12-29 — Revisione del codice, API per le app e app per Android
 
 Una revisione completa ha trovato quattro difetti gravi e una trentina importanti. Sono

@@ -49,7 +49,7 @@ final class StudyZone
     {
         $stmt = Database::get()->prepare('SELECT * FROM annotations WHERE id = :id');
         $stmt->execute([':id' => $annotationId]);
-        $a = $stmt->fetch();
+        $a = $stmt->fetchAll()[0] ?? null;
         if (!$a) {
             throw new InvalidArgumentException('Annotazione non trovata');
         }
@@ -94,17 +94,15 @@ final class StudyZone
         if (count($clean) < 3) {
             throw new InvalidArgumentException('Una zona ha almeno tre vertici');
         }
+        // La stessa area già usata come zona (▦ premuto due volte): quella. Lo
+        // garantisce il database (migrations/014), non un controllo prima.
         $db = Database::get();
-        // La stessa area già usata come zona (▦ premuto due volte): quella.
         $json = json_encode($clean);
+        $db->prepare('INSERT INTO study_zones (study_id, name, polygon_json) VALUES (:s, :n, :p) ON CONFLICT (study_id, polygon_json) DO NOTHING')
+            ->execute([':s' => $studyId, ':n' => $name, ':p' => $json]);
         $stmt = $db->prepare('SELECT id FROM study_zones WHERE study_id = :s AND polygon_json = :p');
         $stmt->execute([':s' => $studyId, ':p' => $json]);
-        if ($existing = $stmt->fetchColumn()) {
-            return (int) $existing;
-        }
-        $db->prepare('INSERT INTO study_zones (study_id, name, polygon_json) VALUES (:s, :n, :p)')
-            ->execute([':s' => $studyId, ':n' => $name, ':p' => $json]);
-        return (int) $db->lastInsertId();
+        return (int) $stmt->fetchColumn();
     }
 
     public static function delete(int $id): void

@@ -50,7 +50,7 @@ final class Hotspots
     {
         $db = Database::get();
         $insert = $db->prepare('INSERT OR IGNORE INTO hotspots (study_id, time, satellite, lat, lon, frp_mw, confidence, night) VALUES (:s, :t, :sat, :la, :lo, :f, :c, :n)');
-        Custody::atomic(function () use ($db, $insert, $studyId, $points, $bbox) {
+        Database::atomic(function () use ($db, $insert, $studyId, $points, $bbox) {
             if ($bbox) {
                 // Dopo qualche mese la NASA rielabora i passaggi e i punti si spostano di
                 // poco: senza togliere quelli di prima ogni rilevamento conterebbe per due.
@@ -163,7 +163,7 @@ final class Hotspots
         $warning = $r['errors'] ? implode(' ', $r['errors']) : null;
         // Punti e alert insieme: se si salvassero solo i primi, al giro dopo sarebbero
         // già noti e l'alert non partirebbe più.
-        $new = Custody::atomic(function () use ($w, $r): ?array {
+        $new = Database::atomic(function () use ($w, $r): ?array {
             $now = SourceWatch::find($w['study_id'], 'hotspots');
             if (!$now || $now['bbox'] !== $w['bbox']) {
                 return null; // spenta, o spostata, durante la lettura

@@ -114,7 +114,7 @@ final class Study
         $captures->execute([':id' => $id]);
         $rows = $captures->fetchAll();
         $allIds = array_map(fn($r) => (int) $r['id'], $rows);
-        Custody::atomic(function () use ($pdo, $rows, $id) {
+        Database::atomic(function () use ($pdo, $rows, $id) {
             foreach ($rows as $row) {
                 Custody::recordDeletion($row);
             }

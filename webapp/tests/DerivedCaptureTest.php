@@ -142,3 +142,42 @@ test('immagine caricata a mano: nessuna scala inventata dall\'area dello studio'
     $old = Capture::find(Capture::create($study, 'vecchia', 'esri', null, 'raw/o.jpg', 1000, 1000, []));
     assert_true(Detection::resolveMpp($old) !== null);
 });
+
+test('metadati Esri: si scrive solo il campo suo, senza cancellare le modifiche fatte nel frattempo', function () {
+    $study = test_study();
+    $id = Capture::create($study, 'Esri World Imagery — scaricata il 01/02/2026', 'esri', '2026-02-01', 'raw/esri-campo.png', 100, 100,
+        ['m_per_px' => 0.123456789012345, 'esri_imagery_error' => 'servizio fermo']);
+    $read = Capture::find($id);
+    // Mentre il servizio risponde, un altro processo aggiunge un campo e l'analista cambia l'etichetta.
+    Database::get()->prepare("UPDATE captures SET label = 'Molo nord', meta_json = json_set(meta_json, '$.altro', 'tenuto') WHERE id = :id")->execute([':id' => $id]);
+    assert_true(Capture::saveEsriImagery($read, ['dominant_date' => '2025-06-03', 'layer' => 'Città'], 'Esri World Imagery — immagine del 03/06/2025'));
+    $now = Capture::find($id);
+    assert_same('Molo nord', $now['label']);
+    assert_same('2025-06-03', $now['capture_date']);
+    assert_same(['m_per_px' => 0.123456789012345, 'altro' => 'tenuto', 'esri_imagery' => ['dominant_date' => '2025-06-03', 'layer' => 'Città']], json_decode($now['meta_json'], true));
+    // Senza modifiche nel frattempo l'etichetta segue la data.
+    Capture::saveEsriImagery($now, ['dominant_date' => '2025-06-03'], 'nuova');
+    assert_same('nuova', Capture::find($id)['label']);
+    Capture::delete($id);
+    assert_true(!Capture::saveEsriImagery($now, ['dominant_date' => '2025-06-03'], 'nuova'), 'ripresa eliminata nel frattempo');
+});
+
+test('eliminare l\'originale non tocca gli altri metadati delle copie, né quelle di altre riprese', function () {
+    $study = test_study();
+    $make = fn(string $name, ?array $meta) => Capture::create($study, $name, 'processed', '2026-02-01', "processed/$name.png", 10, 10, $meta);
+    $source = $make('originale', ['m_per_px' => 0.5, 'original' => 'raw/x.tif']);
+    $copy = $make('copia', ['source_capture_id' => $source, 'steps' => ['clahe']]);
+    $text = $make('copia-testo', ['source_capture_id' => (string) $source, 'deleted_source' => ['label' => 'la prima']]);
+    $other = $make('altra', ['source_capture_id' => $source + 100000]);
+    $none = $make('senza', null);
+    Capture::delete($source);
+    $meta = fn(int $id) => json_decode((string) Capture::find($id)['meta_json'], true);
+    assert_same(['clahe'], $meta($copy)['steps']);
+    assert_same(['label' => 'originale', 'source' => 'processed', 'capture_date' => '2026-02-01', 'width' => 10, 'height' => 10, 'meta' => ['m_per_px' => 0.5]], $meta($copy)['deleted_source']);
+    assert_same(['label' => 'la prima'], $meta($text)['deleted_source']);
+    assert_same(['source_capture_id' => $source + 100000], $meta($other));
+    assert_same(null, $meta($none));
+    foreach ([$copy, $text, $other, $none] as $id) {
+        Capture::delete($id);
+    }
+});

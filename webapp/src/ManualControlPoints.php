@@ -34,20 +34,10 @@ final class ManualControlPoints
     /** Upsert: crea o sovrascrive i punti per questa coppia di riprese. */
     public static function save(int $captureAId, int $captureBId, array $points): void
     {
-        $existing = self::find($captureAId, $captureBId);
-        $json = json_encode(array_values($points));
-        if ($existing) {
-            $stmt = Database::get()->prepare(
-                "UPDATE manual_control_points SET points_json = :p, updated_at = datetime('now')
-                 WHERE capture_a_id = :a AND capture_b_id = :b"
-            );
-        } else {
-            $stmt = Database::get()->prepare(
-                'INSERT INTO manual_control_points (capture_a_id, capture_b_id, points_json)
-                 VALUES (:a, :b, :p)'
-            );
-        }
-        $stmt->execute([':a' => $captureAId, ':b' => $captureBId, ':p' => $json]);
+        Database::get()->prepare(
+            "INSERT INTO manual_control_points (capture_a_id, capture_b_id, points_json) VALUES (:a, :b, :p)
+             ON CONFLICT (capture_a_id, capture_b_id) DO UPDATE SET points_json = excluded.points_json, updated_at = datetime('now')"
+        )->execute([':a' => $captureAId, ':b' => $captureBId, ':p' => json_encode(array_values($points))]);
     }
 
     public static function delete(int $captureAId, int $captureBId): void

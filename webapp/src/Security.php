@@ -36,6 +36,43 @@ final class Security
             || (int) ($_SERVER['SERVER_PORT'] ?? 0) === 443;
     }
 
+    /**
+     * La richiesta è arrivata in chiaro da un altro computer, e il sito ha un
+     * indirizzo HTTPS (https_url in config.php)? Capita con l'indirizzo IP del
+     * server: il virtual host rimanda a HTTPS solo il nome. Le richieste del
+     * server a se stesso (sonde, un proxy locale) passano.
+     */
+    public static function mustUseHttps(array $server, mixed $httpsUrl): bool
+    {
+        return is_string($httpsUrl) && str_starts_with($httpsUrl, 'https://') && !self::isHttps()
+            && !in_array($server['REMOTE_ADDR'] ?? '', ['127.0.0.1', '::1'], true);
+    }
+
+    /** Prima di aprire la sessione: password e cookie non devono viaggiare in chiaro. */
+    public static function requireHttps(): void
+    {
+        $url = self::config('https_url');
+        if (!self::mustUseHttps($_SERVER, $url)) {
+            return;
+        }
+        header('Cache-Control: no-store');
+        if (self::isUnsafeMethod() || str_contains($_SERVER['SCRIPT_NAME'] ?? '', '/api/')) {
+            respond_json(['error' => "Collegamento in chiaro rifiutato: usa $url"], 403);
+        }
+        header('Location: ' . $url, true, 302);
+        exit;
+    }
+
+    /** Una voce facoltativa di config.php; se il file non va lo dice bootstrap.php. */
+    private static function config(string $key): mixed
+    {
+        try {
+            return Config::get()[$key] ?? null;
+        } catch (Throwable $e) {
+            return null;
+        }
+    }
+
     // ---------- Token contro le richieste forgiate ----------
 
     /** Token della sessione, creato alla prima richiesta (sessione ancora aperta: vedi bootstrap.php). */
@@ -97,11 +134,17 @@ final class Security
      * autorizzano uno per uno con il nonce, non per origine: sullo stesso
      * dominio possono esserci file di altre applicazioni.
      *
+     * Strict-Transport-Security solo se lo chiede config.php (hsts_max_age):
+     * il browser lo applica a tutto il dominio, su ogni porta. Un altro
+     * servizio in HTTP sullo stesso nome (http://esempio.org:8080) non si
+     * aprirebbe più, fino alla scadenza.
+     *
      * @return array<string,string>
      */
     public static function headers(): array
     {
-        return [
+        $hsts = (int) self::config('hsts_max_age');
+        return ($hsts > 0 && self::isHttps() ? ['Strict-Transport-Security' => "max-age=$hsts"] : []) + [
             'Content-Security-Policy' => implode('; ', [
                 "default-src 'self'",
                 "script-src 'nonce-" . self::nonce() . "'",

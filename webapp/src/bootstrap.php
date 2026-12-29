@@ -20,6 +20,7 @@ spl_autoload_register(function (string $class) {
 // Sessione solo per le richieste web: cron, lavori in background e test non ne
 // hanno bisogno, e un'app si presenta con il suo gettone (vedi ApiToken).
 if (PHP_SAPI !== 'cli') {
+    Security::requireHttps();
     if (Auth::useToken()) {
         $_SESSION = [];
     } else {

@@ -12,11 +12,20 @@
  * corso dello studio.
  *
  * Nessun demone né coda esterna: un processo per lavoro, avviato dal
- * webserver. Se l'avvio in background non è possibile (exec disabilitato)
- * il lavoro viene eseguito dentro la richiesta, come prima.
+ * webserver. Ne lavorano MAX_RUNNING insieme (max_jobs in config.php): gli
+ * altri processi aspettano il loro turno, in ordine d'arrivo. Se l'avvio in
+ * background non è possibile (exec disabilitato) il lavoro viene eseguito
+ * dentro la richiesta, come prima, senza aspettare.
  */
 final class Job
 {
+    /** Lavori eseguiti insieme: oltre, il server si divide fra troppi e finiscono tutti più tardi. */
+    private const MAX_RUNNING = 3;
+    /** Lavori non finiti, in corso o in coda, oltre i quali non se ne accettano altri. */
+    public const MAX_ACTIVE = 30;
+    /** Ogni quanto chi è in coda guarda se tocca a lui, in microsecondi. */
+    private const TURN_CHECK_US = 1000000;
+
     /** Tipi di lavoro: nome => funzione che lo esegue, fn(array $params, callable $progress): mixed. */
     private static function handlers(): array
     {
@@ -58,42 +67,42 @@ final class Job
      * stesso lavoro, con due riprese identiche e la quota spesa due volte.
      *
      * @return array{0:int, 1:bool} id, ed era già in corso?
+     * @throws JobQueueFull se ce ne sono già MAX_ACTIVE
      */
     public static function register(string $type, ?int $studyId, array $params): array
     {
         if (!isset(self::handlers()[$type])) {
             throw new InvalidArgumentException('Tipo di lavoro non valido');
         }
-        $db = Database::get();
         // Prima chi è fermo si dichiara fermo, o terrebbe il posto a quello nuovo.
-        $active = $db->prepare("SELECT * FROM jobs WHERE type = :t AND study_id IS :s AND status IN ('queued', 'running')");
-        $active->execute([':t' => $type, ':s' => $studyId]);
-        array_map([self::class, 'checkAlive'], $active->fetchAll());
+        self::checkActive();
 
-        $db->exec('BEGIN IMMEDIATE');
-        try {
-            $active->execute([':t' => $type, ':s' => $studyId]);
+        return Database::atomic(function () use ($type, $studyId, $params): array {
+            $db = Database::get();
+            $active = $db->query("SELECT * FROM jobs WHERE status IN ('queued', 'running')")->fetchAll();
             $same = self::identity($params);
-            foreach ($active->fetchAll() as $row) {
-                if (self::identity(json_decode($row['params_json'], true) ?: []) === $same) {
-                    $db->exec('COMMIT');
+            foreach ($active as $row) {
+                if ($row['type'] === $type && ($row['study_id'] === null ? null : (int) $row['study_id']) === $studyId
+                    && self::identity(json_decode($row['params_json'], true) ?: []) === $same) {
                     return [(int) $row['id'], true];
                 }
+            }
+            if (count($active) >= self::MAX_ACTIVE) {
+                throw new JobQueueFull('Ci sono già ' . count($active) . ' lavori in corso o in coda: aspetta che ne finisca qualcuno, o annullane.');
             }
             // Il processo del lavoro non ha una sessione: chi lo ha chiesto va nel
             // registro di custodia (vedi Custody::actor).
             $params['_actor'] = Custody::actor();
             $db->prepare('INSERT INTO jobs (type, study_id, params_json, message) VALUES (:t, :s, :p, :m)')
                 ->execute([':t' => $type, ':s' => $studyId, ':p' => json_encode($params), ':m' => 'In coda…']);
-            $id = (int) $db->lastInsertId();
-            $db->exec('COMMIT');
-            return [$id, false];
-        } catch (Throwable $e) {
-            if ($db->inTransaction()) {
-                $db->exec('ROLLBACK');
-            }
-            throw $e;
-        }
+            return [(int) $db->lastInsertId(), false];
+        });
+    }
+
+    /** Segna come interrotti i lavori non finiti che non hanno più un processo. */
+    private static function checkActive(): void
+    {
+        array_map([self::class, 'checkAlive'], Database::get()->query("SELECT * FROM jobs WHERE status IN ('queued', 'running')")->fetchAll());
     }
 
     /** I parametri che distinguono un lavoro da un altro, in un ordine fisso. */
@@ -122,18 +131,24 @@ final class Job
         if (!$row || !in_array($row['status'], ['queued', 'running'], true)) {
             return false;
         }
-        if ($row['status'] === 'running') {
-            $pid = (int) $row['pid'];
-            if (!$pid) {
-                return false; // eseguito dentro una richiesta: non c'è un processo da fermare
+        $stop = Database::get()->prepare("UPDATE jobs SET status = 'error', error = 'Annullato.', message = 'Annullato.', finished_at = datetime('now') WHERE id = :id AND status = :st");
+        if ($row['status'] === 'queued') {
+            // Il suo processo, se aspetta il turno, se ne accorge ed esce.
+            $stop->execute([':id' => $id, ':st' => 'queued']);
+            if ($stop->rowCount() === 1) {
+                return true;
             }
-            if (self::processAlive($pid, $id) && !self::kill($pid)) {
-                return false;
-            }
+            $row = self::row($id); // è partito proprio adesso
         }
-        $stmt = Database::get()->prepare("UPDATE jobs SET status = 'error', error = 'Annullato.', message = 'Annullato.', finished_at = datetime('now') WHERE id = :id AND status IN ('queued', 'running')");
-        $stmt->execute([':id' => $id]);
-        return $stmt->rowCount() === 1;
+        $pid = (int) ($row['pid'] ?? 0);
+        if (!$pid) {
+            return false; // eseguito dentro una richiesta: non c'è un processo da fermare
+        }
+        if (self::processAlive($pid, $id) && !self::kill($pid)) {
+            return false;
+        }
+        $stop->execute([':id' => $id, ':st' => 'running']);
+        return $stop->rowCount() === 1;
     }
 
     /** Ferma il processo di un lavoro: con setsid guida un gruppo tutto suo, e si ferma quello. */
@@ -210,17 +225,62 @@ final class Job
         return '/dev/null';
     }
 
+    /** Quanti lavori possono girare insieme (max_jobs in config.php). */
+    private static function maxRunning(): int
+    {
+        return max(1, (int) (Config::get()['max_jobs'] ?? self::MAX_RUNNING));
+    }
+
+    /**
+     * Prende in carico un lavoro in coda, se c'è un posto libero e nessuno
+     * aspetta da prima. Un'istruzione sola: un lavoro parte una volta sola, e
+     * due processi insieme non prendono lo stesso posto.
+     * @param int|null $max posti in tutto, null per non aspettare nessuno
+     */
+    private static function take(int $id, ?int $pid, ?int $max): bool
+    {
+        $turn = $max === null ? '' : " AND (SELECT COUNT(*) FROM jobs WHERE status = 'running') < $max
+            AND NOT EXISTS (SELECT 1 FROM jobs WHERE status = 'queued' AND pid IS NOT NULL AND id < :id)";
+        $stmt = Database::get()->prepare("UPDATE jobs SET status = 'running', pid = :pid, started_at = datetime('now'), progress_at = datetime('now'), message = 'Avvio…'
+            WHERE id = :id AND status = 'queued'$turn");
+        $stmt->execute([':pid' => $pid, ':id' => $id]);
+        return $stmt->rowCount() === 1;
+    }
+
+    /**
+     * Aspetta il turno del lavoro $id e lo prende in carico. Il PID si scrive
+     * subito: distingue chi aspetta da chi non è mai partito (vedi checkAlive).
+     * @return bool false se nel frattempo è stato annullato, o preso da un altro
+     */
+    private static function waitTurn(int $id, int $pid): bool
+    {
+        $max = self::maxRunning();
+        $db = Database::get();
+        $wait = $db->prepare("UPDATE jobs SET pid = :pid, message = :m WHERE id = :id AND status = 'queued'");
+        $wait->execute([':pid' => $pid, ':m' => 'In coda…', ':id' => $id]);
+        for ($first = true; !self::take($id, $pid, $max); $first = false) {
+            if ((self::row($id)['status'] ?? '') !== 'queued') {
+                return false;
+            }
+            if ($first) {
+                $wait->execute([':pid' => $pid, ':m' => $max === 1 ? 'In coda: parte quando finisce il lavoro in corso.' : "In coda: parte appena si libera uno dei $max posti.", ':id' => $id]);
+            }
+            // Chi occupa un posto senza più un processo va tolto da qui: nessuno
+            // potrebbe avere la pagina aperta.
+            self::checkActive();
+            usleep(self::TURN_CHECK_US);
+        }
+        return true;
+    }
+
     /** Esegue un lavoro in coda (dal processo di cli/run_job.php). */
     public static function execute(int $id): void
     {
         $db = Database::get();
-        // Presa in carico atomica: un lavoro parte una volta sola.
-        $stmt = $db->prepare("UPDATE jobs SET status = 'running', pid = :pid, started_at = datetime('now'), progress_at = datetime('now'), message = :m WHERE id = :id AND status = 'queued'");
         // Il PID solo per il processo dedicato: eseguito dentro la richiesta
         // (ripiego) il processo è quello del webserver, che non va confuso
         // con un lavoro (vedi processAlive); vale allora solo MAX_SILENCE.
-        $stmt->execute([':pid' => PHP_SAPI === 'cli' ? getmypid() : null, ':m' => 'Avvio…', ':id' => $id]);
-        if ($stmt->rowCount() !== 1) {
+        if (!(PHP_SAPI === 'cli' ? self::waitTurn($id, getmypid()) : self::take($id, null, null))) {
             return;
         }
         $job = self::decode(self::row($id));
@@ -305,22 +365,25 @@ final class Job
      * riavviato, processo interrotto) non finirebbe mai: va segnato come
      * interrotto. Così anche un lavoro che non avanza da oltre MAX_SILENCE
      * secondi — dopo averne fermato il processo, o potrebbe ancora salvare
-     * qualcosa — e uno rimasto in coda per oltre due minuti (processo mai
-     * partito).
+     * qualcosa — e uno in coda da oltre due minuti senza un processo che
+     * aspetti il turno (mai partito).
      */
     private static function checkAlive(array $row): array
     {
+        if (!in_array($row['status'], ['queued', 'running'], true)) {
+            return $row; // finito: il suo processo non c'è più, com'è giusto
+        }
         $error = null;
-        if ($row['status'] === 'running') {
-            if (!empty($row['pid']) && !self::processAlive((int) $row['pid'], (int) $row['id'])) {
-                $error = 'Lavoro interrotto (processo terminato prima della fine): riprova.';
-            } elseif (($last = $row['progress_at'] ?? $row['started_at']) && strtotime($last . ' UTC') < time() - ($max = self::MAX_SILENCE_OF[$row['type']] ?? self::MAX_SILENCE)) {
+        if (!empty($row['pid']) && !self::processAlive((int) $row['pid'], (int) $row['id'])) {
+            $error = 'Lavoro interrotto (processo terminato prima della fine): riprova.';
+        } elseif ($row['status'] === 'running') {
+            if (($last = $row['progress_at'] ?? $row['started_at']) && strtotime($last . ' UTC') < time() - ($max = self::MAX_SILENCE_OF[$row['type']] ?? self::MAX_SILENCE)) {
                 $error = 'Lavoro interrotto: fermo da oltre ' . intdiv($max, 60) . ' minuti. Riprova.';
                 if (!empty($row['pid'])) {
                     self::kill((int) $row['pid']);
                 }
             }
-        } elseif ($row['status'] === 'queued' && strtotime($row['created_at'] . ' UTC') < time() - 120) {
+        } elseif ($row['status'] === 'queued' && empty($row['pid']) && strtotime($row['created_at'] . ' UTC') < time() - 120) {
             $error = 'Lavoro mai partito: riprova.';
         }
         if ($error === null) {

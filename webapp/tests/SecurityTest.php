@@ -274,3 +274,35 @@ test('miniature: ridotte, in cache, e originale quando non serve', function () {
     assert_same(null, Thumbnail::for(Config::storageRoot() . '/raw/rotta.jpg'));
     array_map('unlink', [$full, $small, Config::storageRoot() . '/raw/rotta.jpg']);
 });
+
+test('in chiaro da un altro computer: si passa da HTTPS solo se il sito ne ha uno', function () {
+    $before = $_SERVER;
+    $url = 'https://esempio.org/orbitaleye/';
+    try {
+        unset($_SERVER['HTTPS'], $_SERVER['SERVER_PORT']);
+        $lan = ['REMOTE_ADDR' => '192.168.1.20'];
+        assert_same(true, Security::mustUseHttps($lan, $url));
+        assert_same([false, false, false], [Security::mustUseHttps($lan, null), Security::mustUseHttps($lan, ''), Security::mustUseHttps($lan, 'http://esempio.org/')]);
+        assert_same([false, false], [Security::mustUseHttps(['REMOTE_ADDR' => '127.0.0.1'], $url), Security::mustUseHttps(['REMOTE_ADDR' => '::1'], $url)], 'sonde e proxy locali');
+        $_SERVER['HTTPS'] = 'on';
+        assert_same(false, Security::mustUseHttps($lan, $url));
+    } finally {
+        $_SERVER = $before;
+    }
+});
+
+test('HSTS: solo se richiesto, e solo in HTTPS', function () {
+    $before = [$_SERVER, Config::get()];
+    try {
+        unset($_SERVER['SERVER_PORT']);
+        $_SERVER['HTTPS'] = 'on';
+        assert_true(!isset(Security::headers()['Strict-Transport-Security']), 'riguarda tutto il dominio: non si attiva da solo');
+        Config::set(['hsts_max_age' => 86400] + $before[1]);
+        assert_same('max-age=86400', Security::headers()['Strict-Transport-Security']);
+        unset($_SERVER['HTTPS']);
+        assert_true(!isset(Security::headers()['Strict-Transport-Security']));
+    } finally {
+        $_SERVER = $before[0];
+        Config::set($before[1]);
+    }
+});

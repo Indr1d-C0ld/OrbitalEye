@@ -169,7 +169,7 @@ final class IntelReport
     public static function delete(int $id): void
     {
         $files = array_column(self::issues($id), 'paths');
-        Custody::atomic(function () use ($id) {
+        Database::atomic(function () use ($id) {
             self::recordDeletion('r.id', $id);
             Database::get()->prepare('DELETE FROM reports WHERE id = :id')->execute([':id' => $id]);
         });
@@ -220,7 +220,7 @@ final class IntelReport
         $db = Database::get();
         $stmt = $db->prepare("SELECT sha256 FROM custody_log WHERE id = :id AND event = 'issued'");
         $stmt->execute([':id' => $issue['log_id']]);
-        $logged = (string) $stmt->fetchColumn();
+        $logged = (string) ($stmt->fetchAll(PDO::FETCH_COLUMN)[0] ?? '');
         $fp = Custody::fingerprint($issue['paths']['html']);
         $result = $fp === null ? 'missing' : (hash_equals($logged, $fp['sha256']) && hash_equals($logged, $issue['sha256']) ? 'ok' : 'altered');
         $db->prepare("UPDATE report_issues SET checked_at = datetime('now'), check_result = :r WHERE id = :id")->execute([':r' => $result, ':id' => $issue['id']]);
@@ -268,7 +268,7 @@ final class IntelReport
             ReportDocument::write($file, $report, $number);
             fclose($file);
             $fp = Custody::fingerprint($paths['html']) ?? throw new RuntimeException('Il file del rapporto non si può rileggere.');
-            Custody::atomic(function () use ($id, $number, $fp, $paths, $report) {
+            Database::atomic(function () use ($id, $number, $fp, $paths, $report) {
                 $log = Custody::log('issued', ['study_id' => $report['study_id'], 'subject' => $report['title'], 'sha256' => $fp['sha256'], 'size_bytes' => $fp['size_bytes'], 'detail' => "Edizione $number, {$report['content']['tlp']}"]);
                 Database::get()->prepare('INSERT INTO report_issues (report_id, number, issued_by, sha256, bytes, paths_json, log_id) VALUES (:r, :n, :u, :h, :b, :p, :l)')
                     ->execute([':r' => $id, ':n' => $number, ':u' => Custody::actor(), ':h' => $fp['sha256'], ':b' => $fp['size_bytes'], ':p' => json_encode($paths), ':l' => $log]);

@@ -34,7 +34,7 @@ try {
         $id = (int) ($body['id'] ?? 0);
         $stmt = Database::get()->prepare('SELECT capture_id FROM detection_reviews WHERE id = :id');
         $stmt->execute([':id' => $id]);
-        $captureId = (int) $stmt->fetchColumn();
+        $captureId = (int) ($stmt->fetchAll(PDO::FETCH_COLUMN)[0] ?? 0);
         if (!$captureId) {
             respond_json(['error' => 'Verifica non trovata'], 404);
         }

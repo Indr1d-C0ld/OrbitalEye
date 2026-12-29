@@ -150,3 +150,13 @@ test('verifica: il tipo solo nell\'ambito della classe (niente "C-17" per una na
     assert_true(in_array('CH-47 Chinook', $byClass['helicopter'], true) && !in_array('CH-47 Chinook', $byClass['plane'], true));
 });
 
+
+test('punti di controllo: salvarli di nuovo li sostituisce, in un passo solo', function () {
+    $a = dq_capture();
+    $b = dq_capture();
+    ManualControlPoints::save($a, $b, [[1, 2, 3, 4]]);
+    ManualControlPoints::save($a, $b, [[5, 6, 7, 8], [9, 9, 9, 9]]);
+    assert_same([[5, 6, 7, 8], [9, 9, 9, 9]], ManualControlPoints::getPoints($a, $b));
+    $rows = Database::get()->query("SELECT COUNT(*) FROM manual_control_points WHERE capture_a_id = $a AND capture_b_id = $b")->fetchAll(PDO::FETCH_COLUMN);
+    assert_same([1], $rows);
+});

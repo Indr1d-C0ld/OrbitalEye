@@ -64,27 +64,21 @@ final class Detection
     /** @param array|null $embeddings vettori della libreria visiva per numero d'oggetto (vedi VisualLibrary) */
     public static function save(int $captureId, int $studyId, string $model, float $confidence, bool $smallObjects, ?float $mpp, array $result, array $counts, ?array $embeddings = null): int
     {
-        $db = Database::get();
-        $db->beginTransaction();
-        try {
+        $row = [
+            ':c' => $captureId, ':s' => $studyId, ':m' => $model, ':conf' => $confidence,
+            ':small' => $smallObjects ? 1 : 0, ':mpp' => $mpp,
+            ':r' => json_encode($result), ':counts' => json_encode($counts),
+            ':emb' => $embeddings ? json_encode($embeddings) : null,
+        ];
+        return Database::atomic(function () use ($captureId, $row): int {
+            $db = Database::get();
             $db->prepare('DELETE FROM detections WHERE capture_id = :c')->execute([':c' => $captureId]);
-            $stmt = $db->prepare(
+            $db->prepare(
                 'INSERT INTO detections (capture_id, study_id, model, confidence, small_objects, mpp, result_json, counts_json, embeddings_json)
                  VALUES (:c, :s, :m, :conf, :small, :mpp, :r, :counts, :emb)'
-            );
-            $stmt->execute([
-                ':c' => $captureId, ':s' => $studyId, ':m' => $model, ':conf' => $confidence,
-                ':small' => $smallObjects ? 1 : 0, ':mpp' => $mpp,
-                ':r' => json_encode($result), ':counts' => json_encode($counts),
-                ':emb' => $embeddings ? json_encode($embeddings) : null,
-            ]);
-            $id = (int) $db->lastInsertId();
-            $db->commit();
-            return $id;
-        } catch (Throwable $e) {
-            $db->rollBack();
-            throw $e;
-        }
+            )->execute($row);
+            return (int) $db->lastInsertId();
+        });
     }
 
     public static function forCapture(int $captureId): ?array

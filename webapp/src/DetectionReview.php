@@ -112,8 +112,6 @@ final class DetectionReview
         [$cx, $cy, $radius] = self::circle($polygon);
         $source = ($data['source'] ?? 'detection') === 'manual' ? 'manual' : 'detection';
 
-        $existing = self::near($captureId, $cx, $cy, $radius);
-        $db = Database::get();
         $values = [
             ':v' => $verdict,
             ':c' => $verdict === 'confirmed' ? $class : null,
@@ -122,19 +120,26 @@ final class DetectionReview
             ':p' => json_encode($polygon),
             ':s' => $source,
         ];
-        if ($existing) {
-            $db->prepare("UPDATE detection_reviews SET verdict = :v, class = :c, type_name = :t, center_x = :x, center_y = :y, radius = :r,
-                    polygon_json = :p, source = :s, updated_at = datetime('now') WHERE id = :id")
-                ->execute($values + [':id' => $existing['id']]);
-            $id = (int) $existing['id'];
-        } else {
-            $db->prepare('INSERT INTO detection_reviews (capture_id, study_id, verdict, class, type_name, center_x, center_y, radius, polygon_json, source)
-                    VALUES (:cap, :st, :v, :c, :t, :x, :y, :r, :p, :s)')
-                ->execute($values + [':cap' => $captureId, ':st' => (int) $capture['study_id']]);
-            $id = (int) $db->lastInsertId();
-        }
-        self::refreshEmbeddings($captureId);
-        return $id;
+        // "Stesso oggetto" è una vicinanza, non un'uguaglianza: nessun vincolo
+        // del database la esprime. Ricerca e scrittura vanno insieme, o due
+        // richieste contemporanee lascerebbero due verifiche dello stesso oggetto.
+        return Database::atomic(function () use ($captureId, $capture, $cx, $cy, $radius, $values): int {
+            $db = Database::get();
+            $existing = self::near($captureId, $cx, $cy, $radius);
+            if ($existing) {
+                $db->prepare("UPDATE detection_reviews SET verdict = :v, class = :c, type_name = :t, center_x = :x, center_y = :y, radius = :r,
+                        polygon_json = :p, source = :s, updated_at = datetime('now') WHERE id = :id")
+                    ->execute($values + [':id' => $existing['id']]);
+                $id = (int) $existing['id'];
+            } else {
+                $db->prepare('INSERT INTO detection_reviews (capture_id, study_id, verdict, class, type_name, center_x, center_y, radius, polygon_json, source)
+                        VALUES (:cap, :st, :v, :c, :t, :x, :y, :r, :p, :s)')
+                    ->execute($values + [':cap' => $captureId, ':st' => (int) $capture['study_id']]);
+                $id = (int) $db->lastInsertId();
+            }
+            self::refreshEmbeddings($captureId);
+            return $id;
+        });
     }
 
     /**

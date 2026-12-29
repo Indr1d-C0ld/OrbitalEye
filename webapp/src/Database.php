@@ -3,6 +3,7 @@
 final class Database
 {
     private static ?PDO $pdo = null;
+    private static bool $atomic = false;
 
     public static function get(): PDO
     {
@@ -22,6 +23,7 @@ final class Database
             $pdo->setAttribute(PDO::ATTR_ERRMODE, PDO::ERRMODE_EXCEPTION);
             $pdo->setAttribute(PDO::ATTR_DEFAULT_FETCH_MODE, PDO::FETCH_ASSOC);
             $pdo->exec('PRAGMA foreign_keys = ON;');
+            self::useWal($pdo, ($config['db_wal'] ?? true) !== false);
 
             self::$pdo = $pdo;
 
@@ -34,6 +36,65 @@ final class Database
         }
 
         return self::$pdo;
+    }
+
+    /**
+     * Registro WAL: chi legge non aspetta chi scrive. Pagine, lavori e cron
+     * scrivono insieme, e con il registro di prima una lettura poteva restare
+     * ferma quasi un secondo. L'impostazione resta nel file: si cambia una
+     * volta sola, e solo se nessun altro lo sta usando (altrimenti alla
+     * prossima richiesta). Non può stare in una migrazione: SQLite non la
+     * cambia dentro una transazione.
+     *
+     * In cambio, chi ha una lettura a metà non può scrivere se nel frattempo
+     * ha scritto un altro: "database is locked", subito, senza attesa. Una
+     * lettura di una riga sola va quindi chiusa (closeCursor, fetchAll) prima
+     * di scrivere, e un controllo seguito da una scrittura va in atomic().
+     */
+    private static function useWal(PDO $pdo, bool $wanted): void
+    {
+        $mode = $pdo->query('PRAGMA journal_mode')->fetchAll(PDO::FETCH_COLUMN)[0] ?? '';
+        if (($mode === 'wal') === $wanted) {
+            return;
+        }
+        $wait = $pdo->query('PRAGMA busy_timeout')->fetchAll(PDO::FETCH_COLUMN)[0] ?? 60000;
+        try {
+            $pdo->exec('PRAGMA busy_timeout = 200');
+            $pdo->query('PRAGMA journal_mode = ' . ($wanted ? 'WAL' : 'DELETE'))->fetchAll();
+        } catch (PDOException $e) {
+            // Occupato: il database funziona comunque, com'era.
+        } finally {
+            $pdo->exec('PRAGMA busy_timeout = ' . (int) $wait);
+        }
+    }
+
+    /**
+     * Tutto o niente, con il lock di scrittura preso subito: ciò che $work
+     * legge resta vero finché non ha scritto. Dentro un'altra transazione ne
+     * fa parte.
+     */
+    public static function atomic(callable $work): mixed
+    {
+        $db = self::get();
+        if (self::$atomic || $db->inTransaction()) {
+            return $work();
+        }
+        $db->exec('BEGIN IMMEDIATE');
+        self::$atomic = true;
+        try {
+            $result = $work();
+            $db->exec('COMMIT');
+            return $result;
+        } catch (Throwable $e) {
+            try {
+                $db->exec('ROLLBACK');
+            } catch (Throwable $ignored) {
+                // SQLite l'ha già annullata da sé (disco pieno)
+            }
+            throw $e;
+        } finally {
+            self::$atomic = false;
+        }
     }
 
     private static function applySchema(): void
@@ -61,7 +122,7 @@ final class Database
 
         try {
             $stmt = self::$pdo->query("SELECT value FROM app_settings WHERE key = '_schema_fingerprint'");
-            if ($stmt && $stmt->fetchColumn() === $fingerprint) {
+            if ($stmt->fetchAll(PDO::FETCH_COLUMN) === [$fingerprint]) {
                 return; // schema già allineato a questa versione del file
             }
         } catch (PDOException $e) {
@@ -113,7 +174,7 @@ final class Database
             try {
                 $check = self::$pdo->prepare('SELECT 1 FROM schema_migrations WHERE version = :v');
                 $check->execute([':v' => $version]);
-                if (!$check->fetchColumn()) {
+                if (!$check->fetchAll()) {
                     self::$pdo->exec((string) file_get_contents($dir . $version . '.sql'));
                     self::$pdo->prepare('INSERT INTO schema_migrations (version) VALUES (:v)')->execute([':v' => $version]);
                 }

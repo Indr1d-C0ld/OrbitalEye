@@ -37,9 +37,12 @@ jobs:
         with:
           python-version: '3.13'
           cache: pip
-          cache-dependency-path: python-service/requirements.txt
+          cache-dependency-path: python-service/requirements.lock
       - name: Dipendenze
-        run: pip install -r python-service/requirements.txt
+        run: pip install --require-hashes -r python-service/requirements.lock
+      # Senza rete: riesce solo se il blocco delle versioni soddisfa già tutto.
+      - name: requirements.lock in pari con requirements.txt
+        run: pip install --no-index -r python-service/requirements.txt && pip check
       - name: Test
         working-directory: python-service
         run: python -m unittest discover -s tests -t . -v

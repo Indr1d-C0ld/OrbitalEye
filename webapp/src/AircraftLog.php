@@ -48,11 +48,10 @@ final class AircraftLog
         $seen = $db->prepare('SELECT COUNT(*) FROM aircraft_sightings WHERE study_id = :s AND date = :d');
         $count = function () use ($seen, $studyId, $now): int {
             $seen->execute([':s' => $studyId, ':d' => substr($now, 0, 10)]);
-            return (int) $seen->fetchColumn();
+            return (int) $seen->fetchAll(PDO::FETCH_COLUMN)[0];
         };
-        $before = $count();
-        $db->beginTransaction();
-        try {
+        return Database::atomic(function () use ($count, $upsert, $aircraft, $studyId, $now): int {
+            $before = $count();
             foreach ($aircraft as $a) {
                 $upsert->execute([
                     ':s' => $studyId, ':d' => substr($now, 0, 10), ':h' => $a['hex'], ':t' => $now, ':c' => $a['callsign'], ':r' => $a['registration'],
@@ -60,12 +59,8 @@ final class AircraftLog
                     ':a' => $a['altitude_m'], ':la' => $a['lat'], ':lo' => $a['lon'],
                 ]);
             }
-            $db->commit();
-        } catch (Throwable $e) {
-            $db->rollBack();
-            throw $e;
-        }
-        return $count() - $before;
+            return $count() - $before;
+        });
     }
 
     /** Righe del registro, dalle più recenti; con $militaryFirst, prima i militari di tutto il periodo. */

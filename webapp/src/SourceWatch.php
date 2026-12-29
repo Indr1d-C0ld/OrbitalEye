@@ -37,12 +37,11 @@ final class SourceWatch
             throw new InvalidArgumentException('Fonte non valida');
         }
         [$name, $bbox] = StudyArea::pick($study, $area, $marginM);
-        $db = Database::get();
-        $db->exec('BEGIN IMMEDIATE');
-        try {
+        Database::atomic(function () use ($kind, $study, $name, $bbox): void {
+            $db = Database::get();
             $stmt = $db->prepare('SELECT COUNT(*) FROM source_watches WHERE kind = :k AND study_id != :s');
             $stmt->execute([':k' => $kind, ':s' => (int) $study['id']]);
-            if ((int) $stmt->fetchColumn() >= self::KINDS[$kind][2]) {
+            if ((int) $stmt->fetchAll(PDO::FETCH_COLUMN)[0] >= self::KINDS[$kind][2]) {
                 throw new InvalidArgumentException(self::KINDS[$kind][0] . ': si possono sorvegliare al massimo ' . self::KINDS[$kind][2]
                     . ' studi insieme, per non pesare sul servizio gratuito da cui vengono i dati. Fermane uno.');
             }
@@ -50,13 +49,7 @@ final class SourceWatch
                 ON CONFLICT (study_id, kind) DO UPDATE SET area_name = excluded.area_name, bbox_json = excluded.bbox_json, next_run_at = excluded.next_run_at,
                     last_ok_at = CASE WHEN bbox_json = excluded.bbox_json THEN last_ok_at END, fail_count = 0, last_error = NULL')
                 ->execute([':s' => (int) $study['id'], ':k' => $kind, ':n' => $name, ':b' => json_encode($bbox)]);
-            $db->exec('COMMIT');
-        } catch (Throwable $e) {
-            if ($db->inTransaction()) {
-                $db->exec('ROLLBACK');
-            }
-            throw $e;
-        }
+        });
         return self::find((int) $study['id'], $kind);
     }
 

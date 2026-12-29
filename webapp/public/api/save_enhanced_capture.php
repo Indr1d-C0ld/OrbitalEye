@@ -22,13 +22,6 @@ if (!is_file($full)) {
     respond_json(['error' => 'File di anteprima non trovato (potrebbe essere scaduto: riapplica i filtri)'], 404);
 }
 
-// Un doppio clic su "salva" creava due riprese dello stesso file.
-$saved = Database::get()->prepare('SELECT id FROM captures WHERE relative_path = :p AND study_id = :s ORDER BY id LIMIT 1');
-$saved->execute([':p' => $relativePath, ':s' => (int) $sourceCapture['study_id']]);
-if ($existingId = (int) $saved->fetchColumn()) {
-    respond_json(['id' => $existingId, 'relative_path' => $relativePath, 'url' => storage_url($relativePath), 'existing' => true]);
-}
-
 // Eredita la scala reale (metri/pixel) dalla ripresa sorgente: né i filtri
 // di enhancing né gli indici spettrali (NDVI/NDWI/falso colore IR, unico
 // altro chiamante di questo endpoint) ridimensionano l'immagine. Senza
@@ -47,19 +40,24 @@ $savedMeta += Capture::geoMetaForDerived($sourceCapture);
 // della sorgente fossero errate l'errore si propagherebbe alla copia.
 $producedSize = @getimagesize(Config::storageRoot() . '/' . $relativePath);
 
-$newId = Capture::create(
-    (int) $sourceCapture['study_id'],
-    trim($body['label'] ?? '') ?: ('Enhanced: ' . ($sourceCapture['label'] ?? $sourceCapture['id'])),
-    'processed',
-    $sourceCapture['capture_date'],
-    $relativePath,
-    $producedSize[0] ?? $sourceCapture['width'],
-    $producedSize[1] ?? $sourceCapture['height'],
-    $savedMeta
-);
+// Un doppio clic su "salva" creava due riprese dello stesso file: la seconda
+// richiesta aspetta la prima e ne rende la ripresa.
+[$id, $existing] = Database::atomic(function () use ($body, $sourceCapture, $relativePath, $producedSize, $savedMeta): array {
+    $saved = Database::get()->prepare('SELECT id FROM captures WHERE relative_path = :p AND study_id = :s ORDER BY id LIMIT 1');
+    $saved->execute([':p' => $relativePath, ':s' => (int) $sourceCapture['study_id']]);
+    if ($found = (int) $saved->fetchColumn()) {
+        return [$found, true];
+    }
+    return [Capture::create(
+        (int) $sourceCapture['study_id'],
+        trim($body['label'] ?? '') ?: ('Enhanced: ' . ($sourceCapture['label'] ?? $sourceCapture['id'])),
+        'processed',
+        $sourceCapture['capture_date'],
+        $relativePath,
+        $producedSize[0] ?? $sourceCapture['width'],
+        $producedSize[1] ?? $sourceCapture['height'],
+        $savedMeta
+    ), false];
+});
 
-respond_json([
-    'id' => $newId,
-    'relative_path' => $relativePath,
-    'url' => storage_url($relativePath),
-]);
+respond_json(['id' => $id, 'relative_path' => $relativePath, 'url' => storage_url($relativePath)] + ($existing ? ['existing' => true] : []));
