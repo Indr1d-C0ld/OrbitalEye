@@ -3,12 +3,14 @@ punti di calore, navi dal radar; archivio storico e animazioni."""
 import threading
 import time
 from datetime import date, datetime, timedelta, timezone
+from typing import Annotated
 
 import cv2
 from fastapi import APIRouter, Depends, HTTPException
-from pydantic import BaseModel, Field, field_validator
+from pydantic import Field, field_validator
 
 from ..config import settings
+from ..contract import EngineRequest, one_of
 from ..core import aircraft, animation, archive, hotspots, open_sources, orbits, radar_damage, ships
 from ..core.sentinelhub_client import SentinelHubError
 from ..core.utils import load_image_with_mask, new_id, safe_storage_path, save_image
@@ -30,7 +32,7 @@ def _date(v: str) -> str:
     return date.fromisoformat(v).isoformat()
 
 
-class Area(BaseModel):
+class Area(EngineRequest):
     bbox: list[float] = Field(..., min_length=4, max_length=4)
     _check = field_validator("bbox")(lambda cls, b: _bbox(b))
 
@@ -46,13 +48,13 @@ class _Busy:
         _heavy.release()
 
 
-class PassesRequest(BaseModel):
+class PassesRequest(EngineRequest):
     lon: float = Field(..., ge=-180, le=180)
     lat: float = Field(..., ge=-85, le=85)
     # Giorni da oggi: negativi per i passaggi già avvenuti.
     start_day: float = Field(0, ge=-7, le=7)
     days: float = Field(7, gt=0, le=orbits.MAX_DAYS)
-    groups: list[str] = Field(default=["free"], min_length=1, max_length=3)
+    groups: list[Annotated[str, Field(**one_of(*orbits.GROUPS))]] = Field(default=["free"], min_length=1, max_length=3)
 
     @field_validator("groups")
     @classmethod
@@ -137,7 +139,7 @@ def ships_find(req: ShipsRequest):
 
 
 class ArchiveRequest(Area):
-    source: str
+    source: str = Field(..., **one_of(*archive.SOURCES))
     every: str = Field("year", pattern="^(year|month)$")
     date_from: str
     date_to: str
@@ -179,9 +181,9 @@ def archive_frames(req: ArchiveRequest):
     return {"frames": out, "missing": got["missing"], "errors": got["errors"], "credit": got["credit"]}
 
 
-class Frame(BaseModel):
+class Frame(EngineRequest):
     path: str
-    # Da frazioni dell'immagine a gradi (vedi Capture::affine nel webapp).
+    # Da frazioni dell'immagine a gradi (vedi Geo::affine nel webapp).
     affine: list[float] = Field(..., min_length=6, max_length=6)
     strip: str | None = None
     at: float | None = Field(None, ge=0, le=1)

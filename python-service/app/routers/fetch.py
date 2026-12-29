@@ -3,9 +3,10 @@ from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime
 
 from fastapi import APIRouter, Depends, HTTPException
-from pydantic import BaseModel, Field
+from pydantic import Field
 
 from ..config import settings
+from ..contract import EngineRequest
 from ..core import quota
 from ..core.esri_client import EsriError, fetch_world_imagery
 from ..core.sentinelhub_client import (
@@ -30,7 +31,7 @@ logger = logging.getLogger(__name__)
 router = APIRouter(prefix="/fetch", tags=["fetch"], dependencies=[Depends(require_service_key)])
 
 
-class SentinelHubFetchRequest(BaseModel):
+class SentinelHubFetchRequest(EngineRequest):
     bbox: list[float] = Field(..., min_length=4, max_length=4)
     date_from: str
     date_to: str
@@ -103,7 +104,7 @@ def fetch_sentinelhub(req: SentinelHubFetchRequest):
     }
 
 
-class EsriFetchRequest(BaseModel):
+class EsriFetchRequest(EngineRequest):
     bbox: list[float] = Field(..., min_length=4, max_length=4)
     width: int = 1024
     height: int = 1024
@@ -140,7 +141,7 @@ def fetch_esri(req: EsriFetchRequest):
     }
 
 
-class Sentinel1FetchRequest(BaseModel):
+class Sentinel1FetchRequest(EngineRequest):
     bbox: list[float] = Field(..., min_length=4, max_length=4)
     pass_datetime: str
     width: int = 1024
@@ -169,7 +170,7 @@ def fetch_s1(req: Sentinel1FetchRequest):
     }
 
 
-class WaybackFetchRequest(BaseModel):
+class WaybackFetchRequest(EngineRequest):
     bbox: list[float] = Field(..., min_length=4, max_length=4)
     release: int = Field(..., ge=1)
     width: int = Field(1024, ge=64, le=2500)
@@ -201,7 +202,7 @@ def fetch_esri_wayback(req: WaybackFetchRequest):
     }
 
 
-class TilesFetchRequest(BaseModel):
+class TilesFetchRequest(EngineRequest):
     template: str = Field(..., max_length=2000)
     bbox: list[float] = Field(..., min_length=4, max_length=4)
     # Senza zoom: il più dettagliato che sta nei tetti, entro max_zoom.
@@ -231,7 +232,7 @@ def fetch_tile_source(req: TilesFetchRequest):
     return _store_tile_image(result)
 
 
-class ServiceRequest(BaseModel):
+class ServiceRequest(EngineRequest):
     url: str = Field(..., max_length=2000)
 
 
@@ -245,7 +246,7 @@ def ogc_layers(req: ServiceRequest):
         raise HTTPException(status_code=400, detail=str(e))
 
 
-class TilesImportRequest(BaseModel):
+class TilesImportRequest(EngineRequest):
     relative_path: str
     zoom: int | None = Field(None, ge=0, le=MAX_ZOOM)
 
@@ -268,7 +269,7 @@ def copernicus_usage():
     return quota.usage()
 
 
-class CatalogRequest(BaseModel):
+class CatalogRequest(EngineRequest):
     bbox: list[float] = Field(..., min_length=4, max_length=4)
     date_from: str
     date_to: str

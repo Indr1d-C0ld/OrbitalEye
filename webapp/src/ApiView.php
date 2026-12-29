@@ -113,12 +113,11 @@ final class ApiView
         $info = ImageryAttribution::forCapture($c);
         $geo = Capture::resolveGeoRef($c);
         $mpp = Detection::resolveMpp($c);
-        $meta = self::json($c['meta_json']);
         $pass = null;
         foreach (Capture::chain($c) as [, $m]) {
-            $pass ??= $m['s2_pass'] ?? $m['s1_pass'] ?? null;
+            $pass ??= $m->pass();
         }
-        $affine = Capture::affine($geo);
+        $affine = Geo::affine($geo);
         return [
             'id' => (int) $c['id'],
             'study_id' => (int) $c['study_id'],
@@ -140,7 +139,7 @@ final class ApiView
             // [a, b, c, d, e, f]: lon = a + b·x + c·y, lat = d + e·x + f·y, con x e y in frazioni dell'immagine.
             'affine' => $affine,
             'pass' => $pass ? ['datetime' => $pass['datetime'] ?? null, 'platform' => $pass['platform'] ?? null, 'orbit' => $pass['relative_orbit'] ?? null, 'cloud' => $pass['aoi_cloud'] ?? null] : null,
-            'derived_from' => !empty($meta['source_capture_id']) ? (int) $meta['source_capture_id'] : null,
+            'derived_from' => CaptureMeta::of($c)->sourceId(),
             'counts' => $detection ? (object) $detection['counts'] : null,
             'url' => storage_url($c['relative_path']),
             'thumb' => thumb_url($c['relative_path']),

@@ -34,7 +34,7 @@ final class ImageryAttribution
         $info['acquisition_key'] = self::acquisitionKey($origin);
         // Geometria di vista di una ripresa radar: due riprese Sentinel-1 si
         // confrontano solo a parità di orbita relativa.
-        $s1 = $origin['meta']['s1_pass'] ?? null;
+        $s1 = $origin['meta']->s1Pass();
         $info['view_geometry'] = isset($s1['relative_orbit'])
             ? trim('orbita ' . (int) $s1['relative_orbit'] . ' ' . (['ascending' => 'ascendente', 'descending' => 'discendente'][$s1['orbit_state'] ?? ''] ?? ''))
             : null;
@@ -56,14 +56,14 @@ final class ImageryAttribution
         $meta = $origin['meta'];
         $out = ['source' => '', 'sensor' => null, 'resolution_m' => null, 'acquired' => null,
             'orbit' => null, 'cloud' => null, 'fetched' => null];
-        if (!empty($meta['fetched_at'])) {
-            $out['fetched'] = self::it(substr((string) $meta['fetched_at'], 0, 10));
+        if ($fetched = $meta->fetchedOn()) {
+            $out['fetched'] = self::it($fetched);
         }
         $date = $origin['capture']['capture_date'] ?? null;
         if ($origin['kind'] === 'esri') {
-            $wayback = $meta['wayback']['release_date'] ?? null;
+            $wayback = $meta->wayback()['release_date'] ?? null;
             $out['source'] = $wayback ? 'Esri Wayback (versione del ' . self::it($wayback) . ')' : 'Esri World Imagery';
-            $imagery = $meta['esri_imagery'] ?? null;
+            $imagery = $meta->esriImagery();
             $acq = $imagery['acquisitions'] ?? [];
             if (!$acq) {
                 return $out;
@@ -83,16 +83,17 @@ final class ImageryAttribution
             return $out;
         }
         if ($origin['kind'] === 'sentinel') {
-            $radar = !empty($meta['s1_pass']) || ($origin['capture']['source'] ?? '') === 'sentinel1';
-            $pass = $radar ? ($meta['s1_pass'] ?? null) : ($meta['s2_pass'] ?? null);
+            $radar = $meta->s1Pass() || ($origin['capture']['source'] ?? '') === 'sentinel1';
+            $pass = $radar ? $meta->s1Pass() : $meta->s2Pass();
+            [$from, $to] = $meta->period();
             $out['source'] = 'Copernicus ' . ($radar ? 'Sentinel-1' : 'Sentinel-2');
             $out['sensor'] = ($pass['platform'] ?? ($radar ? 'Sentinel-1' : 'Sentinel-2'))
                 . ($radar ? ' · SAR banda C, VV' : ' · MSI L2A');
             $out['resolution_m'] = 10.0;
             if (!empty($pass['datetime'])) {
                 $out['acquired'] = ImageryCatalog::label($pass['datetime']);
-            } elseif (!$radar && !empty($meta['date_from']) && !empty($meta['date_to']) && $meta['date_from'] !== $meta['date_to']) {
-                $out['acquired'] = 'mosaico ' . self::it($meta['date_from']) . '–' . self::it($meta['date_to']);
+            } elseif (!$radar && $from && $to && $from !== $to) {
+                $out['acquired'] = 'mosaico ' . self::it($from) . '–' . self::it($to);
             } elseif ($date) {
                 $out['acquired'] = self::it($date);
             }
@@ -105,7 +106,7 @@ final class ImageryAttribution
             }
             return $out;
         }
-        $out['source'] = $origin['kind'] === 'custom' ? trim((string) $meta['attribution']) : 'immagine caricata, fonte non indicata';
+        $out['source'] = $origin['kind'] === 'custom' ? trim($meta->attribution()) : 'immagine caricata, fonte non indicata';
         $out['acquired'] = $date ? self::it($date) : null;
         return $out;
     }
@@ -124,15 +125,15 @@ final class ImageryAttribution
             // Tutte le acquisizioni dell'area, non solo la prevalente: con la
             // stessa prevalente ma una parte dell'area aggiornata, le due
             // riprese NON sono la stessa foto.
-            $sig = EsriImageryMetadata::signature($meta['esri_imagery'] ?? null);
+            $sig = EsriImageryMetadata::signature($meta->esriImagery());
             return $sig !== '' ? 'esri:' . $sig : null;
         }
         if ($origin['kind'] === 'sentinel') {
-            if (!empty($meta['s2_pass']['datetime'])) {
-                return 's2:' . $meta['s2_pass']['datetime'];
+            if (!empty($meta->s2Pass()['datetime'])) {
+                return 's2:' . $meta->s2Pass()['datetime'];
             }
-            if (!empty($meta['s1_pass']['datetime'])) {
-                return 's1:' . $meta['s1_pass']['datetime'];
+            if (!empty($meta->s1Pass()['datetime'])) {
+                return 's1:' . $meta->s1Pass()['datetime'];
             }
         }
         return null;
@@ -143,19 +144,20 @@ final class ImageryAttribution
         $meta = $origin['meta'];
 
         if ($origin['kind'] === 'esri') {
-            return self::esri($meta['esri_imagery'] ?? null, $meta['wayback'] ?? null);
+            return self::esri($meta->esriImagery(), $meta->wayback());
         }
         if ($origin['kind'] === 'sentinel') {
-            if (!empty($meta['s1_pass']) || ($origin['capture']['source'] ?? '') === 'sentinel1') {
-                return self::sentinel1($meta['s1_pass'] ?? null, $origin['capture']);
+            if ($meta->s1Pass() || ($origin['capture']['source'] ?? '') === 'sentinel1') {
+                return self::sentinel1($meta->s1Pass(), $origin['capture']);
             }
-            if (!empty($meta['s2_pass']['datetime'])) {
-                return self::sentinel2Pass($meta['s2_pass']);
+            if (!empty($meta->s2Pass()['datetime'])) {
+                return self::sentinel2Pass($meta->s2Pass());
             }
-            return self::sentinel($meta['date_from'] ?? null, $meta['date_to'] ?? null, $origin['capture']);
+            [$from, $to] = $meta->period();
+            return self::sentinel($from, $to, $origin['capture']);
         }
         if ($origin['kind'] === 'custom') {
-            $text = trim((string) $meta['attribution']);
+            $text = trim($meta->attribution());
             $date = $origin['capture']['capture_date'] ?? null;
             return self::result('custom', false, $date,
                 $date ? 'immagine del ' . self::it($date) : '',
@@ -421,16 +423,16 @@ final class ImageryAttribution
     {
         foreach (Capture::chain($capture) as [$c, $meta]) {
             $kind = match (true) {
-                !empty($meta['esri_imagery']) || ($c['source'] ?? '') === 'esri' => 'esri',
+                $meta->esriImagery() || ($c['source'] ?? '') === 'esri' => 'esri',
                 in_array($c['source'] ?? '', ['sentinelhub', 'sentinel1'], true) => 'sentinel',
-                !empty($meta['attribution']) => 'custom',
+                $meta->attribution() !== '' => 'custom',
                 default => null,
             };
             if ($kind) {
                 return ['kind' => $kind, 'meta' => $meta, 'capture' => $c];
             }
         }
-        return ['kind' => 'unknown', 'meta' => [], 'capture' => $capture];
+        return ['kind' => 'unknown', 'meta' => CaptureMeta::from([]), 'capture' => $capture];
     }
 
     private static function result(string $kind, bool $isEsri, ?string $date, string $dateLabel, string $detail,

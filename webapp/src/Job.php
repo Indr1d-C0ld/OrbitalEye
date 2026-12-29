@@ -40,7 +40,7 @@ final class Job
             'damage' => fn(array $p, callable $progress) => DamageMap::run($p, $progress),
             'ships' => fn(array $p, callable $progress) => ShipScan::run($p, $progress),
             'animation' => fn(array $p, callable $progress) => Animation::run($p, $progress),
-            'verify_custody' => fn(array $p, callable $progress) => Custody::verifyAll($p, $progress),
+            'verify_custody' => fn(array $p, callable $progress) => CustodyCheck::verifyAll($p, $progress),
         ];
     }
 

@@ -15,7 +15,7 @@
  * ha allineato le immagini (b_to_a, vedi frac_homography in
  * registration.py), che corregge anche lo scarto fra le georeferenze di
  * fonti diverse (spesso 5-15 m, quanto un'auto). Senza allineamento si
- * ripiega sulle coordinate geografiche (Capture::fracToLonLat). Le due
+ * ripiega sulle coordinate geografiche (Geo::fracToLonLat). Le due
  * riprese possono avere aree, rotazioni e risoluzioni diverse.
  *
  * "Rimasto" vuol dire stesso posto e misure compatibili (vedi radius e
@@ -104,10 +104,10 @@ final class ObjectChange
         // delle immagini se c'è, altrimenti con le coordinate.
         $bToAFn = $bToA
             ? fn(float $x, float $y): array => self::apply3($bToA, $x, $y)
-            : fn(float $x, float $y): array => Capture::lonLatToFrac($geoA, ...Capture::fracToLonLat($geoB, $x, $y));
+            : fn(float $x, float $y): array => Geo::lonLatToFrac($geoA, ...Geo::fracToLonLat($geoB, $x, $y));
         $aToBFn = $aToB
             ? fn(float $x, float $y): array => self::apply3($aToB, $x, $y)
-            : fn(float $x, float $y): array => Capture::lonLatToFrac($geoB, ...Capture::fracToLonLat($geoA, $x, $y));
+            : fn(float $x, float $y): array => Geo::lonLatToFrac($geoB, ...Geo::fracToLonLat($geoA, $x, $y));
         $identity = fn(float $x, float $y): array => [$x, $y];
 
         // Stessa soglia di confidenza per le due riprese: con soglie diverse
@@ -143,7 +143,7 @@ final class ObjectChange
                     || ($a['weak'] && $b['weak'] && !$a['verified'] && !$b['verified'])) {
                     continue;
                 }
-                $dist = GisExport::distanceM($a['lonlat'], $b['lonlat']);
+                $dist = Geo::distanceM($a['lonlat'], $b['lonlat']);
                 if ($dist <= self::radius($a, $b, $mpp, $aligned) && self::sameObject($a, $b, $mpp)) {
                     $pairs[] = [$dist, $i, $j];
                 }
@@ -411,7 +411,7 @@ final class ObjectChange
                 'compatible' => self::atImageBorder($o) && !empty($o['candidates']) ? []
                     : Detection::plausible(is_array($o['candidates'] ?? null) ? $o['candidates'] : []),
                 'n' => $o['n'] ?? null,
-                'lonlat' => Capture::fracToLonLat($geoA, $cx, $cy),
+                'lonlat' => Geo::fracToLonLat($geoA, $cx, $cy),
                 'common' => $ox >= -self::EDGE_MARGIN && $ox <= 1 + self::EDGE_MARGIN && $oy >= -self::EDGE_MARGIN && $oy <= 1 + self::EDGE_MARGIN,
                 'center' => [round($cx, 6), round($cy, 6)],
                 'polygon' => $polygon,
@@ -443,7 +443,7 @@ final class ObjectChange
         foreach ($det['rejected'] ?? [] as $r) {
             if (self::isPoint($r['center'] ?? null)) {
                 [$x, $y] = $toA((float) $r['center'][0], (float) $r['center'][1]);
-                $out[] = ['lonlat' => Capture::fracToLonLat($geoA, $x, $y), 'size_m' => $r['size_m'] ?? null, 'measured' => null, 'type' => null];
+                $out[] = ['lonlat' => Geo::fracToLonLat($geoA, $x, $y), 'size_m' => $r['size_m'] ?? null, 'measured' => null, 'type' => null];
             }
         }
         return $out;
@@ -453,7 +453,7 @@ final class ObjectChange
     {
         foreach ($rejected as $r) {
             // Senza misure non si può dire che sia la stessa cosa.
-            if ($o['size_m'] && $r['size_m'] && GisExport::distanceM($o['lonlat'], $r['lonlat']) <= self::radius($o, $r, $mpp, $aligned) && self::sameObject($o, $r, $mpp)) {
+            if ($o['size_m'] && $r['size_m'] && Geo::distanceM($o['lonlat'], $r['lonlat']) <= self::radius($o, $r, $mpp, $aligned) && self::sameObject($o, $r, $mpp)) {
                 return true;
             }
         }

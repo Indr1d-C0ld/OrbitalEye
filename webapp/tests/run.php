@@ -33,6 +33,11 @@ Config::set([
 
 require __DIR__ . '/OpenReads.php';
 Database::get()->setAttribute(PDO::ATTR_STATEMENT_CLASS, [OpenReads::class, [Database::get()]]);
+require __DIR__ . '/EngineContract.php';
+PythonServiceClient::$onRequest = EngineContract::check(...);
+
+// Gli avvisi del codice stesso (trigger_error) sono errori: in esercizio finiscono solo nel registro.
+set_error_handler(fn(int $no, string $message) => throw new ErrorException($message, 0, $no), E_USER_WARNING);
 
 final class AssertionFailed extends Exception
 {
@@ -98,17 +103,22 @@ foreach ($tests as [$name, $fn, $from]) {
         continue;
     }
     $run++;
-    OpenReads::$found = [];
+    OpenReads::$found = EngineContract::$found = [];
     try {
         $fn();
-        if (OpenReads::$found) {
-            throw new AssertionFailed(implode('; ', array_unique(OpenReads::$found)));
+        if ($wrong = array_merge(OpenReads::$found, EngineContract::$found)) {
+            throw new AssertionFailed(implode('; ', array_unique($wrong)));
         }
         echo "  ok   $name\n";
     } catch (Throwable $e) {
         $failed++;
         echo "  FAIL $name\n       " . get_class($e) . ': ' . $e->getMessage() . "\n";
     }
+}
+if ($only === null && $filter === '' && ($never = EngineContract::neverSent())) {
+    $failed++;
+    $run++;
+    echo '  FAIL richieste al motore che nessun test manda: ' . implode(', ', $never) . "\n";
 }
 echo "\n$run test, " . ($run - $failed) . " superati, $failed falliti\n";
 exec('rm -rf ' . escapeshellarg($tmp));

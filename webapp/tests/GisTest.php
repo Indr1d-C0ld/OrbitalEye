@@ -131,7 +131,7 @@ test('GeoTIFF: in uscita vanno georeferenza esatta e provenienza, mai l\'area de
         assert_same('processed/x.tif', GeoTiff::export($c));
         $tags = (array) $sent['tags'];
         assert_same($c['relative_path'], $sent['relative_path']);
-        [$lon, $lat] = Capture::fracToLonLat(Capture::resolveGeoRef($c), 0.3, 0.8);
+        [$lon, $lat] = Geo::fracToLonLat(Capture::resolveGeoRef($c), 0.3, 0.8);
         [$a, $b, $cc, $d, $e, $f] = $sent['affine'];
         assert_near($lon, $a + $b * 0.3 + $cc * 0.8, 1e-12);
         assert_near($lat, $d + $e * 0.3 + $f * 0.8, 1e-12);
@@ -210,7 +210,7 @@ test('livelli GIS: oggetti con tipo e verifica, posizioni esatte su una ripresa 
     $p = $objects[0]['properties'];
     assert_same(['plane', false], [$p['class'], $p['verified']]);
     $o = VerifiedObjects::forCapture($c)['result']['objects'][0];
-    [$lon, $lat] = Capture::fracToLonLat(Capture::resolveGeoRef($c), $o['polygon'][0][0], $o['polygon'][0][1]);
+    [$lon, $lat] = Geo::fracToLonLat(Capture::resolveGeoRef($c), $o['polygon'][0][0], $o['polygon'][0][1]);
     $hit = array_filter($objects[0]['geometry']['coordinates'][0], fn($q) => abs($q[0] - $lon) < 2e-8 && abs($q[1] - $lat) < 2e-8);
     assert_true((bool) $hit, 'vertice dell\'oggetto nella posizione ruotata');
 });

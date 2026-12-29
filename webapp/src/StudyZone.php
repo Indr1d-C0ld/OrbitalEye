@@ -66,7 +66,7 @@ final class StudyZone
             throw new InvalidArgumentException('Una zona si crea da un rettangolo o da un poligono.');
         }
         $polygon = array_map(function ($p) use ($geo) {
-            [$lon, $lat] = Capture::fracToLonLat($geo, (float) $p[0], (float) $p[1]);
+            [$lon, $lat] = Geo::fracToLonLat($geo, (float) $p[0], (float) $p[1]);
             return [round($lon, 7), round($lat, 7)];
         }, $points);
         $name = trim((string) ($name ?? '')) ?: (trim((string) ($a['label'] ?? '')) ?: 'Zona');
@@ -154,7 +154,7 @@ final class StudyZone
         if (count($poly) < 3) {
             return 'none';
         }
-        $frac = array_map(fn($p) => Capture::lonLatToFrac($geo, (float) $p[0], (float) $p[1]), $poly);
+        $frac = array_map(fn($p) => Geo::lonLatToFrac($geo, (float) $p[0], (float) $p[1]), $poly);
         $e = self::EDGE_EPS;
         $inside = count(array_filter($frac, fn($f) => $f[0] >= -$e && $f[0] <= 1 + $e && $f[1] >= -$e && $f[1] <= 1 + $e));
         if ($inside === count($frac)) {
@@ -218,7 +218,7 @@ final class StudyZone
             if (!isset(Detection::HISTORY_CLASSES[$cls]) || !isset($o['center'][0], $o['center'][1])) {
                 continue;
             }
-            [$lon, $lat] = Capture::fracToLonLat($geo, (float) $o['center'][0], (float) $o['center'][1]);
+            [$lon, $lat] = Geo::fracToLonLat($geo, (float) $o['center'][0], (float) $o['center'][1]);
             foreach ($zones as $z) {
                 if (self::contains($z['polygon'], $lon, $lat)) {
                     $out[$z['id']]['counts'][$cls]++;

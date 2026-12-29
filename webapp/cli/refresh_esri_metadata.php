@@ -30,12 +30,12 @@ foreach ($rows as $c) {
     if ($onlyId && (int) $c['id'] !== $onlyId) {
         continue;
     }
-    $meta = json_decode($c['meta_json'] ?? '', true) ?: [];
-    $isEsriOrigin = $c['source'] === 'esri' || !empty($meta['esri_imagery']);
+    $meta = CaptureMeta::of($c);
+    $isEsriOrigin = $c['source'] === 'esri' || $meta->esriImagery();
     if (!$isEsriOrigin) {
         continue;
     }
-    if (!$onlyId && !isset($opts['all']) && !empty($meta['esri_imagery'])) {
+    if (!$onlyId && !isset($opts['all']) && $meta->esriImagery()) {
         continue;
     }
     $geo = Capture::resolveGeoRef($c);
@@ -53,7 +53,7 @@ foreach ($rows as $c) {
 
     $newLabel = $c['label'];
     if ($c['label'] === null || $c['label'] === '' || preg_match($autoLabel, $c['label'])) {
-        $newLabel = ImageryAttribution::esriCaptureLabel($imagery, $meta['wayback']['release_date'] ?? null);
+        $newLabel = ImageryAttribution::esriCaptureLabel($imagery, $meta->wayback()['release_date'] ?? null);
     }
     $certainty = !isset($imagery['certain']) ? '' : ($imagery['certain']
         ? ' [certa: uguale nelle istantanee ' . implode(' e ', $imagery['bracket']) . ']'

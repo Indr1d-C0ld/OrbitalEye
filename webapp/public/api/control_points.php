@@ -27,20 +27,10 @@ if ($method === 'POST') {
     $captureBId = (int) ($body['capture_b_id'] ?? 0);
     require_capture_pair($captureAId, $captureBId);
 
-    $points = $body['points'] ?? null;
-    if (!is_array($points)) {
-        respond_json(['error' => 'Punti mancanti'], 400);
-    }
-    // Validazione minima: ogni punto deve avere le 4 coordinate numeriche.
-    $clean = [];
-    foreach ($points as $p) {
-        if (!is_array($p) || !isset($p['ax'], $p['ay'], $p['bx'], $p['by'])) {
-            respond_json(['error' => 'Formato punto non valido'], 400);
-        }
-        $clean[] = [
-            'ax' => (float) $p['ax'], 'ay' => (float) $p['ay'],
-            'bx' => (float) $p['bx'], 'by' => (float) $p['by'],
-        ];
+    try {
+        $clean = ManualControlPoints::clean($body['points'] ?? null);
+    } catch (InvalidArgumentException $e) {
+        respond_json(['error' => $e->getMessage()], 400);
     }
 
     ManualControlPoints::save($captureAId, $captureBId, $clean);

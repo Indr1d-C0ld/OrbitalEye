@@ -133,7 +133,7 @@ test('rapporto: un\'edizione ritoccata si scopre, anche con la riga del database
     IntelReport::save($id, ['title' => 'Integro', 'summary' => 'Sintesi']);
     $issue = IntelReport::issue($id);
     $file = Config::storageRoot() . '/' . $issue['paths']['html'];
-    $check = fn() => IntelReport::verifyIssue(IntelReport::findIssue((int) $issue['id']));
+    $check = fn() => ReportIssues::verify(ReportIssues::find((int) $issue['id']));
     assert_same('ok', $check());
     $true = file_get_contents($file);
     file_put_contents($file, str_replace('Sintesi', 'Altro', $true));
@@ -141,7 +141,7 @@ test('rapporto: un\'edizione ritoccata si scopre, anche con la riga del database
     assert_same(['altered', 'altered'], [$check(), $check()]);
     assert_same(1, count(Custody::entries(['study_id' => $s, 'event' => 'altered'])), 'si annota una volta sola');
     assert_true(Custody::problems() >= 1);
-    assert_same(1, Custody::verifyAll(['study_id' => $s])['altered']);
+    assert_same(1, CustodyCheck::verifyAll(['study_id' => $s])['altered']);
     file_put_contents($file, $true);
     Database::get()->prepare('UPDATE report_issues SET sha256 = :h WHERE id = :i')->execute([':h' => $issue['sha256'], ':i' => $issue['id']]);
     assert_same('ok', $check());

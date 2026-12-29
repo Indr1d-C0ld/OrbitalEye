@@ -113,7 +113,7 @@ test('calore: punti vicini sono un luogo solo', function () {
         $root = function (int $i) use (&$parent, &$root): int { return $parent[$i] === $i ? $i : $root($parent[$i]); };
         foreach ($points as $i => $a) {
             foreach (array_slice($points, 0, $i) as $j => $b) {
-                if (GisExport::distanceM([$a['lon'], $a['lat']], [$b['lon'], $b['lat']]) <= 1000) {
+                if (Geo::distanceM([$a['lon'], $a['lat']], [$b['lon'], $b['lat']]) <= 1000) {
                     $parent[$root($i)] = $root($j);
                 }
             }

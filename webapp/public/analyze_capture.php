@@ -18,7 +18,7 @@ if (!$study) {
 // sua sorgente (vedi Detection::resolveMpp). Un'immagine caricata a mano non ne
 // ha una finché l'analista non la calibra: l'area dello studio non dice quale
 // area copra la fotografia.
-$captureMeta = json_decode($capture['meta_json'] ?? '', true);
+$captureMeta = CaptureMeta::of($capture);
 $measureMpp = Detection::resolveMpp($capture);
 // Bbox geografica "grezza" (indipendente dalla risoluzione della scala):
 // serve lato client alla stima altezza da ombra (centro area -> lat/lon).
@@ -29,17 +29,17 @@ $measureMpp = Detection::resolveMpp($capture);
 // le riprese originali caricate a mano, mai per copie o ritagli.
 $geoRef = Capture::resolveGeoRef($capture);
 $geoBbox = $geoRef['bbox'] ?? null;
-$isDerived = is_array($captureMeta) && !empty($captureMeta['source_capture_id']);
+$isDerived = $captureMeta->sourceId() !== null;
 if (!$geoBbox && !$isDerived && !empty($study['bbox_json'])) {
     $geoBbox = array_map('floatval', json_decode($study['bbox_json'], true));
 }
 // Ora del passaggio, anche per le copie e i ritagli di una ripresa Sentinel.
 $passDatetime = null;
 foreach (Capture::chain($capture) as [, $m]) {
-    $passDatetime = $passDatetime ?? $m['s2_pass']['datetime'] ?? $m['s1_pass']['datetime'] ?? null;
+    $passDatetime = $passDatetime ?? $m->s2Pass()['datetime'] ?? $m->s1Pass()['datetime'] ?? null;
 }
-$captureRotation = $geoRef ? (float) $geoRef['rotation'] : (is_array($captureMeta) ? (float) ($captureMeta['rotation'] ?? 0) : 0.0);
-$rotationModel = $geoRef['rotation_model'] ?? (is_array($captureMeta) ? ($captureMeta['rotation_model'] ?? null) : null);
+$captureRotation = $geoRef ? (float) $geoRef['rotation'] : $captureMeta->rotation();
+$rotationModel = $geoRef['rotation_model'] ?? $captureMeta->rotationModel();
 
 // Didascalia di default per la condivisione (Telegram/X): dati generici
 // non sensibili, MAI coordinate esatte — se l'analista le vuole includere
@@ -49,7 +49,7 @@ $rotationModel = $geoRef['rotation_model'] ?? (is_array($captureMeta) ? ($captur
 // dello studio (il luogo) apre la didascalia, la provenienza la chiude;
 // l'analista la completa con ciò che ha identificato.
 $imagery = ImageryAttribution::forCapture($capture);
-$fetchedAt = is_array($captureMeta) && !empty($captureMeta['fetched_at']) ? substr((string) $captureMeta['fetched_at'], 0, 10) : null;
+$fetchedAt = $captureMeta->fetchedOn();
 $provenanceTail = $imagery['caption_line'] !== '' ? "\n" . $imagery['caption_line'] : '';
 $shareDefaultCaption = $study['title'] . ' — OrbitalEye' . $provenanceTail;
 $cropShareDefaultCaption = 'Ritaglio — ' . $study['title'] . ' — OrbitalEye' . $provenanceTail;
@@ -594,7 +594,7 @@ window.ORBITALEYE_ANALYZE = {
   hasGeoRef: <?= $geoRef ? 'true' : 'false' ?>,
   // Da frazioni dell'immagine a gradi, per le coordinate sotto il cursore: solo
   // con una georeferenza propria, mai dal riquadro dello studio.
-  geoAffine: <?= js_json(Capture::affine($geoRef)) ?>,
+  geoAffine: <?= js_json(Geo::affine($geoRef)) ?>,
   // Angolo (gradi) applicato in fase di scaricamento se l'area era stata
   // ruotata (vedi ImageRotateCrop.php): gli assi pixel di questa immagine
   // non sono allineati a lon/lat come al solito, serve per calcolare
@@ -642,6 +642,10 @@ document.getElementById('custody-verify-btn').addEventListener('click', async (e
 <script nonce="<?= Security::nonce() ?>" src="assets/js/geo-bar.js?v=<?= @filemtime(__DIR__ . '/assets/js/geo-bar.js') ?: time() ?>"></script>
 <script nonce="<?= Security::nonce() ?>" src="assets/js/shadow.js?v=<?= @filemtime(__DIR__ . '/assets/js/shadow.js') ?: time() ?>"></script>
 <script nonce="<?= Security::nonce() ?>" src="assets/js/undo.js?v=<?= @filemtime(__DIR__ . '/assets/js/undo.js') ?: time() ?>"></script>
+<script nonce="<?= Security::nonce() ?>" src="assets/js/zoom-pan.js?v=<?= @filemtime(__DIR__ . '/assets/js/zoom-pan.js') ?: time() ?>"></script>
+<script nonce="<?= Security::nonce() ?>" src="assets/js/enhance-steps.js?v=<?= @filemtime(__DIR__ . '/assets/js/enhance-steps.js') ?: time() ?>"></script>
+<script nonce="<?= Security::nonce() ?>" src="assets/js/image-adjust.js?v=<?= @filemtime(__DIR__ . '/assets/js/image-adjust.js') ?: time() ?>"></script>
+<script nonce="<?= Security::nonce() ?>" src="assets/js/measure.js?v=<?= @filemtime(__DIR__ . '/assets/js/measure.js') ?: time() ?>"></script>
 <script nonce="<?= Security::nonce() ?>" src="assets/js/analyze.js?v=<?= @filemtime(__DIR__ . '/assets/js/analyze.js') ?: time() ?>"></script>
 
 <?php require __DIR__ . '/partials/footer.php'; ?>

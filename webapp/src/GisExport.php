@@ -5,7 +5,7 @@
  * GeoJSON (QGIS): impronta delle riprese, annotazioni, misure, oggetti
  * rilevati, zone di conteggio, differenze e oggetti cambiati.
  *
- * Tutto parte dalle frazioni dell'immagine e passa per Capture::fracToLonLat:
+ * Tutto parte dalle frazioni dell'immagine e passa per Geo::fracToLonLat:
  * le posizioni sono esatte anche per le riprese ruotate. I file contengono
  * coordinate: sono esportazioni per l'analista, non pubblicazioni.
  */
@@ -31,10 +31,9 @@ final class GisExport
         // quale l'area dello studio è l'unica indicazione disponibile. Mai per
         // una derivata (ritaglio o copia): lì l'area dello studio è sicuramente
         // sbagliata.
-        $meta = json_decode($capture['meta_json'] ?? '', true);
         $study = Study::find((int) $capture['study_id']);
         $bbox = json_decode($study['bbox_json'] ?? '', true);
-        if ((is_array($meta) && !empty($meta['source_capture_id'])) || !is_array($bbox) || count($bbox) !== 4) {
+        if (CaptureMeta::of($capture)->sourceId() !== null || !is_array($bbox) || count($bbox) !== 4) {
             return null;
         }
         return [
@@ -199,7 +198,7 @@ final class GisExport
 
     private static function rect(array $geo, float $x, float $y, float $w, float $h): array
     {
-        return array_map(fn($p) => Capture::fracToLonLat($geo, $p[0], $p[1]), [[$x, $y], [$x + $w, $y], [$x + $w, $y + $h], [$x, $y + $h]]);
+        return array_map(fn($p) => Geo::fracToLonLat($geo, $p[0], $p[1]), [[$x, $y], [$x + $w, $y], [$x + $w, $y + $h], [$x, $y + $h]]);
     }
 
     private static function footprint(array $capture, array $geo, string $prefix = ''): array
@@ -234,14 +233,14 @@ final class GisExport
             } else {
                 continue;
             }
-            $points = array_map(fn($p) => Capture::fracToLonLat($geo, (float) ($p[0] ?? 0), (float) ($p[1] ?? 0)), $points);
+            $points = array_map(fn($p) => Geo::fracToLonLat($geo, (float) ($p[0] ?? 0), (float) ($p[1] ?? 0)), $points);
             $closed = !$isMeasure && $r['shape_type'] !== 'polyline';
             if (count($points) < ($closed ? 3 : 2)) {
                 continue;
             }
             $feature = self::feature($closed ? 'Polygon' : 'LineString', $points,
                 $r['label'] ?: (($isMeasure ? 'Misura' : 'Annotazione') . ' #' . $r['id']), $r['notes'], $r['color'],
-                $closed ? ['area_m2' => round(self::areaM2($points), 1)] : ['length_m' => round(self::lengthM($points), 2)]);
+                $closed ? ['area_m2' => round(Geo::areaM2($points), 1)] : ['length_m' => round(Geo::lengthM($points), 2)]);
             if ($isMeasure) {
                 $measures[] = $feature;
             } else {
@@ -272,7 +271,7 @@ final class GisExport
         if (!$shape) {
             return null;
         }
-        $points = array_map(fn($p) => Capture::fracToLonLat($geo, (float) $p[0], (float) $p[1]), $shape);
+        $points = array_map(fn($p) => Geo::fracToLonLat($geo, (float) $p[0], (float) $p[1]), $shape);
         return self::feature(count($points) > 1 ? 'Polygon' : 'Point', $points, $name, null, $color, $props + [
             'class' => $o['class'] ?? null,
             'verified' => (bool) ($o['verified'] ?? false),
@@ -286,56 +285,14 @@ final class GisExport
     private static function zones(int $studyId): array
     {
         return array_map(fn($z) => $z['polygon']
-            ? self::feature('Polygon', $z['polygon'], $z['name'], null, '#c084fc', ['area_m2' => round(self::areaM2($z['polygon']), 1)])
+            ? self::feature('Polygon', $z['polygon'], $z['name'], null, '#c084fc', ['area_m2' => round(Geo::areaM2($z['polygon']), 1)])
             : null, StudyZone::forStudy($studyId));
-    }
-
-    /** Punti in metri attorno al primo (errore trascurabile a scala di una ripresa). */
-    private static function local(array $points): array
-    {
-        [$lon0, $lat0] = $points[0];
-        $k = cos(deg2rad($lat0));
-        return array_map(fn($p) => [($p[0] - $lon0) * 111320 * $k, ($p[1] - $lat0) * 111320], $points);
-    }
-
-    private static function lengthM(array $points): float
-    {
-        $sum = 0.0;
-        $m = self::local($points);
-        for ($i = 1; $i < count($m); $i++) {
-            $sum += hypot($m[$i][0] - $m[$i - 1][0], $m[$i][1] - $m[$i - 1][1]);
-        }
-        return $sum;
-    }
-
-    /** Area con segno: positiva se i vertici girano in senso antiorario. */
-    private static function signedArea(array $points): float
-    {
-        $sum = 0.0;
-        $m = self::local($points);
-        foreach ($m as $i => $p) {
-            $q = $m[($i + 1) % count($m)];
-            $sum += $p[0] * $q[1] - $q[0] * $p[1];
-        }
-        return $sum / 2;
-    }
-
-    public static function distanceM(array $p, array $q): float
-    {
-        $dx = ($q[0] - $p[0]) * 111320 * cos(deg2rad(($p[1] + $q[1]) / 2));
-        $dy = ($q[1] - $p[1]) * 111320;
-        return hypot($dx, $dy);
-    }
-
-    public static function areaM2(array $points): float
-    {
-        return abs(self::signedArea($points));
     }
 
     /** Anello chiuso, in senso antiorario come chiede la RFC 7946. */
     private static function ring(array $points): array
     {
-        if (self::signedArea($points) < 0) {
+        if (Geo::signedArea($points) < 0) {
             $points = array_reverse($points);
         }
         $points[] = $points[0];

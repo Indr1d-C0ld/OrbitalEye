@@ -200,9 +200,9 @@ final class PublicationData
         if ($geo) {
             $corners = [];
             foreach ([[0, 0], [1, 0], [1, 1], [0, 1]] as [$i, $j]) {
-                $corners[] = Capture::fracToLonLat($geo, $crop['x'] + $i * $crop['w'], $crop['y'] + $j * $crop['h']);
+                $corners[] = Geo::fracToLonLat($geo, $crop['x'] + $i * $crop['w'], $crop['y'] + $j * $crop['h']);
             }
-            [$cLon, $cLat] = Capture::fracToLonLat($geo, $crop['x'] + $crop['w'] / 2, $crop['y'] + $crop['h'] / 2);
+            [$cLon, $cLat] = Geo::fracToLonLat($geo, $crop['x'] + $crop['w'] / 2, $crop['y'] + $crop['h'] / 2);
             $lons = array_column($corners, 0);
             $lats = array_column($corners, 1);
             $rows[] = ['Centro (lat, lon)', self::coord($cLat, $cLon)];
@@ -228,10 +228,8 @@ final class PublicationData
     {
         $out = [];
         foreach (Capture::chain($capture) as [, $meta]) {
-            if (!empty($meta['steps']) && is_array($meta['steps'])) {
-                $out = array_merge(self::stepNames($meta['steps']), $out);
-            }
-            if (!empty($meta['crop'])) {
+            $out = array_merge(self::stepNames($meta->steps()), $out);
+            if ($meta->crop()) {
                 $out[] = 'ritaglio';
             }
         }

@@ -31,6 +31,38 @@ final class ManualControlPoints
         return is_array($points) ? $points : [];
     }
 
+    /**
+     * Punti arrivati dalla pagina, con le sole quattro coordinate.
+     * @throws InvalidArgumentException
+     */
+    public static function clean(mixed $points): array
+    {
+        if (!is_array($points)) {
+            throw new InvalidArgumentException('Punti mancanti');
+        }
+        $clean = [];
+        foreach ($points as $p) {
+            if (!is_array($p) || !isset($p['ax'], $p['ay'], $p['bx'], $p['by'])) {
+                throw new InvalidArgumentException('Formato punto non valido');
+            }
+            $clean[] = array_map('floatval', array_intersect_key($p, ['ax' => 1, 'ay' => 1, 'bx' => 1, 'by' => 1]));
+        }
+        return $clean;
+    }
+
+    /**
+     * Anteprima dell'allineamento con questi punti, senza eseguire il confronto.
+     * @return array{method:string, paths:array{aligned_b:string, blend:string}}
+     */
+    public static function preview(array $captureA, array $captureB, array $points): array
+    {
+        return (new PythonServiceClient())->post('/analysis/register_manual', [
+            'capture_a_path' => $captureA['relative_path'],
+            'capture_b_path' => $captureB['relative_path'],
+            'control_points' => $points,
+        ], PythonServiceClient::IMAGE_TIMEOUT);
+    }
+
     /** Upsert: crea o sovrascrive i punti per questa coppia di riprese. */
     public static function save(int $captureAId, int $captureBId, array $points): void
     {

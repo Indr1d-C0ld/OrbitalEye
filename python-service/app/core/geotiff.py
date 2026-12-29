@@ -435,7 +435,7 @@ def write_geotiff(image: Path, output: Path, affine: list[float], tags: dict[str
     """GeoTIFF (EPSG:4326) dell'immagine, senza ricampionarla.
 
     affine: [a, b, c, d, e, f] con lon = a + b·fx + c·fy e lat = d + e·fx + f·fy,
-    fx e fy frazioni dell'immagine (Capture::affine del webapp).
+    fx e fy frazioni dell'immagine (Geo::affine del webapp).
     """
     rasterio = _rasterio()
     if len(affine) != 6 or not all(math.isfinite(v) for v in affine):

@@ -7,8 +7,8 @@ test('fracToLonLat e lonLatToFrac sono l\'una l\'inversa dell\'altra (anche ruot
         foreach (['metric', null] as $model) {
             $g = ['bbox' => [14.90, 37.40, 14.92, 37.41], 'rotation' => $rot, 'rotation_model' => $model];
             foreach ([[0, 0], [0.3, 0.7], [1, 1], [1.2, -0.1]] as [$fx, $fy]) {
-                [$lon, $lat] = Capture::fracToLonLat($g, $fx, $fy);
-                [$x, $y] = Capture::lonLatToFrac($g, $lon, $lat);
+                [$lon, $lat] = Geo::fracToLonLat($g, $fx, $fy);
+                [$x, $y] = Geo::lonLatToFrac($g, $lon, $lat);
                 assert_near($fx, $x, 1e-9, "rot $rot x");
                 assert_near($fy, $y, 1e-9, "rot $rot y");
             }
@@ -140,12 +140,12 @@ test('geoMetaForDerived: il ritaglio di una ripresa ruotata ne conserva la rotaz
 test('affine: gli stessi punti di fracToLonLat, in tutti i modelli di rotazione', function () {
     foreach ([[0, null], [33, 'metric'], [-120, 'metric'], [25, null]] as [$rot, $model]) {
         $g = ['bbox' => [14.90, 37.40, 14.92, 37.41], 'rotation' => $rot, 'rotation_model' => $model];
-        [$a, $b, $c, $d, $e, $f] = Capture::affine($g);
+        [$a, $b, $c, $d, $e, $f] = Geo::affine($g);
         foreach ([[0.2, 0.9], [1, 1], [0.5, 0.5]] as [$x, $y]) {
-            [$lon, $lat] = Capture::fracToLonLat($g, $x, $y);
+            [$lon, $lat] = Geo::fracToLonLat($g, $x, $y);
             assert_near($lon, $a + $b * $x + $c * $y, 1e-10, "rot $rot lon");
             assert_near($lat, $d + $e * $x + $f * $y, 1e-10, "rot $rot lat");
         }
     }
-    assert_same(null, Capture::affine(null));
+    assert_same(null, Geo::affine(null));
 });

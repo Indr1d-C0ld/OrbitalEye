@@ -189,15 +189,8 @@ final class Custody
     /** File di una ripresa con il loro ruolo: ruolo => percorso relativo. */
     public static function filesOf(array $capture): array
     {
-        $meta = json_decode($capture['meta_json'] ?? '', true) ?: [];
-        return array_filter([
-            'image' => $capture['relative_path'] ?? null,
-            'original' => $meta['original']['relative_path'] ?? null,
-            'nir' => $meta['nir_relative_path'] ?? null,
-            'original_nir' => $meta['original']['nir_relative_path'] ?? null,
-            'swir' => $meta['swir_relative_path'] ?? null,
-            'original_swir' => $meta['original']['swir_relative_path'] ?? null,
-        ], fn($p) => is_string($p) && $p !== '');
+        $image = (string) ($capture['relative_path'] ?? '');
+        return ($image !== '' ? ['image' => $image] : []) + CaptureMeta::of($capture)->files();
     }
 
     /** Impronta e dimensione di un file dello storage; null se non c'è. */
@@ -218,15 +211,13 @@ final class Custody
         if (!$capture) {
             return;
         }
-        $meta = json_decode($capture['meta_json'] ?? '', true) ?: [];
-        if (!empty($meta['source_capture_id'])) {
-            $event = 'derived';
-        } elseif (($capture['source'] ?? '') === 'upload') {
-            $event = !empty($meta['geotiff']) ? 'imported' : 'uploaded';
-        } else {
-            $event = !empty($meta['tile_archive']) || !empty($meta['geotiff']) ? 'imported' : 'downloaded';
-        }
-        self::record($capture, 'creation', $event);
+        $meta = CaptureMeta::of($capture);
+        self::record($capture, 'creation', match (true) {
+            $meta->sourceId() !== null => 'derived',
+            $meta->isImported() => 'imported',
+            ($capture['source'] ?? '') === 'upload' => 'uploaded',
+            default => 'downloaded',
+        });
     }
 
     /**
@@ -240,7 +231,7 @@ final class Custody
      */
     public static function backfill(int $limit = 0, int $minAge = 600): int
     {
-        $ids = Database::get()->query('SELECT c.id FROM captures c WHERE ' . self::INCOMPLETE
+        $ids = Database::get()->query('SELECT c.id FROM captures c WHERE ' . self::incomplete()
             . " AND c.created_at <= datetime('now', '-" . max(0, $minAge) . " seconds') ORDER BY c.id"
             . ($limit > 0 ? " LIMIT $limit" : ''))->fetchAll(PDO::FETCH_COLUMN);
         return count(array_filter($ids, fn($id) => self::recordMissing((int) $id)));
@@ -254,15 +245,15 @@ final class Custody
     }
 
     /** Condizione SQL: alla ripresa c manca l'impronta di almeno un file (vedi filesOf). */
-    private const INCOMPLETE = "(SELECT COUNT(*) FROM custody_files f WHERE f.capture_id = c.id) < 1 + CASE WHEN json_valid(c.meta_json) THEN
-        (json_extract(c.meta_json, '$.original.relative_path') IS NOT NULL) + (json_extract(c.meta_json, '$.nir_relative_path') IS NOT NULL)
-        + (json_extract(c.meta_json, '$.original.nir_relative_path') IS NOT NULL) + (json_extract(c.meta_json, '$.swir_relative_path') IS NOT NULL)
-        + (json_extract(c.meta_json, '$.original.swir_relative_path') IS NOT NULL) ELSE 0 END";
+    private static function incomplete(): string
+    {
+        return '(SELECT COUNT(*) FROM custody_files f WHERE f.capture_id = c.id) < 1 + ' . CaptureMeta::countFilesSql('c.meta_json');
+    }
 
     /** Riprese a cui manca un'impronta (il file esista o no). */
     public static function unrecorded(): int
     {
-        return (int) Database::get()->query('SELECT COUNT(*) FROM captures c WHERE ' . self::INCOMPLETE)->fetchColumn();
+        return (int) Database::get()->query('SELECT COUNT(*) FROM captures c WHERE ' . self::incomplete())->fetchColumn();
     }
 
     private static function record(array $capture, string $basis, string $event): bool
@@ -312,13 +303,12 @@ final class Custody
     /** Da dove viene la ripresa, in una riga. */
     private static function originText(array $capture, string $event): ?string
     {
-        $meta = json_decode($capture['meta_json'] ?? '', true) ?: [];
+        $meta = CaptureMeta::of($capture);
         if ($event === 'derived') {
-            return 'dalla ripresa #' . (int) $meta['source_capture_id'];
+            return 'dalla ripresa #' . $meta->sourceId();
         }
-        if ($event === 'uploaded' || !empty($meta['geotiff'])) {
-            $name = $meta['original_filename'] ?? $meta['geotiff']['filename'] ?? '';
-            return $name !== '' ? 'file "' . mb_substr((string) $name, 0, 120) . '"' : null;
+        if ($event === 'uploaded' || $meta->geotiff()) {
+            return $meta->filename() !== '' ? 'file "' . mb_substr($meta->filename(), 0, 120) . '"' : null;
         }
         $p = ImageryAttribution::provenance($capture);
         return implode(', ', array_filter([$p['source'], $p['acquired'] ? 'immagine del ' . $p['acquired'] : null])) ?: null;
@@ -386,65 +376,6 @@ final class Custody
         return $out;
     }
 
-    /**
-     * Verifica generale, come lavoro in background ('verify_custody', vedi Job)
-     * o dal cron.
-     *
-     * @param array $p study_id facoltativo (solo uno studio)
-     */
-    public static function verifyAll(array $p = [], ?callable $progress = null): array
-    {
-        $progress = $progress ?? fn() => null;
-        $studyId = (int) ($p['study_id'] ?? 0);
-        self::backfill();
-        $stmt = Database::get()->prepare('SELECT DISTINCT f.capture_id FROM custody_files f JOIN captures c ON c.id = f.capture_id
-            WHERE :s = 0 OR c.study_id = :s ORDER BY f.capture_id');
-        $stmt->execute([':s' => $studyId]);
-        $ids = $stmt->fetchAll(PDO::FETCH_COLUMN);
-        $tot = ['captures' => count($ids), 'ok' => 0, 'altered' => 0, 'missing' => 0, 'unreadable' => 0];
-        foreach ($ids as $i => $id) {
-            $progress((int) (100 * $i / max(1, count($ids))), 'Verifica della ripresa ' . ($i + 1) . ' di ' . count($ids) . '…');
-            $r = self::verifyCapture((int) $id, true);
-            foreach (['ok', 'altered', 'missing', 'unreadable'] as $k) {
-                $tot[$k] += $r[$k];
-            }
-        }
-        $progress(99, 'Verifica dei rapporti emessi…');
-        $issues = IntelReport::verifyIssues($studyId);
-        foreach ($issues as $k => $n) {
-            $tot[$k] += $n;
-        }
-        $tot['reports'] = array_sum($issues);
-        self::log('checked_all', ['study_id' => $studyId ?: null, 'detail' => sprintf('%d riprese' . ($tot['reports'] ? " e {$tot['reports']} rapporti emessi" : '') . ': %d file integri, %d alterati, %d mancanti',
-            $tot['captures'], $tot['ok'], $tot['altered'], $tot['missing']) . ($tot['unreadable'] ? ", {$tot['unreadable']} illeggibili" : '')]);
-        return $tot;
-    }
-
-    /**
-     * Controllo a rotazione, dal cron: le riprese non verificate da più di
-     * $days giorni, dalle più vecchie, fino a $maxBytes letti per volta.
-     * Nel registro finiscono solo le anomalie.
-     */
-    public static function verifyStale(int $days = 30, int $maxBytes = 1073741824): array
-    {
-        $rows = Database::get()->query("SELECT capture_id, SUM(size_bytes) AS bytes, MIN(COALESCE(checked_at, recorded_at)) AS seen FROM custody_files
-            GROUP BY capture_id HAVING seen < datetime('now', '-" . max(0, $days) . " days') ORDER BY seen LIMIT 5000")->fetchAll();
-        $tot = ['captures' => 0] + IntelReport::verifyIssues(0, $days);
-        $read = 0;
-        foreach ($rows as $r) {
-            if ($read > 0 && $read + (int) $r['bytes'] > $maxBytes) {
-                break;
-            }
-            $read += (int) $r['bytes'];
-            $tot['captures']++;
-            $v = self::verifyCapture((int) $r['capture_id'], true);
-            foreach (['ok', 'altered', 'missing'] as $k) {
-                $tot[$k] += $v[$k];
-            }
-        }
-        return $tot;
-    }
-
     /** Totali per la pagina del registro e il segnale nel menu. */
     public static function summary(): array
     {
@@ -494,15 +425,14 @@ final class Custody
         $info = ImageryAttribution::forCapture($capture);
         $origin = [];
         foreach (Capture::chain($capture) as [, $m]) {
-            $origin += array_intersect_key($m, ['fetched_at' => 1, 's2_pass' => 1, 's1_pass' => 1, 'tile_source' => 1, 'wayback' => 1]);
+            $origin += $m->only('fetched_at', 's2_pass', 's1_pass');
         }
         $geo = Capture::resolveGeoRef($capture);
         $mpp = Capture::resolveMpp($capture);
         $corners = $geo ? array_map(function ($f) use ($geo) {
-            [$lon, $lat] = Capture::fracToLonLat($geo, $f[0], $f[1]);
+            [$lon, $lat] = Geo::fracToLonLat($geo, $f[0], $f[1]);
             return [round($lon, 7), round($lat, 7)];
         }, [[0, 0], [1, 0], [1, 1], [0, 1]]) : null;
-        $meta = json_decode($capture['meta_json'] ?? '', true) ?: [];
         return [
             'id' => (int) $capture['id'],
             'label' => $capture['label'],
@@ -516,7 +446,7 @@ final class Custody
             'cloud' => $p['cloud'],
             'fetched_at' => $origin['fetched_at'] ?? null,
             'attribution' => $info['credit'] ?? null,
-            'derived_from' => isset($meta['source_capture_id']) ? (int) $meta['source_capture_id'] : null,
+            'derived_from' => CaptureMeta::of($capture)->sourceId(),
             'width' => (int) $capture['width'],
             'height' => (int) $capture['height'],
             'pixel_size_m' => $mpp ? round(($mpp['mpp_x'] + $mpp['mpp_y']) / 2, 3) : null,

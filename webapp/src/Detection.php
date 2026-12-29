@@ -40,13 +40,10 @@ final class Detection
     public static function resolveMpp(array $capture): ?array
     {
         $mpp = Capture::resolveMpp($capture);
-        $meta = json_decode($capture['meta_json'] ?? '', true) ?: [];
-        if (!$mpp && empty($meta['source_capture_id']) && in_array($capture['source'] ?? '', ['esri', 'sentinelhub', 'sentinel1'], true)) {
+        if (!$mpp && CaptureMeta::of($capture)->sourceId() === null && in_array($capture['source'] ?? '', ['esri', 'sentinelhub', 'sentinel1'], true)) {
             $study = Study::find((int) $capture['study_id']);
             $bbox = $study && $study['bbox_json'] ? json_decode($study['bbox_json'], true) : null;
-            if (is_array($bbox) && count($bbox) === 4) {
-                $mpp = Capture::resolveMpp(['meta_json' => json_encode(['bbox' => $bbox]), 'width' => $capture['width'], 'height' => $capture['height']]);
-            }
+            $mpp = CaptureMeta::from(['bbox' => $bbox])->scale($capture['width'], $capture['height']);
         }
         return $mpp;
     }

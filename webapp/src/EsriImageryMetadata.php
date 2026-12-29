@@ -178,14 +178,13 @@ final class EsriImageryMetadata
         }
         $area = $geo['bbox'];
         if (abs($geo['rotation']) >= 0.01) {
-            $own = json_decode($capture['meta_json'] ?? '', true) ?: [];
-            $area = $own['fetch_aabb'] ?? ImageRotateCrop::enclosingBbox($geo['bbox'], $geo['rotation']);
+            $area = CaptureMeta::of($capture)->fetchedArea() ?? ImageRotateCrop::enclosingBbox($geo['bbox'], $geo['rotation']);
         }
         $release = 0;
         $fetchedAt = null;
         foreach (Capture::chain($capture) as [$c, $meta]) {
-            $release = $release ?: (int) ($meta['wayback']['release'] ?? 0);
-            $fetchedAt = $fetchedAt ?? (!empty($meta['fetched_at']) ? substr((string) $meta['fetched_at'], 0, 10) : null);
+            $release = $release ?: (int) ($meta->wayback()['release'] ?? 0);
+            $fetchedAt = $fetchedAt ?? $meta->fetchedOn();
         }
         if ($release) {
             return EsriWayback::imageryFor($release, $area, $mpp['mpp_x']);

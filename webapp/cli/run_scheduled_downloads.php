@@ -81,7 +81,7 @@ try {
     if ($recorded = Custody::backfill(500)) {
         sched_log("Custodia: impronta registrata per $recorded riprese già in archivio.");
     }
-    $checked = Custody::verifyStale();
+    $checked = CustodyCheck::verifyStale();
     if ($checked['altered'] || $checked['missing']) {
         sched_log(sprintf('Custodia: ATTENZIONE, %d file alterati e %d mancanti (pagina Registro).', $checked['altered'], $checked['missing']));
     }

@@ -143,8 +143,8 @@ final class Animation
             // Una ripresa di un altro posto darebbe un fotogramma vuoto.
             $inside = false;
             foreach ([[0.5, 0.5], [0, 0], [1, 0], [1, 1], [0, 1]] as [$x, $y]) {
-                [$fx, $fy] = Capture::lonLatToFrac($u['geo'], $bbox[0] + $x * ($bbox[2] - $bbox[0]), $bbox[1] + $y * ($bbox[3] - $bbox[1]));
-                [$lon, $lat] = Capture::fracToLonLat($u['geo'], $x, $y);
+                [$fx, $fy] = Geo::lonLatToFrac($u['geo'], $bbox[0] + $x * ($bbox[2] - $bbox[0]), $bbox[1] + $y * ($bbox[3] - $bbox[1]));
+                [$lon, $lat] = Geo::fracToLonLat($u['geo'], $x, $y);
                 $inside = $inside || ($fx > 0 && $fx < 1 && $fy > 0 && $fy < 1) || ($lon > $bbox[0] && $lon < $bbox[2] && $lat > $bbox[1] && $lat < $bbox[3]);
             }
             if (!$inside) {
@@ -152,7 +152,7 @@ final class Animation
                 continue;
             }
             $finest = min($finest, Capture::effectiveResolution($u['capture']) ?? INF);
-            $frames[] = ['path' => $u['capture']['relative_path'], 'affine' => Capture::affine($u['geo']), 'date' => $u['date'],
+            $frames[] = ['path' => $u['capture']['relative_path'], 'affine' => Geo::affine($u['geo']), 'date' => $u['date'],
                 'text' => $u['date'] ? format_date_it($u['date']) : 'data non nota', 'credit' => ImageryAttribution::publicationCredit($u['info'])];
         }
         if ($outside) {

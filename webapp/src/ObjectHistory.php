@@ -91,7 +91,7 @@ final class ObjectHistory
                 }
                 $track = &$tracks[$t];
                 $track['seen'][$k] = true;
-                $track['lonlat'] = Capture::fracToLonLat($now['geo'], (float) $o['center'][0], (float) $o['center'][1]);
+                $track['lonlat'] = Geo::fracToLonLat($now['geo'], (float) $o['center'][0], (float) $o['center'][1]);
                 $track['type'] = $o['type_name'] ?? $track['type'];
                 $track['size_m'] = $o['size_m'] ?? $track['size_m'];
                 unset($track);
@@ -103,7 +103,7 @@ final class ObjectHistory
             $sightings = array_keys($track['seen']);
             for ($k = 0; $k < count($captures); $k++) {
                 if (!isset($track['seen'][$k])) {
-                    [$x, $y] = Capture::lonLatToFrac($captures[$k]['geo'], ...$track['lonlat']);
+                    [$x, $y] = Geo::lonLatToFrac($captures[$k]['geo'], ...$track['lonlat']);
                     $track['seen'][$k] = $x >= 0 && $x <= 1 && $y >= 0 && $y <= 1 && self::wasAbsent($k, $sightings, $sure, $objectOf, $t) ? false : null;
                 }
             }

@@ -1,0 +1,368 @@
+{
+ "filters": {
+  "clahe": ["clip_limit", "tile_grid_size"],
+  "denoise": ["method", "strength"],
+  "desaturate": ["amount"],
+  "edge_detect": ["low", "high"],
+  "gamma": ["gamma"],
+  "histogram_equalization": [],
+  "sharpen": ["amount"],
+  "white_balance": []
+ },
+ "requests": {
+  "/analysis/compare": {
+   "additionalProperties": false,
+   "properties": {
+    "a_is_later": {"default": false, "type": "boolean"},
+    "align": {"default": true, "type": "boolean"},
+    "analysis_scale_m": {"default": 2.0, "maximum": 20.0, "minimum": 0.5, "type": "number"},
+    "capture_a_path": {"type": "string"},
+    "capture_b_path": {"type": "string"},
+    "close_iterations": {"default": 2, "type": "integer"},
+    "cloud_a_path": {"anyOf": [{"type": "string"}, {"type": "null"}]},
+    "cloud_b_path": {"anyOf": [{"type": "string"}, {"type": "null"}]},
+    "control_points": {"items": {"additionalProperties": false, "properties": {"ax": {"type": "number"}, "ay": {"type": "number"}, "bx": {"type": "number"}, "by": {"type": "number"}}, "required": ["ax", "ay", "bx", "by"], "type": "object"}, "type": "array"},
+    "diff_method": {"default": "ssim", "enum": ["ssim", "absdiff", "robust"], "type": "string"},
+    "enhance_a": {"items": {"additionalProperties": false, "properties": {"filter": {"enum": ["clahe", "histogram_equalization", "gamma", "denoise", "sharpen", "edge_detect", "white_balance", "desaturate"], "type": "string"}, "params": {"additionalProperties": true, "type": "object"}}, "required": ["filter"], "type": "object"}, "type": "array"},
+    "enhance_b": {"items": {"additionalProperties": false, "properties": {"filter": {"enum": ["clahe", "histogram_equalization", "gamma", "denoise", "sharpen", "edge_detect", "white_balance", "desaturate"], "type": "string"}, "params": {"additionalProperties": true, "type": "object"}}, "required": ["filter"], "type": "object"}, "type": "array"},
+    "geo_points": {"items": {"additionalProperties": false, "properties": {"ax": {"type": "number"}, "ay": {"type": "number"}, "bx": {"type": "number"}, "by": {"type": "number"}}, "required": ["ax", "ay", "bx", "by"], "type": "object"}, "type": "array"},
+    "geo_refine": {"default": true, "type": "boolean"},
+    "green_a_path": {"anyOf": [{"type": "string"}, {"type": "null"}]},
+    "green_b_path": {"anyOf": [{"type": "string"}, {"type": "null"}]},
+    "min_blob_area": {"default": 40, "type": "integer"},
+    "morph_kernel": {"default": 3, "type": "integer"},
+    "mpp_x": {"anyOf": [{"type": "number"}, {"type": "null"}]},
+    "mpp_y": {"anyOf": [{"type": "number"}, {"type": "null"}]},
+    "nir_a_gain": {"anyOf": [{"exclusiveMinimum": 0.0, "type": "number"}, {"type": "null"}]},
+    "nir_a_path": {"anyOf": [{"type": "string"}, {"type": "null"}]},
+    "nir_b_gain": {"anyOf": [{"exclusiveMinimum": 0.0, "type": "number"}, {"type": "null"}]},
+    "nir_b_path": {"anyOf": [{"type": "string"}, {"type": "null"}]},
+    "open_iterations": {"default": 1, "type": "integer"},
+    "overlay_alpha": {"default": 0.35, "type": "number"},
+    "res_a_m": {"anyOf": [{"exclusiveMinimum": 0.0, "type": "number"}, {"type": "null"}]},
+    "res_b_m": {"anyOf": [{"exclusiveMinimum": 0.0, "type": "number"}, {"type": "null"}]},
+    "swir_a_path": {"anyOf": [{"type": "string"}, {"type": "null"}]},
+    "swir_b_path": {"anyOf": [{"type": "string"}, {"type": "null"}]},
+    "threshold": {"default": 30, "type": "integer"},
+    "use_otsu": {"default": false, "type": "boolean"},
+    "zone": {"anyOf": [{"items": {"maxItems": 2, "minItems": 2, "prefixItems": [{"type": "number"}, {"type": "number"}], "type": "array"}, "maxItems": 500, "minItems": 3, "type": "array"}, {"type": "null"}]}
+   },
+   "required": ["capture_a_path", "capture_b_path"],
+   "type": "object"
+  },
+  "/analysis/detect": {
+   "additionalProperties": false,
+   "properties": {
+    "capture_path": {"type": "string"},
+    "confidence": {"default": 0.25, "maximum": 0.95, "minimum": 0.05, "type": "number"},
+    "model": {"default": "s", "pattern": "^(s|m)$", "type": "string"},
+    "mpp": {"anyOf": [{"exclusiveMinimum": 0.0, "type": "number"}, {"type": "null"}]},
+    "mpp_x": {"anyOf": [{"exclusiveMinimum": 0.0, "type": "number"}, {"type": "null"}]},
+    "mpp_y": {"anyOf": [{"exclusiveMinimum": 0.0, "type": "number"}, {"type": "null"}]},
+    "small_objects": {"default": false, "type": "boolean"},
+    "time_budget_s": {"default": 240, "maximum": 1800.0, "minimum": 30.0, "type": "number"}
+   },
+   "required": ["capture_path"],
+   "type": "object"
+  },
+  "/analysis/enhance": {
+   "additionalProperties": false,
+   "properties": {
+    "capture_path": {"type": "string"},
+    "steps": {"items": {"additionalProperties": false, "properties": {"filter": {"enum": ["clahe", "histogram_equalization", "gamma", "denoise", "sharpen", "edge_detect", "white_balance", "desaturate"], "type": "string"}, "params": {"additionalProperties": true, "type": "object"}}, "required": ["filter"], "type": "object"}, "type": "array"}
+   },
+   "required": ["capture_path"],
+   "type": "object"
+  },
+  "/analysis/register_manual": {
+   "additionalProperties": false,
+   "properties": {
+    "capture_a_path": {"type": "string"},
+    "capture_b_path": {"type": "string"},
+    "control_points": {"items": {"additionalProperties": false, "properties": {"ax": {"type": "number"}, "ay": {"type": "number"}, "bx": {"type": "number"}, "by": {"type": "number"}}, "required": ["ax", "ay", "bx", "by"], "type": "object"}, "type": "array"}
+   },
+   "required": ["capture_a_path", "capture_b_path", "control_points"],
+   "type": "object"
+  },
+  "/analysis/spectral_view": {
+   "additionalProperties": false,
+   "properties": {
+    "mode": {"default": "ndvi", "enum": ["ndvi", "ndwi", "false_color_ir", "nbr", "ndmi", "swir", "fire"], "type": "string"},
+    "mpp": {"anyOf": [{"exclusiveMinimum": 0.0, "type": "number"}, {"type": "null"}]},
+    "nir_gain": {"anyOf": [{"type": "number"}, {"type": "null"}]},
+    "nir_red_path": {"anyOf": [{"type": "string"}, {"type": "null"}]},
+    "swir_path": {"anyOf": [{"type": "string"}, {"type": "null"}]},
+    "true_color_path": {"type": "string"}
+   },
+   "required": ["true_color_path"],
+   "type": "object"
+  },
+  "/fetch/catalog/sentinel1": {
+   "additionalProperties": false,
+   "properties": {
+    "bbox": {"items": {"type": "number"}, "maxItems": 4, "minItems": 4, "type": "array"},
+    "date_from": {"type": "string"},
+    "date_to": {"type": "string"}
+   },
+   "required": ["bbox", "date_from", "date_to"],
+   "type": "object"
+  },
+  "/fetch/catalog/sentinel2": {
+   "additionalProperties": false,
+   "properties": {
+    "bbox": {"items": {"type": "number"}, "maxItems": 4, "minItems": 4, "type": "array"},
+    "date_from": {"type": "string"},
+    "date_to": {"type": "string"}
+   },
+   "required": ["bbox", "date_from", "date_to"],
+   "type": "object"
+  },
+  "/fetch/esri": {
+   "additionalProperties": false,
+   "properties": {
+    "bbox": {"items": {"type": "number"}, "maxItems": 4, "minItems": 4, "type": "array"},
+    "height": {"default": 1024, "type": "integer"},
+    "width": {"default": 1024, "type": "integer"}
+   },
+   "required": ["bbox"],
+   "type": "object"
+  },
+  "/fetch/ogc/layers": {
+   "additionalProperties": false,
+   "properties": {
+    "url": {"maxLength": 2000, "type": "string"}
+   },
+   "required": ["url"],
+   "type": "object"
+  },
+  "/fetch/sentinel1": {
+   "additionalProperties": false,
+   "properties": {
+    "bbox": {"items": {"type": "number"}, "maxItems": 4, "minItems": 4, "type": "array"},
+    "height": {"default": 1024, "type": "integer"},
+    "pass_datetime": {"type": "string"},
+    "width": {"default": 1024, "type": "integer"}
+   },
+   "required": ["bbox", "pass_datetime"],
+   "type": "object"
+  },
+  "/fetch/sentinelhub": {
+   "additionalProperties": false,
+   "properties": {
+    "bbox": {"items": {"type": "number"}, "maxItems": 4, "minItems": 4, "type": "array"},
+    "date_from": {"type": "string"},
+    "date_to": {"type": "string"},
+    "height": {"default": 1024, "type": "integer"},
+    "max_cloud_coverage": {"default": 20, "type": "integer"},
+    "pass_datetime": {"anyOf": [{"type": "string"}, {"type": "null"}]},
+    "width": {"default": 1024, "type": "integer"}
+   },
+   "required": ["bbox", "date_from", "date_to"],
+   "type": "object"
+  },
+  "/fetch/tiles": {
+   "additionalProperties": false,
+   "properties": {
+    "bbox": {"items": {"type": "number"}, "maxItems": 4, "minItems": 4, "type": "array"},
+    "max_zoom": {"default": 19, "maximum": 23.0, "minimum": 1.0, "type": "integer"},
+    "template": {"maxLength": 2000, "type": "string"},
+    "tile_px": {"default": 256, "type": "integer"},
+    "time": {"anyOf": [{"pattern": "^\\d{4}-\\d{2}-\\d{2}$", "type": "string"}, {"type": "null"}]},
+    "zoom": {"anyOf": [{"maximum": 23.0, "minimum": 1.0, "type": "integer"}, {"type": "null"}]}
+   },
+   "required": ["template", "bbox"],
+   "type": "object"
+  },
+  "/fetch/tiles/import": {
+   "additionalProperties": false,
+   "properties": {
+    "relative_path": {"type": "string"},
+    "zoom": {"anyOf": [{"maximum": 23.0, "minimum": 0.0, "type": "integer"}, {"type": "null"}]}
+   },
+   "required": ["relative_path"],
+   "type": "object"
+  },
+  "/fetch/usage": null,
+  "/fetch/wayback": {
+   "additionalProperties": false,
+   "properties": {
+    "bbox": {"items": {"type": "number"}, "maxItems": 4, "minItems": 4, "type": "array"},
+    "height": {"default": 1024, "maximum": 2500.0, "minimum": 64.0, "type": "integer"},
+    "release": {"minimum": 1.0, "type": "integer"},
+    "width": {"default": 1024, "maximum": 2500.0, "minimum": 64.0, "type": "integer"}
+   },
+   "required": ["bbox", "release"],
+   "type": "object"
+  },
+  "/geo/export": {
+   "additionalProperties": false,
+   "properties": {
+    "affine": {"items": {"type": "number"}, "maxItems": 6, "minItems": 6, "type": "array"},
+    "relative_path": {"type": "string"},
+    "tags": {"additionalProperties": {"type": "string"}, "maxProperties": 20, "type": "object"}
+   },
+   "required": ["relative_path", "affine"],
+   "type": "object"
+  },
+  "/geo/import": {
+   "additionalProperties": false,
+   "properties": {
+    "bands": {"anyOf": [{"items": {"type": "integer"}, "maxItems": 3, "minItems": 1, "type": "array"}, {"type": "null"}]},
+    "bbox": {"anyOf": [{"items": {"type": "number"}, "maxItems": 4, "minItems": 4, "type": "array"}, {"type": "null"}]},
+    "epsg": {"anyOf": [{"maximum": 999999.0, "minimum": 1.0, "type": "integer"}, {"type": "null"}]},
+    "nir_band": {"anyOf": [{"minimum": 1.0, "type": "integer"}, {"type": "null"}]},
+    "relative_path": {"type": "string"}
+   },
+   "required": ["relative_path"],
+   "type": "object"
+  },
+  "/monitor/damage": {
+   "additionalProperties": false,
+   "properties": {
+    "bbox": {"items": {"type": "number"}, "maxItems": 4, "minItems": 4, "type": "array"},
+    "built_mask": {"default": true, "type": "boolean"},
+    "event": {"type": "string"},
+    "height": {"maximum": 1500.0, "minimum": 16.0, "type": "integer"},
+    "post_months": {"default": 2, "maximum": 6.0, "minimum": 1.0, "type": "integer"},
+    "pre_months": {"default": 12, "maximum": 13.0, "minimum": 3.0, "type": "integer"},
+    "px_m": {"maximum": 50.0, "minimum": 2.0, "type": "number"},
+    "py_m": {"maximum": 50.0, "minimum": 2.0, "type": "number"},
+    "time_budget_s": {"default": 900, "maximum": 3600.0, "minimum": 60.0, "type": "number"},
+    "width": {"maximum": 1500.0, "minimum": 16.0, "type": "integer"}
+   },
+   "required": ["bbox", "event", "width", "height", "px_m", "py_m"],
+   "type": "object"
+  },
+  "/monitor/damage/plan": {
+   "additionalProperties": false,
+   "properties": {
+    "bbox": {"items": {"type": "number"}, "maxItems": 4, "minItems": 4, "type": "array"},
+    "built_mask": {"default": true, "type": "boolean"},
+    "event": {"type": "string"},
+    "height": {"maximum": 1500.0, "minimum": 16.0, "type": "integer"},
+    "post_months": {"default": 2, "maximum": 6.0, "minimum": 1.0, "type": "integer"},
+    "pre_months": {"default": 12, "maximum": 13.0, "minimum": 3.0, "type": "integer"},
+    "px_m": {"maximum": 50.0, "minimum": 2.0, "type": "number"},
+    "py_m": {"maximum": 50.0, "minimum": 2.0, "type": "number"},
+    "time_budget_s": {"default": 900, "maximum": 3600.0, "minimum": 60.0, "type": "number"},
+    "width": {"maximum": 1500.0, "minimum": 16.0, "type": "integer"}
+   },
+   "required": ["bbox", "event", "width", "height", "px_m", "py_m"],
+   "type": "object"
+  },
+  "/monitor/series": {
+   "additionalProperties": false,
+   "properties": {
+    "date_from": {"type": "string"},
+    "date_to": {"type": "string"},
+    "ring": {"items": {"items": {"type": "number"}, "type": "array"}, "maxItems": 500, "minItems": 3, "type": "array"},
+    "sensors": {"default": ["s2"], "items": {"enum": ["s1", "s2"], "type": "string"}, "maxItems": 2, "minItems": 1, "type": "array"},
+    "time_budget_s": {"default": 360, "maximum": 3600.0, "minimum": 30.0, "type": "number"}
+   },
+   "required": ["ring", "date_from", "date_to"],
+   "type": "object"
+  },
+  "/monitor/series/estimate": {
+   "additionalProperties": false,
+   "properties": {
+    "date_from": {"type": "string"},
+    "date_to": {"type": "string"},
+    "ring": {"items": {"items": {"type": "number"}, "type": "array"}, "maxItems": 500, "minItems": 3, "type": "array"},
+    "sensors": {"default": ["s2"], "items": {"enum": ["s1", "s2"], "type": "string"}, "maxItems": 2, "minItems": 1, "type": "array"},
+    "time_budget_s": {"default": 360, "maximum": 3600.0, "minimum": 30.0, "type": "number"}
+   },
+   "required": ["ring", "date_from", "date_to"],
+   "type": "object"
+  },
+  "/sources/aircraft": {
+   "additionalProperties": false,
+   "properties": {
+    "bbox": {"items": {"type": "number"}, "maxItems": 4, "minItems": 4, "type": "array"}
+   },
+   "required": ["bbox"],
+   "type": "object"
+  },
+  "/sources/animation": {
+   "additionalProperties": false,
+   "properties": {
+    "bbox": {"items": {"type": "number"}, "maxItems": 4, "minItems": 4, "type": "array"},
+    "fade": {"default": true, "type": "boolean"},
+    "frames": {"items": {"additionalProperties": false, "properties": {"affine": {"items": {"type": "number"}, "maxItems": 6, "minItems": 6, "type": "array"}, "at": {"anyOf": [{"maximum": 1.0, "minimum": 0.0, "type": "number"}, {"type": "null"}]}, "path": {"type": "string"}, "strip": {"anyOf": [{"type": "string"}, {"type": "null"}]}}, "required": ["path", "affine"], "type": "object"}, "maxItems": 60, "minItems": 2, "type": "array"},
+    "height": {"maximum": 1920.0, "minimum": 64.0, "type": "integer"},
+    "seconds": {"default": 1.2, "maximum": 5.0, "minimum": 0.2, "type": "number"},
+    "steady": {"default": true, "type": "boolean"},
+    "width": {"maximum": 1920.0, "minimum": 64.0, "type": "integer"}
+   },
+   "required": ["bbox", "width", "height", "frames"],
+   "type": "object"
+  },
+  "/sources/archive": {
+   "additionalProperties": false,
+   "properties": {
+    "bbox": {"items": {"type": "number"}, "maxItems": 4, "minItems": 4, "type": "array"},
+    "date_from": {"type": "string"},
+    "date_to": {"type": "string"},
+    "every": {"default": "year", "pattern": "^(year|month)$", "type": "string"},
+    "height": {"maximum": 1920.0, "minimum": 64.0, "type": "integer"},
+    "months": {"items": {"type": "integer"}, "maxItems": 12, "type": "array"},
+    "source": {"enum": ["landsat", "sentinel2"], "type": "string"},
+    "time_budget_s": {"default": 600, "maximum": 1800.0, "minimum": 30.0, "type": "number"},
+    "width": {"maximum": 1920.0, "minimum": 64.0, "type": "integer"}
+   },
+   "required": ["bbox", "source", "date_from", "date_to", "width", "height"],
+   "type": "object"
+  },
+  "/sources/hotspots": {
+   "additionalProperties": false,
+   "properties": {
+    "bbox": {"items": {"type": "number"}, "maxItems": 4, "minItems": 4, "type": "array"},
+    "date_from": {"anyOf": [{"type": "string"}, {"type": "null"}]},
+    "date_to": {"anyOf": [{"type": "string"}, {"type": "null"}]},
+    "days": {"default": 7, "maximum": 7.0, "minimum": 1.0, "type": "integer"},
+    "key": {"default": "", "maxLength": 80, "pattern": "^[A-Za-z0-9]*$", "type": "string"}
+   },
+   "required": ["bbox"],
+   "type": "object"
+  },
+  "/sources/passes": {
+   "additionalProperties": false,
+   "properties": {
+    "days": {"default": 7, "exclusiveMinimum": 0.0, "maximum": 10.0, "type": "number"},
+    "groups": {"default": ["free"], "items": {"enum": ["free", "optical", "radar"], "type": "string"}, "maxItems": 3, "minItems": 1, "type": "array"},
+    "lat": {"maximum": 85.0, "minimum": -85.0, "type": "number"},
+    "lon": {"maximum": 180.0, "minimum": -180.0, "type": "number"},
+    "start_day": {"default": 0, "maximum": 7.0, "minimum": -7.0, "type": "number"}
+   },
+   "required": ["lon", "lat"],
+   "type": "object"
+  },
+  "/sources/ships": {
+   "additionalProperties": false,
+   "properties": {
+    "bbox": {"items": {"type": "number"}, "maxItems": 4, "minItems": 4, "type": "array"},
+    "height": {"maximum": 2500.0, "minimum": 64.0, "type": "integer"},
+    "px_m": {"maximum": 30.0, "minimum": 5.0, "type": "number"},
+    "py_m": {"maximum": 30.0, "minimum": 5.0, "type": "number"},
+    "time_budget_s": {"default": 420, "maximum": 1800.0, "minimum": 30.0, "type": "number"},
+    "when": {"anyOf": [{"maxLength": 40, "type": "string"}, {"type": "null"}]},
+    "width": {"maximum": 2500.0, "minimum": 64.0, "type": "integer"}
+   },
+   "required": ["bbox", "width", "height", "px_m", "py_m"],
+   "type": "object"
+  },
+  "/sources/ships/plan": {
+   "additionalProperties": false,
+   "properties": {
+    "bbox": {"items": {"type": "number"}, "maxItems": 4, "minItems": 4, "type": "array"},
+    "height": {"maximum": 2500.0, "minimum": 64.0, "type": "integer"},
+    "px_m": {"maximum": 30.0, "minimum": 5.0, "type": "number"},
+    "py_m": {"maximum": 30.0, "minimum": 5.0, "type": "number"},
+    "time_budget_s": {"default": 420, "maximum": 1800.0, "minimum": 30.0, "type": "number"},
+    "when": {"anyOf": [{"maxLength": 40, "type": "string"}, {"type": "null"}]},
+    "width": {"maximum": 2500.0, "minimum": 64.0, "type": "integer"}
+   },
+   "required": ["bbox", "width", "height", "px_m", "py_m"],
+   "type": "object"
+  }
+ }
+}

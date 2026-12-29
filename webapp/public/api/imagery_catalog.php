@@ -50,7 +50,7 @@ try {
         $imagery = EsriWayback::imageryFor($release, $bbox, $mpp);
         $info = ImageryAttribution::forCapture([
             'id' => 0, 'source' => 'esri', 'capture_date' => null,
-            'meta_json' => json_encode(['esri_imagery' => $imagery]),
+            'meta_json' => CaptureMeta::encode(['esri_imagery' => $imagery]),
         ]);
         respond_json([
             'release' => $release,

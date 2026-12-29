@@ -4,6 +4,57 @@ Registro delle modifiche sincronizzate dal deployment live a questo repo.
 Ogni voce elenca i file toccati e cosa/perché è cambiato — stesso dettaglio
 riportato nel messaggio del commit corrispondente.
 
+## 2026-12-30 — Struttura del codice: contratto, metadati, moduli
+
+La terza parte della revisione riguarda chi mette mano al codice: le pagine e i risultati
+restano quelli di prima. **Webapp e servizio di analisi vanno aggiornati insieme**, e il
+servizio riavviato: con il servizio nuovo e il webapp vecchio i confronti sono rifiutati.
+
+**Contratto fra webapp e servizio di analisi.**
+
+- **python-service/app/contract.py**, **contract.json** (nuovi), **routers/*.py**: il servizio
+  rifiuta con 422 una richiesta con un campo che non conosce. Prima lo ignorava in silenzio, e
+  un nome sbagliato diventava un'opzione che non faceva niente. `contract.json` elenca campi e
+  valori accettati; si rigenera con `python -m app.contract`.
+- **webapp/tests/EngineContract.php**, **EngineContractTest.php** (nuovi), **tests/run.php**:
+  ogni richiesta che il webapp costruisce durante le prove è confrontata con `contract.json`, e
+  la prova fallisce anche se un punto che chiama il servizio non viene mai esercitato.
+- **src/ComparisonRunner.php**: `diff_method_requested` resta nel confronto salvato e non va più
+  al servizio, che non lo conosceva.
+- **src/PythonServiceClient.php**: qui il tempo massimo delle elaborazioni di immagini.
+
+**Metadati delle riprese** (webapp).
+
+- **src/CaptureMeta.php** (nuovo): l'unico punto che conosce la forma di `meta_json`. Lo usano
+  le classi e le pagine che prima lo decodificavano ognuna per conto suo. Metadati rovinati
+  valgono come nessun metadato, invece di un errore; un campo sconosciuto in scrittura finisce
+  nel registro degli errori, e la ripresa si salva lo stesso.
+
+**Dipendenze fra le classi** (webapp). Il gruppo più grande di classi che dipendevano l'una
+dall'altra scende da 29 a 5.
+
+- **src/Geo.php** (nuovo): conversioni fra immagine e terreno, distanze e aree, prima divise fra
+  `Capture`, `GisExport` e `ImageRotateCrop`.
+- **src/ReportIssues.php**, **CustodyCheck.php** (nuovi): le edizioni emesse dei rapporti e le
+  verifiche generali della catena di custodia, tolte da `IntelReport` e `Custody`.
+- **src/Enhancement.php**, **EnhancementSteps.php**, **SpectralView.php** (nuovi),
+  **ManualControlPoints.php**: la logica che stava in cinque pagine di `public/api/`.
+- **tests/StructureTest.php** (nuovo): fallisce se nasce un altro ciclo.
+
+**JavaScript** (webapp/public/assets/js). `study.js` passa da 2.979 a 2.200 righe,
+`analyze.js` da 3.592 a 3.281.
+
+- **zoom-pan.js** (nuovo): un solo zoom con trascinamento e pinch per i confronti e per
+  l'analisi, che ne avevano due versioni. Nei confronti la mano sul cursore compare da subito.
+- **enhance-steps.js** (nuovo): un solo elenco dei filtri per "Migliora" e "Filtri avanzati",
+  provato contro `contract.json`.
+- **image-adjust.js**, **measure.js** (nuovi): regolazioni sui pixel e misure sul terreno, ora
+  con le loro prove.
+- **enhance-panel.js**, **spectral-panel.js**, **control-points.js** (nuovi): tre pannelli dello
+  studio, ognuno nel suo file.
+
+**Prove**: 13 in più per il webapp (294), 19 per il JavaScript (80), 3 per il servizio (273).
+
 ## 2026-12-29 — Manutenzione: database, coda dei lavori, dipendenze, HTTPS
 
 La seconda parte della revisione: niente di nuovo da vedere, ma pagine, lavori e cron si

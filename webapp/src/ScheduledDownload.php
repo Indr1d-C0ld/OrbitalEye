@@ -116,8 +116,7 @@ final class ScheduledDownload
         if (!$capture) {
             return [];
         }
-        $meta = json_decode($capture['meta_json'] ?? '', true) ?: [];
-        return array_filter(array_intersect_key($meta, ['s2_pass' => 1, 's1_pass' => 1, 'esri_imagery' => 1, 'bbox' => 1, 'fetch_aabb' => 1])
+        return array_filter(CaptureMeta::of($capture)->only('s2_pass', 's1_pass', 'esri_imagery', 'bbox', 'fetch_aabb')
             + ['capture_date' => $capture['capture_date'], 'width' => $capture['width'], 'height' => $capture['height']], fn($v) => $v !== null);
     }
 

@@ -15,8 +15,6 @@
   // UN SOLO stato di zoom/pan: zoomare o spostarsi in uno dei due sposta
   // identicamente anche l'altro, per confrontare a colpo d'occhio lo stesso
   // dettaglio prima/dopo le regolazioni.
-  const MIN_SCALE = 1, MAX_SCALE = 10, STEP = 1.25;
-  let scale = 1, tx = 0, ty = 0;
   // Sposta di default (non Annota): appena apri la pagina vuoi prima
   // esplorare/zoomare, annotare/misurare/ritagliare/sovrapporre sono azioni
   // volontarie successive.
@@ -29,149 +27,35 @@
   const imgLeft = $('#an-img-left');
   const imgRight = $('#an-img-right');
 
-  function applyTransform() {
-    const t = `translate(${tx}px, ${ty}px) scale(${scale})`;
-    contentLeft.style.transform = t;
-    contentRight.style.transform = t;
-    [contentLeft, contentRight].forEach((c) => c.style.setProperty('--zoom', scale));
-    $('#an-zoom-level').textContent = Math.round(scale * 100) + '%';
-    syncViewports();
-  }
-
-  // Sull'originale (a sinistra) non si disegna: intero, lascia sempre scorrere la pagina.
-  function syncViewports() {
-    [viewportLeft, viewportRight].forEach((v) => {
-      v.classList.toggle('mode-pan', mode === 'pan');
-      OrbitalGestures.pageScroll(v, scale <= 1.001 && (mode === 'pan' || v === viewportLeft));
-    });
-  }
-
-  function clampPan(viewport) {
-    const vw = viewport.clientWidth, vh = viewport.clientHeight;
-    const cw = vw * scale, ch = vh * scale;
-    tx = Math.max(Math.min(0, vw - cw), Math.min(0, tx));
-    ty = Math.max(Math.min(0, vh - ch), Math.min(0, ty));
-  }
-
-  function zoomAt(viewport, cx, cy, factor) {
-    const newScale = Math.max(MIN_SCALE, Math.min(MAX_SCALE, scale * factor));
-    if (newScale === scale) return;
-    const contentX = (cx - tx) / scale;
-    const contentY = (cy - ty) / scale;
-    tx = cx - contentX * newScale;
-    ty = cy - contentY * newScale;
-    scale = newScale;
-    clampPan(viewport);
-    applyTransform();
-    resizeAnnotateCanvas();
-  }
-
-  [viewportLeft, viewportRight].forEach((viewport) => {
-    viewport.addEventListener('wheel', (e) => {
-      e.preventDefault();
-      const rect = viewport.getBoundingClientRect();
-      zoomAt(viewport, e.clientX - rect.left, e.clientY - rect.top, e.deltaY < 0 ? STEP : 1 / STEP);
-    }, { passive: false });
+  const zoom = createZoomPan([
+    { viewport: viewportLeft, content: contentLeft, lookOnly: true },
+    { viewport: viewportRight, content: contentRight },
+  ], {
+    maxScale: 10,
+    onChange(scale, dragging) {
+      $('#an-zoom-level').textContent = Math.round(scale * 100) + '%';
+      // Trascinando si muove tutto con il transform CSS: si ridisegna solo la
+      // barra di scala, che resta nell'angolo dell'area visibile.
+      if (!dragging) resizeAnnotateCanvas();
+      else if (showScaleBar) redrawAnnotations();
+    },
   });
-
-  $('#an-zoom-in').addEventListener('click', () => zoomAt(viewportRight, viewportRight.clientWidth / 2, viewportRight.clientHeight / 2, STEP));
-  $('#an-zoom-out').addEventListener('click', () => zoomAt(viewportRight, viewportRight.clientWidth / 2, viewportRight.clientHeight / 2, 1 / STEP));
-  $('#an-zoom-reset').addEventListener('click', () => {
-    scale = 1; tx = 0; ty = 0;
-    applyTransform();
-    resizeAnnotateCanvas();
-  });
-
-  // ---------- Pan a trascinamento (mouse + touch), attivo solo in modalità Sposta ----------
-  function setupPan(viewport) {
-    let panning = false, startX = 0, startY = 0, startTx = 0, startTy = 0;
-    viewport.addEventListener('mousedown', (e) => {
-      if (e.button !== 0 || mode !== 'pan' || scale <= 1.001) return;
-      panning = true;
-      startX = e.clientX; startY = e.clientY;
-      startTx = tx; startTy = ty;
-      viewport.classList.add('panning');
-    });
-    window.addEventListener('mousemove', (e) => {
-      if (!panning) return;
-      tx = startTx + (e.clientX - startX);
-      ty = startTy + (e.clientY - startY);
-      clampPan(viewport);
-      applyTransform();
-      // La barra di scala live è ancorata all'area visibile: durante il pan
-      // va ridisegnata per restare nell'angolo, il resto del canvas overlay
-      // si sposta già col transform CSS.
-      if (showScaleBar) redrawAnnotations();
-    });
-    window.addEventListener('mouseup', () => {
-      if (!panning) return;
-      panning = false;
-      viewport.classList.remove('panning');
-      resizeAnnotateCanvas();
-    });
-
-    viewport.addEventListener('touchstart', (e) => {
-      if (e.touches.length !== 1 || mode !== 'pan' || scale <= 1.001) return;
-      panning = true;
-      const t = e.touches[0];
-      startX = t.clientX; startY = t.clientY;
-      startTx = tx; startTy = ty;
-    }, { passive: true });
-    viewport.addEventListener('touchmove', (e) => {
-      if (!panning || e.touches.length !== 1) return;
-      e.preventDefault();
-      const t = e.touches[0];
-      tx = startTx + (t.clientX - startX);
-      ty = startTy + (t.clientY - startY);
-      clampPan(viewport);
-      applyTransform();
-      if (showScaleBar) redrawAnnotations();
-    }, { passive: false });
-    ['touchend', 'touchcancel'].forEach((type) => viewport.addEventListener(type, () => {
-      if (!panning) return;
-      panning = false;
-      resizeAnnotateCanvas();
-    }));
-
-    // Pinch-to-zoom (due dita), equivalente touch della rotellina.
-    let pinchStartDist = null, pinchStartScale = 1;
-    const dist = (a, b) => Math.hypot(a.clientX - b.clientX, a.clientY - b.clientY);
-    viewport.addEventListener('touchstart', (e) => {
-      if (e.touches.length === 2) { pinchStartDist = dist(e.touches[0], e.touches[1]); pinchStartScale = scale; }
-    }, { passive: true });
-    viewport.addEventListener('touchmove', (e) => {
-      if (e.touches.length !== 2 || !pinchStartDist) return;
-      e.preventDefault();
-      const rect = viewport.getBoundingClientRect();
-      const mid = { x: (e.touches[0].clientX + e.touches[1].clientX) / 2 - rect.left, y: (e.touches[0].clientY + e.touches[1].clientY) / 2 - rect.top };
-      const targetScale = Math.max(MIN_SCALE, Math.min(MAX_SCALE, pinchStartScale * (dist(e.touches[0], e.touches[1]) / pinchStartDist)));
-      zoomAt(viewport, mid.x, mid.y, targetScale / scale);
-    }, { passive: false });
-    ['touchend', 'touchcancel'].forEach((type) => viewport.addEventListener(type, (e) => { if (e.touches.length < 2) pinchStartDist = null; }));
-  }
-  setupPan(viewportLeft);
-  setupPan(viewportRight);
+  $('#an-zoom-in').addEventListener('click', zoom.zoomIn);
+  $('#an-zoom-out').addEventListener('click', zoom.zoomOut);
+  $('#an-zoom-reset').addEventListener('click', zoom.reset);
 
   // ---------- Coordinate sotto il cursore, "vai a coordinata" (geo-bar.js) ----------
   OrbitalGeo.bar($('#an-geo-bar'), {
     affine: () => CFG.geoAffine,
     surfaces: [{ viewport: viewportLeft, content: contentLeft }, { viewport: viewportRight, content: contentRight }],
-    focus(fx, fy) {
-      const vw = viewportRight.clientWidth, vh = viewportRight.clientHeight;
-      scale = Math.max(scale, 4);
-      tx = vw / 2 - fx * vw * scale;
-      ty = vh / 2 - fy * vh * scale;
-      clampPan(viewportRight);
-      applyTransform();
-      resizeAnnotateCanvas();
-    },
+    focus: (fx, fy) => zoom.focus(fx, fy),
   });
 
   $$('#an-mode-toggle .mode-btn').forEach((btn) => {
     btn.addEventListener('click', () => {
       mode = btn.dataset.mode;
       $$('#an-mode-toggle .mode-btn').forEach((b) => b.classList.toggle('active', b === btn));
-      syncViewports();
+      zoom.setMode(mode);
       // Le maniglie (annotazioni/misure/overlay) dipendono da `mode` per
       // decidere se disegnarsi: al cambio modalità vanno ridisegnate subito,
       // altrimenti restano quelle (assenti o presenti) della modalità
@@ -182,7 +66,6 @@
       renderOverlay();
     });
   });
-  syncViewports();
 
   // ---------- Regolazioni in tempo reale (CSS + filtro SVG, zero rete) ----------
   // Luminosità/contrasto/saturazione: funzioni filter() native del browser,
@@ -234,12 +117,6 @@
 
   document.body.appendChild(svg);
 
-  function sharpenKernel(amount) {
-    // amount: 0-100 dallo slider -> k: 0-2 (0 = nessun effetto).
-    const k = (amount / 100) * 2;
-    return `0 ${-k} 0 ${-k} ${1 + 4 * k} ${-k} 0 ${-k} 0`;
-  }
-
   const adjust = { brightness: 100, contrast: 100, saturate: 100, sharpen: 0, gamma: 1.0 };
 
   function applyLiveFilters() {
@@ -250,7 +127,7 @@
       f += ' url(#an-gamma-filter)';
     }
     if (adjust.sharpen > 0) {
-      convolve.setAttribute('kernelMatrix', sharpenKernel(adjust.sharpen));
+      convolve.setAttribute('kernelMatrix', ImageAdjust.sharpenKernel(adjust.sharpen).join(' '));
       f += ' url(#an-sharpen-filter)';
     }
     imgRight.style.filter = f;
@@ -296,68 +173,9 @@
   // di lavoro (renderAdjustedCanvas) sia per il ritaglio per la ricerca
   // inversa (renderCropFromSelection), così il frammento ritagliato riflette
   // le stesse regolazioni visibili in anteprima, non l'immagine "nuda".
-  function clamp255(v) { return v < 0 ? 0 : (v > 255 ? 255 : v); }
-
   function applyPixelAdjustments(ctx, w, h) {
     const imageData = ctx.getImageData(0, 0, w, h);
-    const data = imageData.data;
-
-    const b = adjust.brightness / 100;
-    const c = adjust.contrast / 100;
-    const s = adjust.saturate / 100;
-    const invGamma = 1 / adjust.gamma;
-    // Matrice di saturazione preservante la luminanza (stessa usata dal
-    // filtro SVG/CSS saturate() nativo dei browser).
-    const sm = [
-      0.213 + 0.787 * s, 0.715 - 0.715 * s, 0.072 - 0.072 * s,
-      0.213 - 0.213 * s, 0.715 + 0.285 * s, 0.072 - 0.072 * s,
-      0.213 - 0.213 * s, 0.715 - 0.715 * s, 0.072 + 0.928 * s,
-    ];
-    // LUT gamma (0-255 -> 0-255): identica alla formula server-side in
-    // enhance.py gamma_correction().
-    const gammaLut = new Float64Array(256);
-    for (let v = 0; v < 256; v++) gammaLut[v] = Math.pow(v / 255, invGamma) * 255;
-
-    for (let i = 0; i < data.length; i += 4) {
-      let r = data[i], g = data[i + 1], bl = data[i + 2];
-      // Limite a 0-255 dopo OGNI passo, come fa il browser fra un filtro CSS
-      // e il successivo: con un solo limite finale, luminosità alta seguita
-      // da contrasto basso dava un file salvato visibilmente più chiaro di
-      // quello visto in anteprima (es. 200 -> 191 a schermo, 255 nel file).
-      r = clamp255(r * b); g = clamp255(g * b); bl = clamp255(bl * b); // luminosità
-      r = clamp255((r - 128) * c + 128); g = clamp255((g - 128) * c + 128); bl = clamp255((bl - 128) * c + 128); // contrasto
-      const r2 = sm[0] * r + sm[1] * g + sm[2] * bl;
-      const g2 = sm[3] * r + sm[4] * g + sm[5] * bl;
-      const b2 = sm[6] * r + sm[7] * g + sm[8] * bl; // saturazione
-      const ri = Math.max(0, Math.min(255, Math.round(r2)));
-      const gi = Math.max(0, Math.min(255, Math.round(g2)));
-      const bi = Math.max(0, Math.min(255, Math.round(b2)));
-      data[i] = adjust.gamma !== 1.0 ? gammaLut[ri] : ri; // gamma
-      data[i + 1] = adjust.gamma !== 1.0 ? gammaLut[gi] : gi;
-      data[i + 2] = adjust.gamma !== 1.0 ? gammaLut[bi] : bi;
-    }
-
-    if (adjust.sharpen > 0) {
-      const k = (adjust.sharpen / 100) * 2;
-      const kernel = [0, -k, 0, -k, 1 + 4 * k, -k, 0, -k, 0];
-      const src = new Uint8ClampedArray(data); // copia pre-convoluzione
-      for (let y = 0; y < h; y++) {
-        for (let x = 0; x < w; x++) {
-          for (let ch = 0; ch < 3; ch++) {
-            let sum = 0, ki = 0;
-            for (let ky = -1; ky <= 1; ky++) {
-              for (let kx = -1; kx <= 1; kx++, ki++) {
-                const sx = Math.min(w - 1, Math.max(0, x + kx));
-                const sy = Math.min(h - 1, Math.max(0, y + ky));
-                sum += src[(sy * w + sx) * 4 + ch] * kernel[ki];
-              }
-            }
-            data[(y * w + x) * 4 + ch] = Math.max(0, Math.min(255, sum));
-          }
-        }
-      }
-    }
-
+    ImageAdjust.apply(imageData.data, w, h, adjust);
     ctx.putImageData(imageData, 0, 0);
   }
 
@@ -453,61 +271,8 @@
   // per garantire lo stesso risultato ovunque nella piattaforma. Il risultato
   // diventa la nuova base su cui le regolazioni in tempo reale continuano ad
   // agire (imgRight viene semplicemente ripuntata al file elaborato).
-  function buildAdvancedSteps() {
-    const steps = [];
-    if ($('#an-wb').checked) steps.push({ filter: 'white_balance', params: {} });
-    if ($('#an-denoise').checked) {
-      steps.push({
-        filter: 'denoise',
-        params: { method: $('#an-denoise-method').value, strength: parseInt($('#an-denoise-strength').value, 10) },
-      });
-    }
-    if ($('#an-clahe').checked) {
-      steps.push({
-        filter: 'clahe',
-        params: { clip_limit: parseFloat($('#an-clahe-clip').value), tile_grid_size: parseInt($('#an-clahe-grid').value, 10) },
-      });
-    }
-    if ($('#an-hist-eq').checked) steps.push({ filter: 'histogram_equalization', params: {} });
-    if ($('#an-edge').checked) {
-      steps.push({
-        filter: 'edge_detect',
-        params: { low: parseInt($('#an-edge-low').value, 10), high: parseInt($('#an-edge-high').value, 10) },
-      });
-    }
-    if ($('#an-desaturate').checked) steps.push({ filter: 'desaturate', params: { amount: parseFloat($('#an-desaturate-amount').value) } });
-    return steps;
-  }
-
-  // Aggiornamento del valore mostrato accanto agli slider dei filtri
-  // avanzati (stesso schema minimale già usato per le regolazioni in tempo
-  // reale, qui applicato ai parametri prima nascosti di CLAHE/Canny/
-  // desaturazione).
-  const ADVANCED_SLIDER_DEFAULTS = [
-    ['an-clahe-clip', 'an-val-clahe-clip', '2.0'],
-    ['an-clahe-grid', 'an-val-clahe-grid', '8'],
-    ['an-edge-low', 'an-val-edge-low', '50'],
-    ['an-edge-high', 'an-val-edge-high', '150'],
-    ['an-desaturate-amount', 'an-val-desaturate', '1.0'],
-  ];
-  ADVANCED_SLIDER_DEFAULTS.forEach(([inputId, outId]) => {
-    const input = $('#' + inputId);
-    const out = $('#' + outId);
-    if (input && out) input.addEventListener('input', () => (out.textContent = input.value));
-  });
-
-  // Riporta solo i VALORI degli slider ai default (senza deselezionare i
-  // filtri già spuntati né toccare l'immagine): utile dopo aver provato
-  // parametri estremi e voler ripartire da un punto noto, senza il "reset
-  // totale" più drastico di "Ripristina originale" qui sotto.
-  $('#an-advanced-values-reset-btn').addEventListener('click', () => {
-    ADVANCED_SLIDER_DEFAULTS.forEach(([inputId, outId, def]) => {
-      const input = $('#' + inputId);
-      const out = $('#' + outId);
-      if (input) input.value = def;
-      if (out) out.textContent = def;
-    });
-  });
+  const advancedField = (name) => $('#an-' + name);
+  EnhanceSteps.bindSliders(advancedField, ['clahe-clip', 'clahe-grid', 'edge-low', 'edge-high', 'desaturate-amount'], $('#an-advanced-values-reset-btn'));
 
   // Numero dell'ultima richiesta di filtri avanzati: una risposta che arriva
   // quando nel frattempo è partita un'altra richiesta — o l'analista ha
@@ -519,7 +284,7 @@
   let appliedAdvancedSteps = [];
   const advancedApplyBtn = $('#an-advanced-apply-btn');
   advancedApplyBtn.addEventListener('click', async () => {
-    const steps = buildAdvancedSteps();
+    const steps = EnhanceSteps.read(advancedField);
     const status = $('#an-advanced-status');
     if (!steps.length) {
       status.textContent = 'Seleziona almeno un filtro.';
@@ -706,13 +471,9 @@
     displaySource: null,
   };
 
-  // Rende trasparenti i pixel dell'immagine sorgente entro una certa
-  // distanza euclidea RGB dal colore scelto, con un margine di sfumatura
-  // (1.4x la soglia) per evitare un bordo netto "a scaletta" attorno
-  // all'area resa trasparente. Richiede un'immagine same-origin (qui sempre
-  // vera: l'overlay viene sempre da un file locale via
-  // URL.createObjectURL, mai da un URL remoto) altrimenti getImageData
-  // fallirebbe per canvas "tainted".
+  // Copia dell'immagine con lo sfondo di quel colore trasparente. Richiede
+  // un'immagine same-origin (l'overlay viene sempre da un file locale), o il
+  // canvas sarebbe "tainted" e getImageData fallirebbe.
   function applyChromaKey(sourceImg, hexColor, tolerancePercent) {
     const w = sourceImg.naturalWidth || sourceImg.width;
     const h = sourceImg.naturalHeight || sourceImg.height;
@@ -722,22 +483,7 @@
     const ctx = canvas.getContext('2d');
     ctx.drawImage(sourceImg, 0, 0, w, h);
     const imageData = ctx.getImageData(0, 0, w, h);
-    const data = imageData.data;
-    const r0 = parseInt(hexColor.slice(1, 3), 16);
-    const g0 = parseInt(hexColor.slice(3, 5), 16);
-    const b0 = parseInt(hexColor.slice(5, 7), 16);
-    const maxDist = Math.sqrt(3 * 255 * 255);
-    const threshold = (tolerancePercent / 100) * maxDist;
-    const featherEnd = threshold * 1.4;
-    for (let i = 0; i < data.length; i += 4) {
-      const dr = data[i] - r0, dg = data[i + 1] - g0, db = data[i + 2] - b0;
-      const dist = Math.sqrt(dr * dr + dg * dg + db * db);
-      if (dist <= threshold) {
-        data[i + 3] = 0;
-      } else if (dist < featherEnd) {
-        data[i + 3] = Math.round(data[i + 3] * ((dist - threshold) / (featherEnd - threshold)));
-      }
-    }
+    ImageAdjust.chromaKey(imageData.data, hexColor, tolerancePercent);
     ctx.putImageData(imageData, 0, 0);
     return canvas;
   }
@@ -1072,20 +818,6 @@
   }
 
   // ---------- Barra di scala (come su una cartina) ----------
-  // Arrotonda una distanza a un valore "leggibile" (1/2/5 × potenza di 10),
-  // stessa convenzione delle barre di scala di qualunque software GIS.
-  function niceScaleDistance(targetMeters) {
-    if (!targetMeters || !isFinite(targetMeters) || targetMeters <= 0) return 1;
-    const magnitude = Math.pow(10, Math.floor(Math.log10(targetMeters)));
-    const residual = targetMeters / magnitude;
-    let nice;
-    if (residual < 1.5) nice = 1;
-    else if (residual < 3.5) nice = 2;
-    else if (residual < 7.5) nice = 5;
-    else nice = 10;
-    return nice * magnitude;
-  }
-
   // Disegnata nello stesso canvas di annotazioni/misurazioni (coordinate
   // "CSS", cioè canvas.width/height = imgRight.clientWidth/Height).
   //
@@ -1099,18 +831,6 @@
   // zoom, distanza fissa ~20% della larghezza dell'immagine, ancorata in
   // basso a sinistra dell'immagine intera; spessori scalati col fattore k
   // verso la risoluzione nativa (WYSIWYG rispetto alla vista).
-  // Metri per pixel NATIVO lungo l'orizzontale dell'immagine. Per una
-  // ripresa ruotata nello spazio dei gradi (riprese precedenti al modello
-  // metrico, vedi ImageRotateCrop) l'orizzontale dell'immagine è una
-  // direzione obliqua sul terreno, lungo cui la scala è una combinazione dei
-  // due assi — usare mppX da solo sbagliava fino al 20%. Per le riprese
-  // non ruotate o ruotate in spazio metrico si riduce esattamente a mppX.
-  function horizontalMpp() {
-    if (!CFG.rotation || !mppY) return mppX;
-    const r = (CFG.rotation * Math.PI) / 180;
-    return Math.hypot(Math.cos(r) * mppX, Math.sin(r) * mppY);
-  }
-
   // opts (solo non-live): nativePerTarget = pixel nativi per pixel del
   // bersaglio; unit = spessore di "1 px" nel bersaglio. Servono per disegnare
   // la barra su un frammento ritagliato, con la stessa scala e lo stesso
@@ -1120,17 +840,17 @@
 
     let metersPerPx, niceMeters, x0, y0, sc;
     if (live) {
-      sc = scale || 1;
-      metersPerPx = horizontalMpp() * (imgRight.naturalWidth / canvas.width); // per pixel canvas
+      const seen = zoom.visible();
+      sc = zoom.getScale();
+      metersPerPx = OrbitalMeasure.horizontal(mppX, mppY, CFG.rotation) * (imgRight.naturalWidth / canvas.width); // per pixel canvas
       const visibleWidthM = (canvas.width / sc) * metersPerPx;
-      niceMeters = niceScaleDistance(visibleWidthM * 0.2);
-      const xVisMin = -tx / sc, yVisMax = (canvas.height - ty) / sc;
-      x0 = xVisMin + 14 / sc;
-      y0 = yVisMax - 30 / sc;
+      niceMeters = OrbitalMeasure.nice(visibleWidthM * 0.2);
+      x0 = seen.x + 14 / sc;
+      y0 = seen.y + (canvas.height - 30) / sc;
     } else {
       sc = opts.unit ? 1 / opts.unit : canvas.width / targetW; // divisore comune: k = 1/sc
-      metersPerPx = horizontalMpp() * (opts.nativePerTarget || imgRight.naturalWidth / targetW);
-      niceMeters = niceScaleDistance(metersPerPx * targetW * 0.2);
+      metersPerPx = OrbitalMeasure.horizontal(mppX, mppY, CFG.rotation) * (opts.nativePerTarget || imgRight.naturalWidth / targetW);
+      niceMeters = OrbitalMeasure.nice(metersPerPx * targetW * 0.2);
       x0 = targetW * 0.03;
       y0 = targetH - targetH * 0.05;
     }
@@ -1404,15 +1124,7 @@
   }
   updateScaleStatus();
 
-  function formatDistance(m) {
-    // Una misura senza scala nota (distanceM null: scala non ancora
-    // calcolata, o calibrazione manuale non più attiva dopo un
-    // ricaricamento) prima faceva lanciare un'eccezione a m.toFixed: le
-    // liste di annotazioni e misurazioni restavano vuote, come se il lavoro
-    // salvato fosse andato perso.
-    if (typeof m !== 'number' || !isFinite(m)) return '— (scala non nota)';
-    return m >= 1000 ? (m / 1000).toFixed(2) + ' km' : m.toFixed(1) + ' m';
-  }
+  const formatDistance = OrbitalMeasure.format;
 
   // Ricalcola la distanza di ogni misurazione con la scala corrente: va
   // fatto ogni volta che la scala diventa nota (geografica o calibrata a
@@ -1675,29 +1387,7 @@
     const natW = imgLeft.naturalWidth, natH = imgLeft.naturalHeight;
     const dxPx = ((x2 - x1) / canvas.width) * natW;
     const dyPx = ((y2 - y1) / canvas.height) * natH;
-    if (mppX && mppY) {
-      // Se la ripresa è stata scaricata ruotata (vedi ImageRotateCrop.php),
-      // gli assi pixel dell'immagine non sono più allineati a lon/lat: "un
-      // passo a destra" nell'immagine corrisponde sul terreno a una
-      // direzione ruotata di CFG.rotation rispetto a est, non più pura
-      // longitudine. mppX/mppY restano validi solo nel sistema LOCALE
-      // (allineato a lon/lat, quello di prima della rotazione): riportiamo
-      // lo spostamento lì (ruotandolo indietro di CFG.rotation, inversa
-      // esatta della trasformazione applicata in fase di ritaglio) prima di
-      // applicare le due scale per asse — altrimenti la distanza calcolata
-      // è sistematicamente sbagliata, tanto più quanto più l'angolo si
-      // avvicina a 45°/135° (verificato: senza questa correzione l'errore
-      // può arrivare a un fattore ~mppX/mppY, non un semplice offset).
-      let localDxPx = dxPx, localDyPx = dyPx;
-      if (CFG.rotation) {
-        const rad = (CFG.rotation * Math.PI) / 180;
-        localDxPx = dxPx * Math.cos(rad) - dyPx * Math.sin(rad);
-        localDyPx = dxPx * Math.sin(rad) + dyPx * Math.cos(rad);
-      }
-      const dxM = localDxPx * mppX, dyM = localDyPx * mppY;
-      return { distanceM: Math.sqrt(dxM * dxM + dyM * dyM), dxPx, dyPx };
-    }
-    return { distanceM: null, dxPx, dyPx };
+    return { distanceM: OrbitalMeasure.distance(dxPx, dyPx, mppX, mppY, CFG.rotation), dxPx, dyPx };
   }
 
   // ---------- Identificazione velivolo dalle misure ----------
@@ -2741,12 +2431,12 @@
       w: overlayLocalToCanvas(-hw, 0),
       e: overlayLocalToCanvas(hw, 0),
     };
-    const rotate = overlayLocalToCanvas(0, -hh - OVERLAY_ROTATE_HANDLE_OFFSET / scale);
+    const rotate = overlayLocalToCanvas(0, -hh - OVERLAY_ROTATE_HANDLE_OFFSET / zoom.getScale());
     // Maniglia opacità: piccola guida sotto il lato inferiore, la posizione
     // lungo la guida (da sinistra a destra) È il valore di opacità 0→1.
-    const opacityTrackL = overlayLocalToCanvas(-hw, hh + OVERLAY_OPACITY_HANDLE_OFFSET / scale);
-    const opacityTrackR = overlayLocalToCanvas(hw, hh + OVERLAY_OPACITY_HANDLE_OFFSET / scale);
-    const opacity = overlayLocalToCanvas(-hw + overlay.opacity * 2 * hw, hh + OVERLAY_OPACITY_HANDLE_OFFSET / scale);
+    const opacityTrackL = overlayLocalToCanvas(-hw, hh + OVERLAY_OPACITY_HANDLE_OFFSET / zoom.getScale());
+    const opacityTrackR = overlayLocalToCanvas(hw, hh + OVERLAY_OPACITY_HANDLE_OFFSET / zoom.getScale());
+    const opacity = overlayLocalToCanvas(-hw + overlay.opacity * 2 * hw, hh + OVERLAY_OPACITY_HANDLE_OFFSET / zoom.getScale());
     return { corners, edges, rotate, opacityTrackL, opacityTrackR, opacity };
   }
 
@@ -2972,8 +2662,8 @@
   // ingrandimento. Prima a 10× apparivano dieci volte più grandi, coprendo
   // proprio i dettagli per cui si era zoomato, e vicino a elementi esistenti
   // si agganciava una maniglia invece di iniziare un nuovo disegno.
-  function handleDrawR() { return HANDLE_R / scale; }
-  function handleHitR() { return Math.max(8, HANDLE_R * 3) / scale; }
+  function handleDrawR() { return HANDLE_R / zoom.getScale(); }
+  function handleHitR() { return Math.max(8, HANDLE_R * 3) / zoom.getScale(); }
   const OPPOSITE_CORNER = { tl: 'br', tr: 'bl', bl: 'tr', br: 'tl' };
 
   function cornerPoint(rx, ry, rw, rh, name) {
@@ -3076,7 +2766,7 @@
     async function finishAnnotate(x, y) {
       const w = Math.abs(x - startX), h = Math.abs(y - startY);
       const rx = Math.min(startX, x), ry = Math.min(startY, y);
-      if (w * scale < 6 || h * scale < 6) { redrawAnnotations(); return; } // soglie in px a schermo, indipendenti dallo zoom
+      if (w * zoom.getScale() < 6 || h * zoom.getScale() < 6) { redrawAnnotations(); return; } // soglie in px a schermo, indipendenti dallo zoom
 
       const label = prompt('Etichetta annotazione (es. "Nuova struttura"):', '');
       if (label === null) { redrawAnnotations(); return; }
@@ -3101,7 +2791,7 @@
 
     function finishMeasure(x, y) {
       const pixelLen = Math.hypot(x - startX, y - startY);
-      if (pixelLen * scale < 6) { redrawAnnotations(); return; } // a 10× una misura di pochi px canvas è legittima
+      if (pixelLen * zoom.getScale() < 6) { redrawAnnotations(); return; } // a 10× una misura di pochi px canvas è legittima
       if (shadowMeasureArmed === 'time') {
         // Serve la direzione, non la lunghezza: la linea non diventa una misura.
         shadowMeasureArmed = null;
@@ -3153,7 +2843,7 @@
       const w = Math.abs(x - startX), h = Math.abs(y - startY);
       const rx = Math.min(startX, x), ry = Math.min(startY, y);
       redrawAnnotations();
-      if (w * scale < 10 || h * scale < 10) return;
+      if (w * zoom.getScale() < 10 || h * zoom.getScale() < 10) return;
       renderCropFromSelection(rx, ry, w, h);
     }
 
@@ -3586,7 +3276,6 @@
     }).observe(floating);
   })();
 
-  applyTransform();
   applyLiveFilters();
   loadAnnotations();
 })();

@@ -33,19 +33,6 @@
  */
 final class ImageRotateCrop
 {
-    /** Valore dei metadati che identifica le riprese ruotate con questo
-     * modello (rotazione in spazio metrico, pixel isotropi). Le riprese
-     * ruotate prima della correzione ne sono prive: la loro immagine è
-     * ruotata nello spazio dei gradi. */
-    public const ROTATION_MODEL = 'metric';
-
-    /** Rapporto fra la lunghezza a terra di un grado di longitudine e di un
-     * grado di latitudine alla latitudine data. */
-    public static function lonScale(float $lat): float
-    {
-        return max(1e-6, cos(deg2rad($lat)));
-    }
-
     /**
      * Calcola il bounding box (non ruotato) che racchiude per intero il
      * rettangolo $rect ruotato di $rotationDeg attorno al proprio centro.
@@ -75,7 +62,7 @@ final class ImageRotateCrop
 
         // Rotazione in spazio metrico (vedi intestazione della classe): la
         // longitudine va prima portata alla stessa scala della latitudine.
-        $k = self::lonScale($cLat);
+        $k = Geo::lonScale($cLat);
         $halfX = $halfLon * $k;
         $encHalfX = ($halfX * $cos + $halfLat * $sin) * $margin;
         $encHalfLat = ($halfX * $sin + $halfLat * $cos) * $margin;
@@ -127,7 +114,7 @@ final class ImageRotateCrop
 
         $cLon = ($rect[0] + $rect[2]) / 2;
         $cLat = ($rect[1] + $rect[3]) / 2;
-        $k = self::lonScale($cLat);
+        $k = Geo::lonScale($cLat);
 
         // 1) Ricampionamento a pixel quadrati IN METRI (vedi intestazione):
         //    in "unità di latitudine" un pixel copre dx = Δlon·k/larghezza in

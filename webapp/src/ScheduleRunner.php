@@ -159,10 +159,7 @@ final class ScheduleRunner
             // precedente (vedi CaptureFetcher), così il livello di metadati
             // interrogato è lo stesso e il confronto delle date è affidabile.
             try {
-                $mpp = Capture::resolveMpp([
-                    'meta_json' => json_encode(['bbox' => $prevMeta['bbox']]),
-                    'width' => $prevMeta['width'] ?? null, 'height' => $prevMeta['height'] ?? null,
-                ]);
+                $mpp = CaptureMeta::from(['bbox' => $prevMeta['bbox']])->scale($prevMeta['width'] ?? null, $prevMeta['height'] ?? null);
                 $area = $prevMeta['fetch_aabb'] ?? $prevMeta['bbox'];
                 $current = EsriImageryMetadata::query($area, (float) ($mpp['mpp_x'] ?? 0));
                 $signature = EsriImageryMetadata::signature($current);
@@ -258,7 +255,7 @@ final class ScheduleRunner
                 // Allineamento dalle coordinate, come dalla pagina (vedi
                 // ComparisonRunner::geoControlPoints).
                 'geo_points' => $newCapture ? (ComparisonRunner::geoControlPoints($prevCapture, $newCapture) ?? []) : [],
-            ], ComparisonRunner::TIMEOUT);
+            ], PythonServiceClient::IMAGE_TIMEOUT);
             $changedRatio = (float) ($cmp['stats']['changed_ratio'] ?? 1.0);
             $indexLine = IndexChange::alertLine($cmp['stats']['indices'] ?? null);
             // /analysis/compare scrive sempre una cartella results/<id>/ con sei

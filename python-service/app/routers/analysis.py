@@ -4,9 +4,10 @@ import time
 
 import numpy as np
 from fastapi import APIRouter, Depends, HTTPException
-from pydantic import BaseModel, Field
+from pydantic import Field
 
 from ..config import settings
+from ..contract import EngineRequest, one_of
 from ..core import clouds as cloudsmod
 from ..core import detect as detectmod
 from ..core import diff as diffmod
@@ -33,12 +34,12 @@ _compare_slots = threading.BoundedSemaphore(MAX_COMPARES)
 router = APIRouter(prefix="/analysis", tags=["analysis"], dependencies=[Depends(require_service_key)])
 
 
-class EnhanceStep(BaseModel):
-    filter: str
+class EnhanceStep(EngineRequest):
+    filter: str = Field(..., **one_of(*enhancemod.FILTER_REGISTRY))
     params: dict = Field(default_factory=dict)
 
 
-class EnhanceRequest(BaseModel):
+class EnhanceRequest(EngineRequest):
     capture_path: str
     steps: list[EnhanceStep] = Field(default_factory=list)
 
@@ -63,14 +64,17 @@ def enhance(req: EnhanceRequest):
     return {"id": out_id, "relative_path": f"processed/{out_id}.png"}
 
 
-class ControlPoint(BaseModel):
+class ControlPoint(EngineRequest):
     ax: float
     ay: float
     bx: float
     by: float
 
 
-class CompareRequest(BaseModel):
+DIFF_METHODS = ("ssim", "absdiff", "robust")
+
+
+class CompareRequest(EngineRequest):
     capture_a_path: str
     capture_b_path: str
     # Scala reale (metri/pixel per asse) della ripresa A: se presente, le
@@ -101,7 +105,7 @@ class CompareRequest(BaseModel):
     # La ripresa A è la più recente delle due: prima e dopo vanno scambiati.
     a_is_later: bool = False
     align: bool = True
-    diff_method: str = "ssim"  # 'ssim' | 'absdiff' | 'robust'
+    diff_method: str = Field("ssim", **one_of(*DIFF_METHODS))
     # Scala del confronto robusto, in metri (vedi diff.compute_robust_diff).
     analysis_scale_m: float = Field(diffmod.ROBUST_SCALE_M, ge=0.5, le=20)
     threshold: int = 30
@@ -213,7 +217,7 @@ def _compare(req: CompareRequest) -> dict:
     if not path_a.is_file() or not path_b.is_file():
         raise HTTPException(status_code=404, detail="Una o entrambe le immagini non sono state trovate")
 
-    if req.diff_method not in ("ssim", "absdiff", "robust"):
+    if req.diff_method not in DIFF_METHODS:
         # Prima un valore sconosciuto ricadeva in silenzio su SSIM, mentre i
         # parametri restituiti riportavano il metodo richiesto.
         raise HTTPException(status_code=400, detail="Metodo di differenza non valido (ssim|absdiff|robust)")
@@ -404,7 +408,7 @@ def _compare(req: CompareRequest) -> dict:
     }
 
 
-class RegisterManualRequest(BaseModel):
+class RegisterManualRequest(EngineRequest):
     capture_a_path: str
     capture_b_path: str
     control_points: list[ControlPoint]
@@ -456,10 +460,15 @@ def register_manual(req: RegisterManualRequest):
     }
 
 
-class SpectralViewRequest(BaseModel):
+# Indici sulla coppia Rosso+NIR e quelli sulla terna a onde corte.
+NIR_MODES = ("ndvi", "ndwi", "false_color_ir")
+SWIR_MODES = ("nbr", "ndmi", "swir", "fire")
+
+
+class SpectralViewRequest(EngineRequest):
     true_color_path: str
     nir_red_path: str | None = None
-    mode: str = "ndvi"  # una di SPECTRAL_MODES
+    mode: str = Field("ndvi", **one_of(*NIR_MODES, *SWIR_MODES))
     # Terna a onde corte (B12, B11, B8A), per nbr, ndmi, swir e fire.
     swir_path: str | None = None
     # Metri per pixel della ripresa, per misurare i punti di fuoco.
@@ -467,11 +476,6 @@ class SpectralViewRequest(BaseModel):
     # Guadagno con cui è stata salvata la coppia Rosso+NIR (metadati della
     # ripresa). Assente per le riprese scaricate prima che diventasse 1.0.
     nir_gain: float | None = None
-
-
-# Indici sulla coppia Rosso+NIR e quelli sulla terna a onde corte.
-NIR_MODES = ("ndvi", "ndwi", "false_color_ir")
-SWIR_MODES = ("nbr", "ndmi", "swir", "fire")
 
 
 @router.post("/spectral_view")
@@ -552,7 +556,7 @@ def spectral_view(req: SpectralViewRequest):
     return {"relative_path": f"processed/{out_id}.png", **extra}
 
 
-class DetectRequest(BaseModel):
+class DetectRequest(EngineRequest):
     capture_path: str
     # Metri/pixel della ripresa, se noti: servono all'ingrandimento
     # facoltativo per gli oggetti piccoli e alla passata per gli oggetti

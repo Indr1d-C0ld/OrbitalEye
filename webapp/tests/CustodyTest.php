@@ -75,9 +75,9 @@ test('custodia: la verifica generale scrive solo le novità e un riepilogo', fun
     $a = cu_capture($s);
     $b = cu_capture($s, [], 'esri', 2);
     unlink(Config::storageRoot() . '/' . Capture::find($b)['relative_path']);
-    $r = Custody::verifyAll(['study_id' => $s]);
+    $r = CustodyCheck::verifyAll(['study_id' => $s]);
     assert_same(['captures' => 2, 'ok' => 1, 'altered' => 0, 'missing' => 1, 'unreadable' => 0, 'reports' => 0], $r);
-    Custody::verifyAll(['study_id' => $s]);
+    CustodyCheck::verifyAll(['study_id' => $s]);
     $events = array_count_values(array_column(Custody::entries(['study_id' => $s]), 'event'));
     assert_same(1, $events['missing'], 'la stessa anomalia non si ripete');
     assert_same(2, $events['checked_all']);

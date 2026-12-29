@@ -6,8 +6,14 @@ final class PythonServiceException extends RuntimeException
 
 final class PythonServiceClient
 {
+    /** Secondi per un confronto o un'elaborazione dell'immagine intera: con i 60
+     * predefiniti il cron rinunciava mentre il servizio stava ancora calcolando. */
+    public const IMAGE_TIMEOUT = 240;
+
     /** Sostituisce il servizio nei test: fn(string $path, array $payload, ?int $timeout): array. */
     public static ?Closure $stub = null;
+    /** Nei test vede ogni richiesta prima che parta: fn(string $path, array $payload): void. */
+    public static ?Closure $onRequest = null;
 
     private string $baseUrl;
     private string $apiKey;
@@ -25,6 +31,9 @@ final class PythonServiceClient
      * diversi dal valore generale di configurazione (es. i download). */
     public function post(string $path, array $payload, ?int $timeout = null): array
     {
+        if (self::$onRequest) {
+            (self::$onRequest)($path, $payload);
+        }
         if (self::$stub) {
             return (self::$stub)($path, $payload, $timeout);
         }

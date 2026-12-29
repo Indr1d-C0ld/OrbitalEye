@@ -26,10 +26,6 @@ final class ComparisonException extends RuntimeException
  */
 final class ComparisonRunner
 {
-    /** Secondi per un confronto o un'elaborazione dell'immagine intera: con i 60
-     * predefiniti il cron rinunciava mentre il servizio stava ancora calcolando. */
-    public const TIMEOUT = 240;
-
     /**
      * Metodi di confronto (diff_method), con l'etichetta per l'interfaccia.
      * 'auto' non arriva mai al servizio di analisi: diventa 'robust' o
@@ -123,7 +119,7 @@ final class ComparisonRunner
             throw new ComparisonException('Le riprese non appartengono a questo studio');
         }
 
-        $enhanceSteps = self::enhanceSteps($body['enhance'] ?? []);
+        $enhanceSteps = EnhancementSteps::fromOptions($body['enhance'] ?? []);
         $alignMode = in_array($body['align_mode'] ?? 'auto', ['auto', 'features', 'manual'], true) ? ($body['align_mode'] ?? 'auto') : 'auto';
         $align = !empty($body['align']);
 
@@ -166,7 +162,6 @@ final class ComparisonRunner
             'mpp_y' => $mpp['mpp_y'] ?? null,
             'align' => $align,
             'diff_method' => self::resolveDiffMethod($requestedMethod, $mpp ?: null, $coarsest),
-            'diff_method_requested' => $requestedMethod,
             'analysis_scale_m' => self::ROBUST_SCALE_M,
             'threshold' => (int) ($body['threshold'] ?? 30),
             'use_otsu' => !empty($body['use_otsu']),
@@ -184,10 +179,14 @@ final class ComparisonRunner
 
         $progress(15, $geoPoints ? 'Allineamento dalle coordinate e confronto…' : 'Allineamento e confronto…');
         try {
-            $result = (new PythonServiceClient())->post('/analysis/compare', $payload, self::TIMEOUT);
+            $result = (new PythonServiceClient())->post('/analysis/compare', $payload, PythonServiceClient::IMAGE_TIMEOUT);
         } catch (PythonServiceException $e) {
             throw new ComparisonException($e->getMessage(), 502);
         }
+
+        // Da qui $payload è il resoconto del confronto, che si salva con lui: il
+        // servizio non deve ricevere ciò che non gli serve (vedi contract.json).
+        $payload['diff_method_requested'] = $requestedMethod;
 
         // Riprese Sentinel-2 di cui non si conoscono le nuvole (scaricate prima
         // che la maschera venisse salvata, o ritagli): possono risultare come
@@ -263,7 +262,7 @@ final class ComparisonRunner
         if (!$geo) {
             throw new ComparisonException('Per limitare il confronto a una zona serve che la ripresa A abbia le coordinate.');
         }
-        $points = array_map(fn($p) => array_map(fn($v) => round($v, 6), Capture::lonLatToFrac($geo, $p[0], $p[1])), $zone['polygon']);
+        $points = array_map(fn($p) => array_map(fn($v) => round($v, 6), Geo::lonLatToFrac($geo, $p[0], $p[1])), $zone['polygon']);
         return ['name' => $zone['name'], 'points' => $points];
     }
 
@@ -283,8 +282,8 @@ final class ComparisonRunner
         $rows = $cols = [];
         foreach ([0.1, 0.3, 0.5, 0.7, 0.9] as $fy) {
             foreach ([0.1, 0.3, 0.5, 0.7, 0.9] as $fx) {
-                [$lon, $lat] = Capture::fracToLonLat($ga, $fx, $fy);
-                [$bx, $by] = Capture::lonLatToFrac($gb, $lon, $lat);
+                [$lon, $lat] = Geo::fracToLonLat($ga, $fx, $fy);
+                [$bx, $by] = Geo::lonLatToFrac($gb, $lon, $lat);
                 if ($bx < 0 || $bx > 1 || $by < 0 || $by > 1) {
                     continue;
                 }
@@ -351,38 +350,5 @@ final class ComparisonRunner
             error_log('OrbitalEye: confronto per oggetti non riuscito: ' . $e->getMessage());
             return ['available' => false, 'reason' => 'Confronto degli oggetti non riuscito: ' . $e->getMessage()];
         }
-    }
-
-    private static function enhanceSteps(array $opts): array
-    {
-        $steps = [];
-        if (!empty($opts['white_balance'])) {
-            $steps[] = ['filter' => 'white_balance', 'params' => new stdClass()];
-        }
-        if (!empty($opts['denoise'])) {
-            $steps[] = ['filter' => 'denoise', 'params' => [
-                'method' => $opts['denoise_method'] ?? 'gaussian',
-                'strength' => (int) ($opts['denoise_strength'] ?? 3),
-            ]];
-        }
-        if (!empty($opts['clahe'])) {
-            $steps[] = ['filter' => 'clahe', 'params' => [
-                'clip_limit' => (float) ($opts['clahe_clip'] ?? 2.0),
-                'tile_grid_size' => (int) ($opts['clahe_grid'] ?? 8),
-            ]];
-        }
-        if (!empty($opts['hist_eq'])) {
-            $steps[] = ['filter' => 'histogram_equalization', 'params' => new stdClass()];
-        }
-        if (!empty($opts['gamma_enabled'])) {
-            $steps[] = ['filter' => 'gamma', 'params' => ['gamma' => (float) ($opts['gamma'] ?? 1.0)]];
-        }
-        if (!empty($opts['sharpen'])) {
-            $steps[] = ['filter' => 'sharpen', 'params' => ['amount' => (float) ($opts['sharpen_amount'] ?? 1.0)]];
-        }
-        if (!empty($opts['desaturate'])) {
-            $steps[] = ['filter' => 'desaturate', 'params' => ['amount' => (float) ($opts['desaturate_amount'] ?? 1.0)]];
-        }
-        return $steps;
     }
 }

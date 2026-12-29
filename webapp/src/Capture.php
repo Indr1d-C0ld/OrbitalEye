@@ -14,14 +14,11 @@ final class Capture
     /** Nome leggibile della fonte di una ripresa (miniature, elenchi). */
     public static function sourceLabel(array $capture): string
     {
-        $meta = json_decode($capture['meta_json'] ?? '', true);
-        if (!empty($meta['wayback'])) {
+        $meta = CaptureMeta::of($capture);
+        if ($meta->wayback()) {
             return 'Esri Wayback';
         }
-        if (!empty($meta['tile_source']['name'])) {
-            return (string) $meta['tile_source']['name'];
-        }
-        return [
+        return $meta->tileSourceName() ?? [
             'esri' => 'Esri',
             'sentinelhub' => 'Sentinel-2',
             'sentinel1' => 'Sentinel-1 SAR',
@@ -61,7 +58,7 @@ final class Capture
             ':path' => $relativePath,
             ':w' => $width,
             ':h' => $height,
-            ':meta' => $meta ? json_encode($meta) : null,
+            ':meta' => CaptureMeta::encode($meta),
         ]);
         $id = (int) Database::get()->lastInsertId();
         // Impronte SHA-256 dei file (vedi Custody). Se il registro non si può
@@ -73,16 +70,6 @@ final class Capture
             error_log("OrbitalEye: impronta della ripresa $id non registrata: " . $e->getMessage());
         }
         return $id;
-    }
-
-    private static function haversineMeters(float $lat1, float $lon1, float $lat2, float $lon2): float
-    {
-        $earthR = 6371000.0;
-        $toRad = fn (float $d): float => $d * M_PI / 180;
-        $dLat = $toRad($lat2 - $lat1);
-        $dLon = $toRad($lon2 - $lon1);
-        $a = sin($dLat / 2) ** 2 + cos($toRad($lat1)) * cos($toRad($lat2)) * sin($dLon / 2) ** 2;
-        return 2 * $earthR * atan2(sqrt($a), sqrt(1 - $a));
     }
 
     /**
@@ -110,24 +97,7 @@ final class Capture
      */
     public static function resolveMpp(array $capture): ?array
     {
-        $meta = json_decode($capture['meta_json'] ?? '', true);
-        if (!is_array($meta)) {
-            return null;
-        }
-        if (isset($meta['mpp_x'], $meta['mpp_y'])) {
-            return ['mpp_x' => (float) $meta['mpp_x'], 'mpp_y' => (float) $meta['mpp_y']];
-        }
-        if (!empty($meta['bbox']) && is_array($meta['bbox']) && count($meta['bbox']) === 4
-            && !empty($capture['width']) && !empty($capture['height'])
-        ) {
-            [$minLon, $minLat, $maxLon, $maxLat] = array_map('floatval', $meta['bbox']);
-            $centerLat = ($minLat + $maxLat) / 2;
-            $centerLon = ($minLon + $maxLon) / 2;
-            $widthM = self::haversineMeters($centerLat, $minLon, $centerLat, $maxLon);
-            $heightM = self::haversineMeters($minLat, $centerLon, $maxLat, $centerLon);
-            return ['mpp_x' => $widthM / (int) $capture['width'], 'mpp_y' => $heightM / (int) $capture['height']];
-        }
-        return null;
+        return CaptureMeta::of($capture)->scale($capture['width'] ?? null, $capture['height'] ?? null);
     }
 
     /**
@@ -151,7 +121,7 @@ final class Capture
         // ImageRotateCrop): la deformazione è obliqua, uno stiramento lungo gli
         // assi dell'immagine non la corregge.
         $geo = self::resolveGeoRef($capture);
-        if ($geo && abs($geo['rotation']) >= 0.01 && $geo['rotation_model'] !== ImageRotateCrop::ROTATION_MODEL) {
+        if ($geo && abs($geo['rotation']) >= 0.01 && $geo['rotation_model'] !== Geo::ROTATION_MODEL) {
             return null;
         }
         $r = $mpp['mpp_x'] / $mpp['mpp_y'];
@@ -194,13 +164,13 @@ final class Capture
      */
     public static function source(array $capture): ?array
     {
-        $meta = json_decode($capture['meta_json'] ?? '', true) ?: [];
-        if (empty($meta['source_capture_id'])) {
+        $meta = CaptureMeta::of($capture);
+        $id = $meta->sourceId();
+        if ($id === null) {
             return null;
         }
-        $id = (int) $meta['source_capture_id'];
-        $kept = $meta['deleted_source'] ?? null;
-        return self::find($id) ?? (is_array($kept) ? [
+        $kept = $meta->deletedSource();
+        return self::find($id) ?? ($kept !== null ? [
             'id' => $id,
             'study_id' => $capture['study_id'] ?? null,
             'label' => $kept['label'] ?? null,
@@ -213,12 +183,15 @@ final class Capture
         ] : null);
     }
 
-    /** La ripresa e le sue sorgenti, dalla più vicina: [ripresa, metadati decodificati]. */
+    /**
+     * La ripresa e le sue sorgenti, dalla più vicina.
+     * @return array<int, array{0:array, 1:CaptureMeta}>
+     */
     public static function chain(array $capture): array
     {
         $out = [];
         for ($c = $capture; $c && !isset($out[(int) ($c['id'] ?? 0)]); $c = self::source($c)) {
-            $out[(int) ($c['id'] ?? 0)] = [$c, json_decode($c['meta_json'] ?? '', true) ?: []];
+            $out[(int) ($c['id'] ?? 0)] = [$c, CaptureMeta::of($c)];
         }
         return array_values($out);
     }
@@ -244,11 +217,10 @@ final class Capture
      * essere eliminata (vedi source). */
     private static function keepInDerived(array $capture): void
     {
-        $meta = json_decode($capture['meta_json'] ?? '', true) ?: [];
-        unset($meta['nir_relative_path'], $meta['swir_relative_path'], $meta['original']); // file eliminati con lei
         $kept = [
             'label' => $capture['label'], 'source' => $capture['source'], 'capture_date' => $capture['capture_date'],
-            'width' => $capture['width'], 'height' => $capture['height'], 'meta' => $meta,
+            'width' => $capture['width'], 'height' => $capture['height'],
+            'meta' => CaptureMeta::of($capture)->without('nir_relative_path', 'swir_relative_path', 'original'), // file eliminati con lei
         ];
         // json_insert: chi ha già la sua (una copia di una copia) la tiene.
         Database::get()->prepare(
@@ -261,8 +233,7 @@ final class Capture
     public static function sensorResolution(array $capture): ?float
     {
         foreach (self::chain($capture) as [$c, $meta]) {
-            $res = (float) ($meta['esri_imagery']['acquisitions'][0]['resolution_m'] ?? 0);
-            if ($res > 0) {
+            if ($res = $meta->esriResolution()) {
                 return $res;
             }
             if (in_array($c['source'] ?? '', ['sentinelhub', 'sentinel1'], true)) {
@@ -308,16 +279,11 @@ final class Capture
     public static function bands(array $capture): ?array
     {
         foreach (self::chain($capture) as [$c, $meta]) {
-            if (!empty($meta['crop']) || (int) $c['width'] !== (int) $capture['width'] || (int) $c['height'] !== (int) $capture['height']) {
+            if ($meta->crop() || (int) $c['width'] !== (int) $capture['width'] || (int) $c['height'] !== (int) $capture['height']) {
                 return null;
             }
-            if (!empty($meta['nir_relative_path']) || !empty($meta['swir_relative_path'])) {
-                return [
-                    'green' => $c['relative_path'],
-                    'nir' => isset($meta['nir_relative_path']) ? (string) $meta['nir_relative_path'] : null,
-                    'nir_gain' => isset($meta['nir_gain']) ? (float) $meta['nir_gain'] : null,
-                    'swir' => isset($meta['swir_relative_path']) ? (string) $meta['swir_relative_path'] : null,
-                ];
+            if ($meta->nir() || $meta->swir()) {
+                return ['green' => $c['relative_path'], 'nir' => $meta->nir(), 'nir_gain' => $meta->nirGain(), 'swir' => $meta->swir()];
             }
         }
         return null;
@@ -340,19 +306,8 @@ final class Capture
         $seen = [];
         while ($capture && !isset($seen[(int) $capture['id']])) {
             $seen[(int) $capture['id']] = true;
-            $meta = json_decode($capture['meta_json'] ?? '', true);
-            if (!is_array($meta)) {
-                return null;
-            }
-            if (!empty($meta['bbox']) && is_array($meta['bbox']) && count($meta['bbox']) === 4) {
-                return [
-                    'bbox' => array_map('floatval', $meta['bbox']),
-                    'rotation' => (float) ($meta['rotation'] ?? 0),
-                    'rotation_model' => $meta['rotation_model'] ?? null,
-                ];
-            }
-            if (empty($meta['source_capture_id'])) {
-                return null;
+            if ($geo = CaptureMeta::of($capture)->geoRef()) {
+                return $geo;
             }
             // Solo le derivate "a immagine intera" condividono la griglia della
             // sorgente: si riconoscono dalle dimensioni identiche. Un vecchio
@@ -398,90 +353,13 @@ final class Capture
         // ritaglio, con la stessa rotazione della sorgente e lati pari a
         // quelli del ritaglio (nel sistema ruotato della sorgente).
         [$fx, $fy, $fw, $fh] = [$crop['x'], $crop['y'], $crop['w'], $crop['h']];
-        [$cLon, $cLat] = self::fracToLonLat($geo, $fx + $fw / 2, $fy + $fh / 2);
+        [$cLon, $cLat] = Geo::fracToLonLat($geo, $fx + $fw / 2, $fy + $fh / 2);
         [$minLon, $minLat, $maxLon, $maxLat] = $geo['bbox'];
         $halfLon = ($maxLon - $minLon) * $fw / 2;
         $halfLat = ($maxLat - $minLat) * $fh / 2;
         $meta['bbox'] = [$cLon - $halfLon, $cLat - $halfLat, $cLon + $halfLon, $cLat + $halfLat];
         $meta['crop'] = ['x' => $fx, 'y' => $fy, 'w' => $fw, 'h' => $fh];
         return $meta;
-    }
-
-    /**
-     * Converte un punto dell'immagine (frazioni 0..1, origine in alto a
-     * sinistra) in [lon, lat], dato il riferimento di resolveGeoRef().
-     *
-     * Ripresa non ruotata: interpolazione lineare sulla bbox (le immagini
-     * sono equirettangolari). Ripresa ruotata: il punto viene riportato nel
-     * sistema del rettangolo di base e ruotato attorno al suo centro, nello
-     * stesso spazio in cui è stata ruotata l'immagine — metrico per le
-     * riprese attuali (vedi ImageRotateCrop), dei gradi per quelle più
-     * vecchie. In entrambi i casi il risultato è esatto, non approssimato.
-     */
-    public static function fracToLonLat(array $geo, float $fx, float $fy): array
-    {
-        [$minLon, $minLat, $maxLon, $maxLat] = $geo['bbox'];
-        $rotation = (float) ($geo['rotation'] ?? 0);
-        if (abs($rotation) < 0.01) {
-            return [$minLon + $fx * ($maxLon - $minLon), $maxLat - $fy * ($maxLat - $minLat)];
-        }
-        $cLon = ($minLon + $maxLon) / 2;
-        $cLat = ($minLat + $maxLat) / 2;
-        $k = ($geo['rotation_model'] ?? null) === ImageRotateCrop::ROTATION_MODEL
-            ? ImageRotateCrop::lonScale($cLat)
-            : 1.0;
-        // Coordinate "schermo" (x verso est, y verso sud) nel sistema del
-        // rettangolo di base, in unità di latitudine.
-        $ex = ($fx - 0.5) * ($maxLon - $minLon) * $k;
-        $ey = ($fy - 0.5) * ($maxLat - $minLat);
-        $t = deg2rad($rotation); // positivo = orario, come sulla mappa
-        $x = $ex * cos($t) - $ey * sin($t);
-        $y = $ex * sin($t) + $ey * cos($t);
-        return [$cLon + $x / $k, $cLat - $y];
-    }
-
-    /**
-     * Inverso di fracToLonLat(): il punto [lon, lat] in frazioni
-     * dell'immagine (0..1 dentro l'immagine, fuori se il punto cade fuori).
-     * Usato per allineare due riprese dalle coordinate (ComparisonRunner).
-     */
-    public static function lonLatToFrac(array $geo, float $lon, float $lat): array
-    {
-        [$minLon, $minLat, $maxLon, $maxLat] = $geo['bbox'];
-        $rotation = (float) ($geo['rotation'] ?? 0);
-        if (abs($rotation) < 0.01) {
-            return [($lon - $minLon) / ($maxLon - $minLon), ($maxLat - $lat) / ($maxLat - $minLat)];
-        }
-        $cLon = ($minLon + $maxLon) / 2;
-        $cLat = ($minLat + $maxLat) / 2;
-        $k = ($geo['rotation_model'] ?? null) === ImageRotateCrop::ROTATION_MODEL
-            ? ImageRotateCrop::lonScale($cLat)
-            : 1.0;
-        $x = ($lon - $cLon) * $k;
-        $y = $cLat - $lat;
-        $t = deg2rad($rotation);
-        $ex = $x * cos($t) + $y * sin($t);
-        $ey = -$x * sin($t) + $y * cos($t);
-        return [$ex / (($maxLon - $minLon) * $k) + 0.5, $ey / ($maxLat - $minLat) + 0.5];
-    }
-
-    /**
-     * Da frazioni dell'immagine a gradi come sei coefficienti: lon = a + b·fx +
-     * c·fy, lat = d + e·fx + f·fy. È la stessa trasformazione di fracToLonLat
-     * (lineare in entrambi i modelli di rotazione), nella forma che serve al
-     * browser (geo-bar.js) e ai GeoTIFF.
-     *
-     * @return float[]|null [a, b, c, d, e, f]
-     */
-    public static function affine(?array $geo): ?array
-    {
-        if (!$geo) {
-            return null;
-        }
-        [$lon0, $lat0] = self::fracToLonLat($geo, 0.0, 0.0);
-        [$lonX, $latX] = self::fracToLonLat($geo, 1.0, 0.0);
-        [$lonY, $latY] = self::fracToLonLat($geo, 0.0, 1.0);
-        return [$lon0, $lonX - $lon0, $lonY - $lon0, $lat0, $latX - $lat0, $latY - $lat0];
     }
 
     /**

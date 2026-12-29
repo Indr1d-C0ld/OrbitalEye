@@ -1,11 +1,13 @@
 """Sorveglianza di un'area con i Sentinel: serie temporali e danni dal radar."""
 import threading
 import time
+from typing import Annotated
 
 from fastapi import APIRouter, Depends, HTTPException
-from pydantic import BaseModel, Field, field_validator
+from pydantic import Field, field_validator
 
 from ..config import settings
+from ..contract import EngineRequest, one_of
 from ..core import radar_damage, timeseries
 from ..core.sentinelhub_client import SentinelHubError
 from ..core.utils import new_id
@@ -17,12 +19,12 @@ _damage_lock = threading.Lock()
 router = APIRouter(prefix="/monitor", tags=["monitor"], dependencies=[Depends(require_service_key)])
 
 
-class SeriesRequest(BaseModel):
+class SeriesRequest(EngineRequest):
     # Vertici [lon, lat] dell'area: un rettangolo o una zona dello studio.
     ring: list[list[float]] = Field(..., min_length=3, max_length=500)
     date_from: str
     date_to: str
-    sensors: list[str] = Field(default=["s2"], min_length=1, max_length=2)
+    sensors: list[Annotated[str, Field(**one_of("s1", "s2"))]] = Field(default=["s2"], min_length=1, max_length=2)
     # Quanto aspetta chi chiama: oltre, le richieste a Copernicus sarebbero sprecate.
     time_budget_s: float = Field(360, ge=30, le=3600)
 
@@ -68,7 +70,7 @@ def series(req: SeriesRequest):
     return {"points": out}
 
 
-class DamageRequest(BaseModel):
+class DamageRequest(EngineRequest):
     bbox: list[float] = Field(..., min_length=4, max_length=4)
     event: str
     width: int = Field(..., ge=16, le=1500)

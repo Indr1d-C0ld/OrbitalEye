@@ -238,7 +238,7 @@ test('pianificazioni: interrotte durante il confronto non perdono l\'alert né r
         });
         st_later($id, 24 * 7);
         st_run();
-        assert_same(['new', rl_day(2), 2, ComparisonRunner::TIMEOUT], $during);
+        assert_same(['new', rl_day(2), 2, PythonServiceClient::IMAGE_TIMEOUT], $during);
         assert_true(str_contains(Alert::recent(1)[0]['message'], 'verificala a mano'), Alert::recent(1)[0]['message']);
         st_later($id, 24 * 7);
         st_run();

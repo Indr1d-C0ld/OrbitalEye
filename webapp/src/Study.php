@@ -118,7 +118,7 @@ final class Study
             foreach ($rows as $row) {
                 Custody::recordDeletion($row);
             }
-            IntelReport::recordDeletion('r.study_id', $id);
+            ReportIssues::recordDeletion('r.study_id', $id);
             $pdo->prepare('DELETE FROM studies WHERE id = :id')->execute([':id' => $id]);
         });
         foreach ($results as $paths) {

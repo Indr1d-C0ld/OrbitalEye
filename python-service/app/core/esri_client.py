@@ -79,7 +79,7 @@ def fit_bbox_to_size(bbox: list, width: int, height: int) -> list:
 
 def lon_scale(bbox: list) -> float:
     """Lunghezza di un grado di longitudine rispetto a uno di latitudine, al
-    centro dell'area (come ImageRotateCrop::lonScale nel webapp)."""
+    centro dell'area (come Geo::lonScale nel webapp)."""
     return max(1e-6, math.cos(math.radians((bbox[1] + bbox[3]) / 2)))
 
 

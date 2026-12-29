@@ -445,9 +445,9 @@ require __DIR__ . '/partials/nav.php';
               $confirmMsg .= ' Verranno eliminati anche i ' . count($linked) . ' confronto/i che la usano'
                   . (array_filter($linked, fn($l) => $l['is_saved_to_library']) ? ' (inclusi alcuni salvati in libreria)' : '') . '.';
           }
-          $cMeta = json_decode($c['meta_json'] ?? '', true);
-          $hasNir = is_array($cMeta) && !empty($cMeta['nir_relative_path']);
-          $hasSwir = is_array($cMeta) && !empty($cMeta['swir_relative_path']);
+          $cMeta = CaptureMeta::of($c);
+          $hasNir = $cMeta->nir() !== null;
+          $hasSwir = $cMeta->swir() !== null;
       ?>
         <div class="thumb-card" data-capture-id="<?= (int)$c['id'] ?>">
           <div class="thumb"><img loading="lazy" src="<?= e(thumb_url($c['relative_path'])) ?>" style="<?= e(Capture::displayStyle($c)) ?>" alt=""></div>
@@ -969,8 +969,8 @@ require __DIR__ . '/partials/nav.php';
 window.ORBITALEYE = {
   studyId: <?= (int)$studyId ?>,
   // display_ratio: larghezza/altezza con cui mostrarla (Capture::displayRatio);
-  // geo_affine: da frazioni dell'immagine a gradi (Capture::affine).
-  captures: <?= js_json(array_map(fn($c) => $c + ['display_ratio' => Capture::displayRatio($c), 'geo_affine' => Capture::affine(Capture::resolveGeoRef($c))], $captures)) ?>,
+  // geo_affine: da frazioni dell'immagine a gradi (Geo::affine).
+  captures: <?= js_json(array_map(fn($c) => $c + ['display_ratio' => Capture::displayRatio($c), 'geo_affine' => Geo::affine(Capture::resolveGeoRef($c))], $captures)) ?>,
   comparisons: <?= js_json(array_map(function($c) {
       $c['stats'] = json_decode($c['stats_json'], true);
       $c['regions'] = json_decode($c['regions_json'], true);
@@ -999,6 +999,11 @@ window.ORBITALEYE = {
 <script nonce="<?= Security::nonce() ?>" src="assets/js/geo-bar.js?v=<?= @filemtime(__DIR__ . '/assets/js/geo-bar.js') ?: time() ?>"></script>
 <script nonce="<?= Security::nonce() ?>" src="assets/js/ab-viewer.js?v=<?= @filemtime(__DIR__ . '/assets/js/ab-viewer.js') ?: time() ?>"></script>
 <script nonce="<?= Security::nonce() ?>" src="assets/js/map-picker.js?v=<?= @filemtime(__DIR__ . '/assets/js/map-picker.js') ?: time() ?>"></script>
+<script nonce="<?= Security::nonce() ?>" src="assets/js/zoom-pan.js?v=<?= @filemtime(__DIR__ . '/assets/js/zoom-pan.js') ?: time() ?>"></script>
+<script nonce="<?= Security::nonce() ?>" src="assets/js/enhance-steps.js?v=<?= @filemtime(__DIR__ . '/assets/js/enhance-steps.js') ?: time() ?>"></script>
+<script nonce="<?= Security::nonce() ?>" src="assets/js/enhance-panel.js?v=<?= @filemtime(__DIR__ . '/assets/js/enhance-panel.js') ?: time() ?>"></script>
+<script nonce="<?= Security::nonce() ?>" src="assets/js/spectral-panel.js?v=<?= @filemtime(__DIR__ . '/assets/js/spectral-panel.js') ?: time() ?>"></script>
+<script nonce="<?= Security::nonce() ?>" src="assets/js/control-points.js?v=<?= @filemtime(__DIR__ . '/assets/js/control-points.js') ?: time() ?>"></script>
 <script nonce="<?= Security::nonce() ?>" src="assets/js/study.js?v=<?= @filemtime(__DIR__ . '/assets/js/study.js') ?: time() ?>"></script>
 
 <?php require __DIR__ . '/partials/footer.php'; ?>

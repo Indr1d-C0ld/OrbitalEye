@@ -103,7 +103,7 @@ final class Hotspots
         $near = function (array $a, array $b) use ($points): bool {
             foreach ($a as $i) {
                 foreach ($b as $j) {
-                    if (GisExport::distanceM([(float) $points[$i]['lon'], (float) $points[$i]['lat']], [(float) $points[$j]['lon'], (float) $points[$j]['lat']]) <= self::PLACE_M) {
+                    if (Geo::distanceM([(float) $points[$i]['lon'], (float) $points[$i]['lat']], [(float) $points[$j]['lon'], (float) $points[$j]['lat']]) <= self::PLACE_M) {
                         return true;
                     }
                 }
@@ -190,7 +190,7 @@ final class Hotspots
                 return false; // riflessi del sole, bordi di nuvole
             }
             foreach ($known as $k) {
-                if (abs($h['lat'] - $k['lat']) < 0.02 && GisExport::distanceM([$h['lon'], $h['lat']], [(float) $k['lon'], (float) $k['lat']]) <= self::SAME_M) {
+                if (abs($h['lat'] - $k['lat']) < 0.02 && Geo::distanceM([$h['lon'], $h['lat']], [(float) $k['lon'], (float) $k['lat']]) <= self::SAME_M) {
                     return false;
                 }
             }

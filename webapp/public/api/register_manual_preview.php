@@ -15,18 +15,14 @@ if (!$captureA || !$captureB) {
     respond_json(['error' => 'Riprese non trovate'], 404);
 }
 
-$points = $body['points'] ?? [];
-if (!is_array($points) || count($points) < 3) {
-    respond_json(['error' => 'Servono almeno 3 punti di controllo'], 400);
-}
-
 try {
-    $client = new PythonServiceClient();
-    $result = $client->post('/analysis/register_manual', [
-        'capture_a_path' => $captureA['relative_path'],
-        'capture_b_path' => $captureB['relative_path'],
-        'control_points' => array_values($points),
-    ], ComparisonRunner::TIMEOUT);
+    $points = ManualControlPoints::clean($body['points'] ?? []);
+    if (count($points) < 3) {
+        respond_json(['error' => 'Servono almeno 3 punti di controllo'], 400);
+    }
+    $result = ManualControlPoints::preview($captureA, $captureB, $points);
+} catch (InvalidArgumentException $e) {
+    respond_json(['error' => $e->getMessage()], 400);
 } catch (PythonServiceException $e) {
     respond_json(['error' => $e->getMessage()], 502);
 }

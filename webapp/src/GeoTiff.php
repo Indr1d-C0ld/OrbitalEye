@@ -157,7 +157,7 @@ final class GeoTiff
     {
         // Solo la georeferenza vera: l'area dello studio, che per KML e GeoJSON
         // è un ripiego dichiarato, in un raster passerebbe per esatta.
-        $affine = Capture::affine(Capture::resolveGeoRef($capture));
+        $affine = Geo::affine(Capture::resolveGeoRef($capture));
         if (!$affine) {
             throw new RuntimeException('Questa ripresa non ha coordinate proprie: non se ne può fare un GeoTIFF.');
         }

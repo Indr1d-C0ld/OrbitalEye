@@ -33,7 +33,7 @@ foreach (Capture::forStudy((int) $study['id']) as $c) {
         'url' => storage_url($c['relative_path']),
         'ratio' => Capture::displayRatio($c) ?? ((int) $c['width'] && (int) $c['height'] ? (int) $c['width'] / (int) $c['height'] : 1),
         'width' => (int) $c['width'],
-        'affine' => Capture::affine(Capture::resolveGeoRef($c)),
+        'affine' => Geo::affine(Capture::resolveGeoRef($c)),
         'mpp' => $mpp ? ($mpp['mpp_x'] + $mpp['mpp_y']) / 2 : null,
         'acquisition' => $info['acquisition_key'],
         'geometry' => $info['view_geometry'],

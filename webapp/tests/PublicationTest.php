@@ -171,7 +171,7 @@ test('riquadro di un confronto: date, allineamento, metodo, variazione, ruotata'
     $sid = test_study();
     $a = pd_capture();
     $b = Capture::create($sid, 'Dopo', 'sentinelhub', '2026-10-01', 'raw/x.jpg', 1000, 800, [
-        'bbox' => [14.90, 37.40, 14.91, 37.408], 'rotation' => 30, 'rotation_model' => ImageRotateCrop::ROTATION_MODEL,
+        'bbox' => [14.90, 37.40, 14.91, 37.408], 'rotation' => 30, 'rotation_model' => Geo::ROTATION_MODEL,
         's2_pass' => ['datetime' => '2026-10-01T09:50:31Z', 'platform' => 'Sentinel-2B', 'relative_orbit' => 79, 'aoi_cloud' => 0.02],
     ]);
     $cmp = ['params_json' => json_encode(['diff_method' => 'robust', 'analysis_scale_m' => 2, 'enhance_a' => [['filter' => 'clahe', 'params' => []]]]),

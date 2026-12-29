@@ -14,7 +14,7 @@ Auth::requireLogin();
  */
 $method = $_SERVER['REQUEST_METHOD'];
 
-$summary = fn(array $s) => array_diff_key($s, ['alerted' => 1, 'ring' => 1]) + ['km2' => round(GisExport::areaM2($s['ring']) / 1e6, 3)];
+$summary = fn(array $s) => array_diff_key($s, ['alerted' => 1, 'ring' => 1]) + ['km2' => round(Geo::areaM2($s['ring']) / 1e6, 3)];
 
 if ($method === 'GET') {
     if (!empty($_GET['id'])) {

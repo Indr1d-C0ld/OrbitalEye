@@ -159,7 +159,7 @@ final class CaptureFetcher
 
         // Rotazione dell'area di interesse (vedi map-picker.js + ImageRotateCrop.php):
         // $bbox resta sempre il rettangolo "di base" (non ruotato) scelto
-        // dall'utente — è quello che viene salvato in meta_json e usato per il
+        // dall'utente — è quello che viene salvato nei metadati e usato per il
         // calcolo della scala, invariato rispetto a prima. Se la rotazione è
         // diversa da zero, si scarica invece un'area di raccolta più ampia
         // ($fetchBbox, che racchiude il rettangolo ruotato) e la si ritaglia dopo.
@@ -264,7 +264,7 @@ final class CaptureFetcher
                     'swir_relative_path' => $result['swir_relative_path'] ?? null,
                     'original' => $result['original'] ?? null,
                     'rotation' => abs($rotation) >= 0.01 ? $rotation : null,
-                    'rotation_model' => abs($rotation) >= 0.01 ? ImageRotateCrop::ROTATION_MODEL : null,
+                    'rotation_model' => abs($rotation) >= 0.01 ? Geo::ROTATION_MODEL : null,
                     'fetch_aabb' => abs($rotation) >= 0.01 ? $fetchBbox : null,
                 ], fn($v) => $v !== null)
             );
@@ -341,7 +341,7 @@ final class CaptureFetcher
                     'fetched_at' => date('c'),
                     'original' => $result['original'] ?? null,
                     'rotation' => abs($rotation) >= 0.01 ? $rotation : null,
-                    'rotation_model' => abs($rotation) >= 0.01 ? ImageRotateCrop::ROTATION_MODEL : null,
+                    'rotation_model' => abs($rotation) >= 0.01 ? Geo::ROTATION_MODEL : null,
                     'fetch_aabb' => abs($rotation) >= 0.01 ? $fetchBbox : null,
                 ], fn($v) => $v !== null)
             );
@@ -401,10 +401,7 @@ final class CaptureFetcher
             $imageryError = null;
             try {
                 $areaBbox = (abs($rotation) >= 0.01) ? $actualFetchedBbox : $metaBbox;
-                $mpp = Capture::resolveMpp([
-                    'meta_json' => json_encode(['bbox' => $metaBbox]),
-                    'width' => $result['width'], 'height' => $result['height'],
-                ]);
+                $mpp = CaptureMeta::from(['bbox' => $metaBbox])->scale($result['width'], $result['height']);
                 $mppX = (float) ($mpp['mpp_x'] ?? 0);
                 $imagery = $wayback
                     ? EsriWayback::imageryFor($wayback['release'], $areaBbox, $mppX)
@@ -436,7 +433,7 @@ final class CaptureFetcher
                     'source' => $wayback ? 'esri-world-imagery-wayback' : 'esri-world-imagery', 'fetched_at' => date('c'),
                     'original' => $result['original'] ?? null,
                     'rotation' => abs($rotation) >= 0.01 ? $rotation : null,
-                    'rotation_model' => abs($rotation) >= 0.01 ? ImageRotateCrop::ROTATION_MODEL : null,
+                    'rotation_model' => abs($rotation) >= 0.01 ? Geo::ROTATION_MODEL : null,
                     'fetch_aabb' => abs($rotation) >= 0.01 ? $actualFetchedBbox : null,
                 ], fn($v) => $v !== null)
             );

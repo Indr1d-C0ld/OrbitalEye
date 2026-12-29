@@ -40,7 +40,7 @@ final class ImageGrid
     public static function ground(array $bbox): array
     {
         [$minLon, $minLat, $maxLon, $maxLat] = array_map('floatval', $bbox);
-        $k = ImageRotateCrop::lonScale(($minLat + $maxLat) / 2);
+        $k = Geo::lonScale(($minLat + $maxLat) / 2);
         return [
             max(0.01, ($maxLon - $minLon) * self::M_PER_DEG * $k),
             max(0.01, ($maxLat - $minLat) * self::M_PER_DEG),

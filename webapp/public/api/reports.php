@@ -17,14 +17,14 @@ if ($method === 'GET') {
     set_time_limit(120);
     $name = 'rapporto';
     if (!empty($_GET['issue'])) {
-        $issue = IntelReport::findIssue((int) $_GET['issue']);
+        $issue = ReportIssues::find((int) $_GET['issue']);
         $file = $issue ? realpath(Config::storageRoot() . '/' . $issue['paths']['html']) : false;
         if (!$file) {
             http_response_code(404);
             exit('Edizione non trovata');
         }
         // Un file cambiato dopo l'emissione non è più quello annotato nel registro.
-        if (IntelReport::verifyIssue($issue) !== 'ok') {
+        if (ReportIssues::verify($issue) !== 'ok') {
             http_response_code(409);
             exit('Il file di questa edizione non corrisponde più all\'impronta registrata all\'emissione.');
         }

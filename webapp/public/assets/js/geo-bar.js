@@ -4,7 +4,7 @@
  * vista di analisi (analyze.js) e dal visore A/B (ab-viewer.js); il
  * riconoscimento di ciò che si scrive è in coords.js.
  *
- * Una georeferenza è l'elenco dei sei coefficienti di Capture::affine():
+ * Una georeferenza è l'elenco dei sei coefficienti di Geo::affine():
  *   lon = a + b·fx + c·fy,  lat = d + e·fx + f·fy
  * con fx, fy frazioni dell'immagine (0,0 in alto a sinistra).
  *

@@ -55,7 +55,7 @@ test('oggetti nel tempo: valgono le verifiche e le zone', function () {
     $c = Capture::forStudy($s);
     $first = array_values(array_filter($c, fn($x) => $x['capture_date'] === '2026-01-01'))[0];
     $geo = Capture::resolveGeoRef($first);
-    $corner = fn(float $x, float $y) => Capture::fracToLonLat($geo, $x, $y);
+    $corner = fn(float $x, float $y) => Geo::fracToLonLat($geo, $x, $y);
     $zone = [$corner(0, 0), $corner(0.5, 0), $corner(0.5, 0.5), $corner(0, 0.5)];
     assert_same(1, count(ObjectHistory::forStudy($s, 'aircraft', $zone)['tracks']));
     assert_same(2, count(ObjectHistory::forStudy($s)['tracks']));

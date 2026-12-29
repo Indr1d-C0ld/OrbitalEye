@@ -37,7 +37,7 @@ require __DIR__ . '/partials/nav.php';
     <div class="table-responsive" style="margin-top:16px;"><table>
       <thead><tr><th>Titolo</th><th>Diffusione</th><th>Modificato</th><th>Edizioni</th><th></th></tr></thead>
       <tbody>
-        <?php foreach ($reports as $r): $issues = IntelReport::issues($r['id']); ?>
+        <?php foreach ($reports as $r): $issues = ReportIssues::forReport($r['id']); ?>
           <tr><td><a href="report.php?id=<?= $r['id'] ?>"><?= e($r['title']) ?></a></td><td><?= e($r['content']['tlp']) ?></td><td class="hint"><?= format_datetime_it($r['updated_at']) ?></td>
             <td><?php if ($issues): ?><a href="api/reports.php?issue=<?= $issues[0]['id'] ?>" target="_blank" rel="noopener">n. <?= $issues[0]['number'] ?></a><?= count($issues) > 1 ? ' <span class="hint">e altre ' . (count($issues) - 1) . '</span>' : '' ?><?php else: ?><span class="hint">solo bozza</span><?php endif; ?></td>
             <td><button type="button" class="btn btn-sm btn-danger" data-remove="<?= $r['id'] ?>" data-title="<?= e($r['title']) ?>">Elimina</button></td></tr>
@@ -50,7 +50,7 @@ require __DIR__ . '/partials/nav.php';
     $c = $report['content'];
     $captures = Capture::forStudy($studyId);
     $comparisons = Comparison::forStudy($studyId);
-    $issues = IntelReport::issues($report['id']);
+    $issues = ReportIssues::forReport($report['id']);
     $codes = [];
     foreach (array_keys(IntelReport::RELIABILITY) as $a) {
         foreach (array_keys(IntelReport::CREDIBILITY) as $b) {

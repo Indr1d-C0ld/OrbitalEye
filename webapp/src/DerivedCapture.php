@@ -59,7 +59,7 @@ final class DerivedCapture
             try {
                 $meta['esri_imagery'] = EsriImageryMetadata::forCapture([
                     'id' => 0, 'source' => 'upload', 'capture_date' => null,
-                    'width' => $width, 'height' => $height, 'meta_json' => json_encode($meta),
+                    'width' => $width, 'height' => $height, 'meta_json' => CaptureMeta::encode($meta),
                 ]);
                 $date = $date ?? $meta['esri_imagery']['dominant_date'];
             } catch (Throwable $e) {
@@ -79,8 +79,7 @@ final class DerivedCapture
             return true;
         }
         foreach (Capture::chain($source) as [, $meta]) {
-            if (!empty($meta['esri_imagery']['acquisitions'])) {
-                $a = $meta['esri_imagery']['acquisitions'];
+            if ($a = $meta->esriImagery()['acquisitions'] ?? null) {
                 return count($a) === 1 && ($a[0]['coverage'] ?? 0) >= 0.99;
             }
         }

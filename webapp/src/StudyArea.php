@@ -17,7 +17,7 @@ final class StudyArea
         } else {
             foreach (Capture::forStudy((int) $study['id']) as $c) {
                 if ($geo = Capture::resolveGeoRef($c)) {
-                    $corners = array_map(fn($p) => Capture::fracToLonLat($geo, $p[0], $p[1]), [[0, 0], [1, 0], [1, 1], [0, 1]]);
+                    $corners = array_map(fn($p) => Geo::fracToLonLat($geo, $p[0], $p[1]), [[0, 0], [1, 0], [1, 1], [0, 1]]);
                     $out['capture'] = self::area('Area della ripresa "' . ($c['label'] ?: '#' . $c['id']) . '"', $corners);
                     break;
                 }
@@ -47,7 +47,7 @@ final class StudyArea
 
     private static function area(string $name, array $ring): array
     {
-        return ['name' => $name, 'ring' => array_map(fn($p) => [round($p[0], 7), round($p[1], 7)], $ring), 'km2' => GisExport::areaM2($ring) / 1e6];
+        return ['name' => $name, 'ring' => array_map(fn($p) => [round($p[0], 7), round($p[1], 7)], $ring), 'km2' => Geo::areaM2($ring) / 1e6];
     }
 
     public static function ring(array $bbox): array
@@ -67,7 +67,7 @@ final class StudyArea
     public static function grow(array $bbox, float $meters): array
     {
         $dy = $meters / 111320;
-        $dx = $dy / ImageRotateCrop::lonScale(($bbox[1] + $bbox[3]) / 2);
+        $dx = $dy / Geo::lonScale(($bbox[1] + $bbox[3]) / 2);
         return [max(-180, $bbox[0] - $dx), max(-90, $bbox[1] - $dy), min(180, $bbox[2] + $dx), min(90, $bbox[3] + $dy)];
     }
 }

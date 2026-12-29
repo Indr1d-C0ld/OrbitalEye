@@ -41,11 +41,7 @@ final class DetailFetcher
         if (empty($geo['bbox'])) {
             throw new CaptureFetchException('Questa ripresa non ha coordinate: non si può sapere quale area riscaricare.');
         }
-        $meta = $origin['meta'];
-        $native = (float) ($meta['esri_imagery']['acquisitions'][0]['resolution_m'] ?? 0);
-        if ($native <= 0) {
-            $native = 0.5; // metadati assenti: valore tipico delle immagini sub-metriche
-        }
+        $native = $origin['meta']->esriResolution() ?? 0.5; // metadati assenti: valore tipico delle immagini sub-metriche
 
         [$widthM, $heightM] = ImageGrid::ground($geo['bbox']);
 
@@ -57,8 +53,8 @@ final class DetailFetcher
             'rotation' => (float) ($geo['rotation'] ?? 0),
             'resolution_m' => $native,
         ];
-        if (!empty($meta['wayback']['release'])) {
-            $params['wayback_release'] = (int) $meta['wayback']['release'];
+        if ($release = $origin['meta']->wayback()['release'] ?? null) {
+            $params['wayback_release'] = (int) $release;
         }
         $result = CaptureFetcher::fetchAndSave($params, null, $progress);
         // Risoluzione OTTENUTA, non quella chiesta: il ritaglio ruotato ha un
@@ -81,9 +77,9 @@ final class DetailFetcher
         $first = null;
         foreach (Capture::chain($capture) as [$c, $meta]) {
             if (($c['source'] ?? '') === 'esri') {
-                return ['capture' => $c, 'meta' => ($first['meta'] ?? []) + $meta];
+                return ['capture' => $c, 'meta' => CaptureMeta::from(($first ? $first['meta']->without() : []) + $meta->without())];
             }
-            $first = $first ?? (!empty($meta['esri_imagery']) ? ['capture' => $c, 'meta' => $meta] : null);
+            $first = $first ?? ($meta->esriImagery() ? ['capture' => $c, 'meta' => $meta] : null);
         }
         return $first;
     }

@@ -1,8 +1,9 @@
 """GeoTIFF: import di un raster georiferito ed export di una ripresa."""
 from fastapi import APIRouter, Depends, HTTPException
-from pydantic import BaseModel, Field
+from pydantic import Field
 
 from ..config import settings
+from ..contract import EngineRequest
 from ..core.geotiff import GeoTiffError, read_geotiff, write_geotiff
 from ..core.utils import new_id, safe_storage_path
 from ..deps import require_service_key
@@ -10,7 +11,7 @@ from ..deps import require_service_key
 router = APIRouter(prefix="/geo", tags=["geo"], dependencies=[Depends(require_service_key)])
 
 
-class GeoTiffImportRequest(BaseModel):
+class GeoTiffImportRequest(EngineRequest):
     relative_path: str
     bbox: list[float] | None = Field(None, min_length=4, max_length=4)
     epsg: int | None = Field(None, ge=1, le=999_999)
@@ -40,7 +41,7 @@ def import_geotiff(req: GeoTiffImportRequest):
     return {"relative_path": relative, "nir_relative_path": nir_relative, **result}
 
 
-class GeoTiffExportRequest(BaseModel):
+class GeoTiffExportRequest(EngineRequest):
     relative_path: str
     affine: list[float] = Field(..., min_length=6, max_length=6)
     tags: dict[str, str] = Field(default_factory=dict, max_length=20)
