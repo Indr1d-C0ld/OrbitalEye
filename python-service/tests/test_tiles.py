@@ -4,6 +4,7 @@ import io
 import sqlite3
 import tempfile
 import threading
+import time
 import unittest
 import zipfile
 from pathlib import Path
@@ -156,6 +157,25 @@ class FetchTest(unittest.TestCase):
         r = tc.fetch_tiles(server.template, self.BBOX, zoom=17)
         self.assertEqual(r["zoom"], 15)
 
+    def test_segnaposto_minuscolo_conta_come_mancante(self):
+        # Un PNG 1×1 al primo posto riduceva a un pixel tutti gli altri.
+        z = 17
+        x0, _, y0, _ = tc._tile_range(self.BBOX, z)
+        dot = cv2.imencode(".png", np.zeros((1, 1, 4), np.uint8))[1].tobytes()
+        plain = tc.fetch_tiles(self.serve(lambda z, x, y: (200, colored(x, y))).template, self.BBOX, zoom=z)
+        r = tc.fetch_tiles(self.serve(lambda z, x, y: (200, dot if (x, y) == (x0, y0) else colored(x, y))).template, self.BBOX, zoom=z)
+        self.assertEqual((r["width"], r["height"], r["zoom"], r["missing"]), (plain["width"], plain["height"], z, 1))
+        self.assertEqual(decode(r["bytes"])[5, 5, 3], 0)
+
+    def test_fonte_troppo_lenta(self):
+        def handler(z, x, y):
+            time.sleep(0.05)
+            return 200, colored(x, y)
+        server = self.serve(handler)
+        with mock.patch.object(tc, "FETCH_BUDGET_S", 0.2), self.assertRaisesRegex(tc.TilesError, "troppo lenta"):
+            tc.fetch_tiles(server.template, self.BBOX, zoom=18)
+        self.assertLess(len(server.requests), 40)
+
     def test_buchi_trasparenti_non_neri(self):
         def handler(z, x, y):
             return (404, b"") if (x, y) == (hole[0], hole[1]) else (200, colored(x, y))
@@ -255,6 +275,47 @@ class ArchiveTest(unittest.TestCase):
 
     def test_mbtiles_xyz(self):
         self.check_grid(tc.import_archive(self.mbtiles(scheme="xyz")))
+
+    def test_tasselli_in_una_vista(self):
+        # Molti programmi tengono le immagini in una tabella a parte.
+        path = self.mbtiles()
+        with sqlite3.connect(path) as db:
+            db.execute("ALTER TABLE tiles RENAME TO images")
+            db.execute("CREATE VIEW tiles AS SELECT * FROM images")
+        db.close()
+        self.check_grid(tc.import_archive(path))
+
+    def test_vista_che_non_finisce(self):
+        path = self.dir / "infinita.mbtiles"
+        with sqlite3.connect(path) as db:
+            db.execute("CREATE TABLE metadata (name TEXT, value TEXT)")
+            db.execute("CREATE VIEW tiles AS WITH RECURSIVE n(i) AS (SELECT 0 UNION ALL SELECT i + 1 FROM n) "
+                       "SELECT 5 AS zoom_level, i AS tile_column, 0 AS tile_row, x'00' AS tile_data FROM n")
+        db.close()
+        failed = []
+
+        def run():
+            try:
+                tc.import_archive(path)
+            except tc.TilesError as e:
+                failed.append(str(e))
+
+        with mock.patch.object(tc, "OPEN_BUDGET_S", 0.3, create=True):
+            thread = threading.Thread(target=run, daemon=True)
+            thread.start()
+            thread.join(10)
+        self.assertEqual(len(failed), 1, "lettura mai finita")
+        self.assertIn("troppo tempo", failed[0])
+
+    def test_segnaposto_minuscolo_nell_archivio(self):
+        path = self.mbtiles()
+        dot = cv2.imencode(".png", np.zeros((1, 1, 4), np.uint8))[1].tobytes()
+        with sqlite3.connect(path) as db:
+            db.execute("UPDATE tiles SET tile_data = ? WHERE rowid = 1", (dot,))
+        db.close()
+        r = tc.import_archive(path)
+        self.assertEqual((r["tiles"], r["missing"]), (5, 1))
+        self.assertGreater(r["width"], 500)
 
     def test_formato_repo_di_maptilesdownloader(self):
         self.check_grid(tc.import_archive(self.mbtiles(repo=True)))

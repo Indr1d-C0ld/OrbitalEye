@@ -45,6 +45,16 @@ MAX_SIDE = 8000
 MAX_TILES = 600
 MAX_TILE_BYTES = 8 * 1024 * 1024
 MAX_WORKERS = 4
+# Tempo per tutti i tasselli di una ripresa: il webapp ne aspetta 600, e
+# continuare dopo scaricherebbe per nessuno.
+FETCH_BUDGET_S = 500
+# Un lato più corto non è un tassello ma il segnaposto (di solito 1×1) con cui
+# alcune fonti dicono "qui non c'è niente".
+MIN_TILE_SIDE = 64
+# Un MBTiles può definire "tiles" come vista (molti programmi lo fanno), e una
+# vista scritta male, o apposta, non finisce mai.
+OPEN_BUDGET_S = 60
+READ_BUDGET_S = 420
 # Tetti dell'import: l'archivio può essere molto più grande di una ripresa e si
 # riduce mentre lo si legge, senza tenerlo tutto in memoria a piena scala.
 MAX_IMPORT_TILES = 20000
@@ -159,6 +169,11 @@ class _Downloader:
         self.session = requests.Session()
         self.session.headers["User-Agent"] = USER_AGENT
         self.allowed_hosts: set[str] = set()
+        self.deadline = time.monotonic() + FETCH_BUDGET_S
+
+    def _in_time(self) -> None:
+        if time.monotonic() > self.deadline:
+            raise TilesError("La fonte è troppo lenta per quest'area: riprova più tardi, o con un'area o uno zoom più piccoli.")
 
     def _check_host(self, url: str) -> None:
         """Il modello è scritto da un utente ma lo scarica il server: senza
@@ -202,12 +217,12 @@ class _Downloader:
             r.close()
         raise TilesError("La fonte reindirizza troppe volte.")
 
-    @staticmethod
-    def _body(r: requests.Response, limit: int = MAX_TILE_BYTES) -> bytes | None:
+    def _body(self, r: requests.Response, limit: int = MAX_TILE_BYTES) -> bytes | None:
         """Contenuto della risposta, anche vuoto; None se supera il limite."""
         chunks = []
         size = 0
         for chunk in r.iter_content(65536):
+            self._in_time()
             size += len(chunk)
             if size > limit:
                 r.close()
@@ -238,13 +253,14 @@ class _Downloader:
                 raise TilesError(f"Il servizio WMS ha risposto con un errore: {message}")
             if message:
                 return None
-        return data or None
+        return data if data and not _is_placeholder(data) else None
 
     def tile(self, z: int, x: int, y: int, strict: bool = False) -> bytes | None:
         """Byte del tassello, None se la fonte non lo ha."""
         url = expand_template(self.template, z, x, y, self.time_value)
         last = None
         for attempt in range(3):
+            self._in_time()
             try:
                 r = self._get(url)
                 if r.status_code == 200:
@@ -284,6 +300,13 @@ def _decode(data: bytes) -> np.ndarray | None:
     return None
 
 
+def _is_placeholder(data: bytes) -> bool:
+    if len(data) > 2048:  # non si decodifica due volte un tassello vero
+        return False
+    tile = _decode(data)
+    return tile is not None and min(tile.shape[:2]) < MIN_TILE_SIDE
+
+
 def _to_mercator_rows(data: bytes | None, z: int, y: int) -> bytes | None:
     """Tassello di un WMS chiesto in gradi: le sue righe sono equidistanti in
     latitudine, quelle della griglia no."""
@@ -312,7 +335,7 @@ class _Mosaic:
 
     def add(self, x: int, y: int, data: bytes | None) -> None:
         tile = _decode(data) if data else None
-        if tile is None or not (0 <= x - self.x0 < self.cols and 0 <= y - self.y0 < self.rows):
+        if tile is None or min(tile.shape[:2]) < MIN_TILE_SIDE or not (0 <= x - self.x0 < self.cols and 0 <= y - self.y0 < self.rows):
             return
         if self.img is None:
             self.native_px = tile.shape[1]
@@ -442,6 +465,7 @@ class _MbtilesReader:
     def __init__(self, path: Path):
         # Sola lettura e schema non fidato: il file arriva da un caricamento.
         self.conn = sqlite3.connect(f"file:{quote(str(path))}?mode=ro&immutable=1", uri=True)
+        self._limit(OPEN_BUDGET_S)
         try:
             self.conn.execute("PRAGMA trusted_schema=OFF")
             self.zooms = {int(z): int(n) for z, n in self.conn.execute(
@@ -451,9 +475,9 @@ class _MbtilesReader:
                 meta = dict(self.conn.execute("SELECT name, value FROM metadata").fetchall())
             except sqlite3.DatabaseError:
                 meta = {}
-        except sqlite3.DatabaseError:
+        except sqlite3.DatabaseError as e:
             self.close()
-            raise TilesError("Il file non è un archivio MBTiles valido.")
+            raise self._error(e)
         if str(meta.get("format", "")).lower() == "pbf":
             self.close()
             raise TilesError("L'archivio contiene tasselli vettoriali (pbf): servono immagini.")
@@ -464,20 +488,38 @@ class _MbtilesReader:
         attribution = str(meta.get("attribution") or "")
         self.attribution = "" if "Map Tiles Downloader" in attribution else attribution[:200]
 
+    def _limit(self, seconds: float) -> None:
+        deadline = time.monotonic() + seconds
+        self.conn.set_progress_handler(lambda: time.monotonic() > deadline, 100_000)
+
+    @staticmethod
+    def _error(e: sqlite3.DatabaseError) -> TilesError:
+        if getattr(e, "sqlite_errorcode", None) == sqlite3.SQLITE_INTERRUPT:
+            return TilesError("L'archivio MBTiles richiede troppo tempo per essere letto.")
+        return TilesError("Il file non è un archivio MBTiles valido.")
+
     def _y(self, z: int, row: int) -> int:
         return row if self.xyz else 2 ** z - 1 - row
 
     def extent(self, z: int) -> tuple[int, int, int, int]:
-        x0, x1, r0, r1 = self.conn.execute(
-            "SELECT MIN(tile_column), MAX(tile_column), MIN(tile_row), MAX(tile_row) FROM tiles WHERE zoom_level = ?", (z,)
-        ).fetchone()
+        self._limit(OPEN_BUDGET_S)
+        try:
+            x0, x1, r0, r1 = self.conn.execute(
+                "SELECT MIN(tile_column), MAX(tile_column), MIN(tile_row), MAX(tile_row) FROM tiles WHERE zoom_level = ?", (z,)
+            ).fetchone()
+        except sqlite3.DatabaseError as e:
+            raise self._error(e)
         y0, y1 = sorted((self._y(z, int(r0)), self._y(z, int(r1))))
         return int(x0), int(x1), y0, y1
 
     def tiles(self, z: int):
-        for x, row, data in self.conn.execute(
-                f"SELECT tile_column, tile_row, {self.data} FROM tiles WHERE zoom_level = ?", (z,)):
-            yield int(x), self._y(z, int(row)), data
+        self._limit(READ_BUDGET_S)
+        try:
+            for x, row, data in self.conn.execute(
+                    f"SELECT tile_column, tile_row, {self.data} FROM tiles WHERE zoom_level = ?", (z,)):
+                yield int(x), self._y(z, int(row)), data
+        except sqlite3.DatabaseError as e:
+            raise self._error(e)
 
     def close(self) -> None:
         self.conn.close()

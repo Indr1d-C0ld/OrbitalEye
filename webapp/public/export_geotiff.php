@@ -1,6 +1,7 @@
 <?php
 require __DIR__ . '/../src/bootstrap.php';
 Auth::requireLogin();
+Security::requireExportAllowed();
 
 /**
  * GeoTIFF (EPSG:4326) per QGIS e simili:

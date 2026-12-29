@@ -249,6 +249,7 @@ document.addEventListener('DOMContentLoaded', () => {
         planBox.appendChild(node('div', 'Con questi passaggi la mappa non si può fare. Se l\'evento è recente, riprova fra qualche giorno.', 'alert alert-warning'));
         return;
       }
+      if (plan.post_note) planBox.appendChild(node('div', plan.post_note, 'alert alert-warning'));
       const line = planBox.appendChild(node('div', undefined, 'tag-row'));
       line.style.margin = '10px 0';
       const go = line.appendChild(node('button', 'Calcola la mappa', 'btn btn-primary'));
@@ -360,7 +361,7 @@ document.addEventListener('DOMContentLoaded', () => {
             : `Quota di rumore stimata in ciò che è segnato: ${num((before / at.share) * 100, 0)}%. `))
         + `Con questa soglia, nelle verifiche degli autori del metodo su edifici controllati a mano, ${precision} segnalazioni su 100 erano danni veri e si trovavano ${recall} danni su 100. `
         + 'I falsi allarmi si concentrano vicino ai danni veri.'
-        + (s.mask_note ? ' ' + s.mask_note : '') + (s.failed_passes ? ` ${s.failed_passes} passaggi non letti.` : '');
+        + (s.post_note ? ' ' + s.post_note : '') + (s.mask_note ? ' ' + s.mask_note : '') + (s.failed_passes ? ` ${s.failed_passes} passaggi non letti.` : '');
 
       const box = $('#damage-spots');
       box.textContent = '';

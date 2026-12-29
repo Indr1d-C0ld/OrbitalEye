@@ -74,22 +74,59 @@ final class ScheduledDownload
      */
     public static function due(): array
     {
-        $stmt = Database::get()->query(
-            "SELECT * FROM scheduled_downloads
-             WHERE is_active = 1
-               AND (last_run_at IS NULL
-                    OR datetime(last_run_at, '+' || interval_days || ' days', '-30 minutes') <= datetime('now')
-                    OR datetime(retry_at, '-30 minutes') <= datetime('now'))
-             ORDER BY id ASC"
-        );
-        return $stmt->fetchAll();
+        return Database::get()->query('SELECT * FROM scheduled_downloads WHERE ' . self::DUE . ' ORDER BY id ASC')->fetchAll();
     }
 
-    public static function create(int $studyId, string $source, array $params, int $intervalDays, float $duplicateThreshold): int
+    private const DUE = "is_active = 1
+               AND (last_run_at IS NULL
+                    OR datetime(last_run_at, '+' || interval_days || ' days', '-30 minutes') <= datetime('now')
+                    OR datetime(retry_at, '-30 minutes') <= datetime('now'))";
+
+    /** Oltre, chi l'aveva presa in carico si è interrotto senza lasciarla. */
+    private const CLAIM_MINUTES = 60;
+
+    /**
+     * Prende in carico una pianificazione ancora dovuta. Chi la crea dalla
+     * pagina scarica subito la prima ripresa: se il cron partiva in quel
+     * momento la trovava mai eseguita, e la scaricava anche lui.
+     *
+     * @return array|null la riga aggiornata, null se nel frattempo ci ha pensato un altro
+     */
+    public static function claim(int $id): ?array
+    {
+        $stmt = Database::get()->prepare("UPDATE scheduled_downloads SET claimed_at = datetime('now')
+            WHERE id = :id AND " . self::DUE . " AND (claimed_at IS NULL OR claimed_at < datetime('now', '-" . self::CLAIM_MINUTES . " minutes'))");
+        $stmt->execute([':id' => $id]);
+        return $stmt->rowCount() === 1 ? self::find($id) : null;
+    }
+
+    public static function release(int $id): void
+    {
+        Database::get()->prepare('UPDATE scheduled_downloads SET claimed_at = NULL WHERE id = :id')->execute([':id' => $id]);
+    }
+
+    /**
+     * Che cosa si è visto con questa ripresa: il passaggio, le date delle
+     * immagini Esri, l'area. Resta nella pianificazione: legato alla sola
+     * ripresa si perdeva eliminandola (per esempio perché nuvolosa), e al giro
+     * dopo si riscaricava lo stesso passaggio, spendendo altra quota.
+     */
+    public static function seenIn(?array $capture): array
+    {
+        if (!$capture) {
+            return [];
+        }
+        $meta = json_decode($capture['meta_json'] ?? '', true) ?: [];
+        return array_filter(array_intersect_key($meta, ['s2_pass' => 1, 's1_pass' => 1, 'esri_imagery' => 1, 'bbox' => 1, 'fetch_aabb' => 1])
+            + ['capture_date' => $capture['capture_date'], 'width' => $capture['width'], 'height' => $capture['height']], fn($v) => $v !== null);
+    }
+
+    /** @param bool $claimed già in carico a chi la crea (vedi claim) */
+    public static function create(int $studyId, string $source, array $params, int $intervalDays, float $duplicateThreshold, bool $claimed = false): int
     {
         $stmt = Database::get()->prepare(
-            'INSERT INTO scheduled_downloads (study_id, source, params_json, interval_days, duplicate_threshold)
-             VALUES (:sid, :source, :params, :interval, :threshold)'
+            'INSERT INTO scheduled_downloads (study_id, source, params_json, interval_days, duplicate_threshold, claimed_at)
+             VALUES (:sid, :source, :params, :interval, :threshold, ' . ($claimed ? "datetime('now')" : 'NULL') . ')'
         );
         $stmt->execute([
             ':sid' => $studyId,
@@ -121,7 +158,8 @@ final class ScheduledDownload
      * rete transitorio farebbe perdere la base di confronto, e la
      * successiva esecuzione riuscita verrebbe trattata come "prima
      * ripresa" (nessun confronto, alert automatico anche se identica alla
-     * precedente davvero nota).
+     * precedente davvero nota). Insieme alla ripresa si annota che cosa vi si
+     * è visto (vedi seenIn), che resta anche se poi la si elimina.
      */
     public static function recordRun(int $id, string $result, ?int $captureId, ?string $error = null): void
     {
@@ -141,6 +179,7 @@ final class ScheduledDownload
             "UPDATE scheduled_downloads
              SET last_run_at = datetime('now'), last_result = :result,
                  last_capture_id = COALESCE(:cap, last_capture_id), last_error = :err,
+                 last_seen_json = COALESCE(:seen, last_seen_json),
                  fail_count = :fails,
                  retry_at = CASE WHEN :hours IS NULL THEN NULL ELSE datetime('now', '+' || :hours || ' hours') END,
                  last_ok_at = CASE WHEN :result = 'error' THEN last_ok_at ELSE datetime('now') END,
@@ -150,6 +189,7 @@ final class ScheduledDownload
         $stmt->execute([
             ':result' => $result,
             ':cap' => $captureId,
+            ':seen' => $captureId !== null && ($seen = self::seenIn(Capture::find($captureId))) ? json_encode($seen) : null,
             ':err' => $error,
             ':fails' => $failures,
             ':hours' => $retryHours,

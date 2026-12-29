@@ -2,6 +2,8 @@
 
 **Piattaforma self-hosted per l'analisi comparativa di immagini satellitari** — allineamento automatico, rilevamento dei cambiamenti nel tempo con filtri anti-rumore, riconoscimento di velivoli, navi e veicoli con misure e identificazione del tipo, incrocio con aerei, navi, punti di calore e passaggi dei satelliti, animazioni e rapporti di analisi, con un'interfaccia ispirata alle console di analisi/intelligence.
 
+Dal telefono si usa con la sua [app per Android](#app-per-android).
+
 Pensata per essere installata ed eseguita su un proprio server (VPS, homelab, NAS), senza dipendere da servizi cloud di terze parti per l'elaborazione.
 
 ![License: GPL v3](https://img.shields.io/badge/License-GPLv3-blue.svg) [![CI](https://github.com/Indr1d-C0ld/OrbitalEye/actions/workflows/ci.yml/badge.svg)](https://github.com/Indr1d-C0ld/OrbitalEye/actions/workflows/ci.yml)
@@ -14,6 +16,7 @@ Pensata per essere installata ed eseguita su un proprio server (VPS, homelab, NA
 
 - [Cos'è OrbitalEye](#cosè-orbitaleye)
 - [Schermate](#schermate)
+- [App per Android](#app-per-android)
 - [Caratteristiche](#caratteristiche)
 - [Architettura](#architettura)
 - [Fonti immagini e note legali](#fonti-immagini-e-note-legali)
@@ -93,6 +96,12 @@ Uno studio dimostrativo su Roswell Air Center (Nuovo Messico, USA), uno scalo ci
 ![Prima pagina di un rapporto, con i giudizi e la loro probabilità](docs/img/rapporto.jpg)
 
 *Aerei: USDA Farm Service Agency, National Agriculture Imagery Program (NAIP), di [pubblico dominio](https://www.usgs.gov/centers/eros/science/usgs-eros-archive-aerial-photography-national-agriculture-imagery-program-naip), prese dai tasselli del [Planetary Computer](https://planetarycomputer.microsoft.com/dataset/naip) con una [fonte personale](#fonti-personali-tasselli-wms-e-wmts). Non sono riprese Esri, i cui termini chiedono un permesso per la pubblicazione (vedi [Pubblicare le immagini](#pubblicare-le-immagini-termini-duso-e-attribuzione)). Sentinel: contiene dati Copernicus Sentinel modificati 2022–2026; edificato © ESA WorldCover 2021, che contiene dati Copernicus Sentinel modificati (2021) elaborati dal consorzio ESA WorldCover, CC BY 4.0.*
+
+## App per Android
+
+![L'app: la plancia, una ripresa con gli aerei rilevati, un confronto a tendina](app-android/schermate/telefono.webp)
+
+Un'app nativa (Kotlin e Compose, Android 9 o successivo, circa 4 MB) porta la piattaforma sul telefono: studi, riprese e confronti con zoom, misure e verifica degli oggetti col dito, serie Sentinel, passaggi, aerei, navi, nuove riprese dalla mappa, avvisi con notifiche e copie per l'uso senza rete. Parla solo con il proprio server, senza Firebase né statistiche; l'accesso è una chiave per dispositivo, revocabile. L'APK firmato è fra le [release](https://github.com/Indr1d-C0ld/OrbitalEye/releases); descrizione, installazione e compilazione in [app-android/README.md](app-android/README.md).
 
 ## Caratteristiche
 
@@ -239,6 +248,7 @@ orbitaleye/
 │   ├── public/               document root del webserver
 │   ├── src/                   classi applicative
 │   └── config/                 configurazione (config.php, non versionato)
+├── app-android/            App per Android (Kotlin, Jetpack Compose)
 └── storage/                 Filesystem condiviso tra i due servizi
     ├── raw/                    riprese originali (upload o fetch)
     ├── processed/               output di enhancement standalone
@@ -298,7 +308,9 @@ Il selettore mappa integrato usa tile **Esri World Street Map** per la navigazio
 ## Requisiti
 
 - Linux con Apache2 (mod_php) + **PHP 8.1+** (estensioni: `pdo_sqlite`, `curl`, `fileinfo`, `session`, `gd`, `zip`)
+- **Limiti di caricamento di PHP**: quelli di serie (2 MB a file, 8 MB a richiesta) rifiutano quasi ogni ripresa. Servono almeno `upload_max_filesize = 16M` e `post_max_size = 70M` in `php.ini`; i GeoTIFF e gli archivi grandi arrivano a pezzi e non ne risentono
 - **Python 3.10+**
+- **Memoria**: un confronto fra due riprese da 25 megapixel usa fino a 3 GB. Il motore ne fa al massimo due insieme, gli altri aspettano
 - **ffmpeg**, solo per le animazioni in MP4: senza, si ha la GIF
 - Un client OAuth Copernicus Data Space Ecosystem (gratuito) se si vuole il fetch automatico da Sentinel-2 — non necessario per Esri (uso leggero) né per il solo caricamento manuale
 
@@ -417,7 +429,7 @@ Il file nasce alla prima apertura della pagina e sparisce una volta creato l'acc
 
 ### Pipeline di analisi (sintesi)
 
-1. **Allineamento** (dalle coordinate geografiche se disponibili, altrimenti ORB + RANSAC; rifinito con ECC sub-pixel) — corregge piccoli disallineamenti tra le due riprese prima di confrontarle; i bordi privi di dati reali generati dal riallineamento vengono esclusi dal calcolo per evitare falsi positivi lungo il perimetro.
+1. **Allineamento** (dalle coordinate geografiche se disponibili, altrimenti ORB + RANSAC; rifinito con ECC sub-pixel, che resta solo se la somiglianza misurata migliora) — corregge piccoli disallineamenti tra le due riprese prima di confrontarle; se viene dai soli dettagli delle immagini con poca fiducia, il confronto è segnato come **incerto**; i bordi privi di dati reali generati dal riallineamento vengono esclusi dal calcolo per evitare falsi positivi lungo il perimetro.
 2. **Enhancement opzionale** — bilanciamento del bianco, riduzione rumore, CLAHE, equalizzazione istogramma, gamma, sharpening, desaturazione, contorni (tutti con parametri regolabili), applicato a entrambe le riprese in modo coerente prima del confronto.
 3. **Differenza**:
    - robusta, per l'alta risoluzione: colori uniformati in L\*a\*b\*, distanza di colore fra celle di 2 m;
@@ -645,6 +657,25 @@ Se nessuno studio lo usa, lo script finisce subito senza toccare la rete.
   giro dopo, per tre giorni. Il pulsante che apre la piattaforma richiede un
   indirizzo pubblico con un dominio; altrimenti l'indirizzo compare nel testo.
 
+### API per le app
+
+L'[app per Android](app-android/README.md), o un programma proprio, usa gli stessi indirizzi delle pagine in `api/`, con una chiave al posto della sessione:
+
+```bash
+curl -H 'X-OrbitalEye-App: 1' -H 'Content-Type: application/json' \
+     -d '{"username":"…","password":"…","device":"il mio programma"}' https://esempio.org/orbitaleye/api/token.php
+curl -H 'Authorization: Bearer <chiave>' https://esempio.org/orbitaleye/api/overview.php
+```
+
+- La chiave si vede una volta sola: nel database ne resta l'impronta. Decade dopo 90 giorni senza uso o cambiando la password, e si revoca da **Impostazioni → Dispositivi collegati**.
+- Apre le API e le immagini, mai le pagine del sito. Se il server non passa l'intestazione `Authorization` a PHP, vale anche `X-OrbitalEye-Token`.
+- `overview.php`, `studies.php`, `captures.php` e `comparisons.php` danno in JSON stato, studi, riprese (con le coordinate di ogni punto dell'immagine) e confronti; date in UTC, nessun percorso del server.
+
+### Salvataggio e pulizia
+
+- **Salvataggio**: servono il database (`webapp/data/orbitaleye.sqlite`), la cartella `storage/` e i due file di configurazione. Il database si copia anche a sito acceso con `sqlite3 webapp/data/orbitaleye.sqlite "VACUUM INTO '/percorso/copia.sqlite'"`; copiare il file a mano mentre si scrive può dare una copia guasta. La copia contiene le credenziali salvate: va protetta come l'originale.
+- **File rimasti in `storage/raw/`** che nessuna ripresa nomina più, per esempio dopo uno scaricamento interrotto: `php webapp/cli/clean_raw.php` li elenca, con `--elimina` li toglie.
+
 Per le riprese Esri archiviate prima che la data reale venisse letta al
 download (o se il servizio metadati non aveva risposto):
 
@@ -660,10 +691,12 @@ dell'immagine; quelle scritte a mano non vengono toccate.
 ## Sicurezza
 
 - Un solo account, password con hashing nativo PHP (`password_hash`), tempi di risposta uguali per utenti esistenti e inesistenti
-- **Tentativi di accesso** contati nel database per indirizzo di provenienza, non nel cookie: dopo 8 errori si aspettano 5 minuti, poi sempre di più fino a un'ora. Se gli errori arrivano da molti indirizzi si fermano quelli mai visti, non quello da cui accedi di solito. Ogni rifiuto finisce nel log di PHP come `OrbitalEye: accesso rifiutato da …`, leggibile da fail2ban
+- **Tentativi di accesso** contati nel database per indirizzo di provenienza, non nel cookie: dopo 8 errori si aspettano 5 minuti, poi sempre di più fino a un'ora. Se gli errori arrivano da molti indirizzi si fermano quelli mai visti, non quello da cui accedi di solito né un browser da cui sei già entrato: chi prova password a caso non chiude fuori te. Ogni rifiuto finisce nel log di PHP come `OrbitalEye: accesso rifiutato da …`, leggibile da fail2ban
 - **Primo account** protetto dal codice di installazione. Se il database sparisce ma ci sono già riprese, OrbitalEye si ferma con un errore invece di ripartire vuoto e aperto a chiunque
 - Cookie di sessione dedicato e limitato al percorso dell'installazione, `HttpOnly`, `SameSite=Lax`, `Secure` in HTTPS. Vale solo una sessione aperta da OrbitalEye: quelle create da altre applicazioni PHP dello stesso server, che condividono la cartella delle sessioni, sono rifiutate. Cambiare password chiude tutte le altre sessioni
 - Ogni azione che modifica dati è una richiesta POST, PUT o DELETE con il **token anti-CSRF** della sessione
+- Le **esportazioni** lasciano una riga nel registro di custodia, quindi partono solo dalle pagine della piattaforma o da un'app collegata: un collegamento su un altro sito non può farne comparire a tuo nome
+- **App collegate**: una chiave casuale per dispositivo, di cui il server conserva solo l'impronta; revocabile, decade cambiando la password
 - **Content Security Policy**: girano solo gli script della piattaforma, marcati a ogni pagina con un codice monouso; niente incorniciamento in altri siti. Font, mappa e script sono inclusi: il browser contatta solo Esri (tasselli della mappa) e, quando cerchi un luogo, Nominatim
 - File con segreti (`config.php`, `.env`, credenziali dinamiche) a permessi `640`; database e storage non leggibili da altri utenti della macchina (`fix_permissions.sh`), mai serviti via HTTP
 - Le immagini arrivano al browser solo tramite `media.php`, limitato alle cartelle delle riprese e ai formati immagine: file di configurazione e credenziali non sono raggiungibili nemmeno da una sessione autenticata
@@ -682,6 +715,7 @@ Vedi [Architettura](#architettura) sopra per l'albero delle cartelle principali.
 
 - `webapp/migrations/` — migrazioni del database (`NNN_descrizione.sql`), applicate una volta sola, in ordine, al primo accesso dopo un aggiornamento e registrate in `schema_migrations`. `schema.sql` resta lo schema di base, idempotente; le migrazioni servono a ciò che lo schema da solo non può fare (aggiungere colonne, trasformare dati)
 - `webapp/cli/run_job.php` — esecutore dei lavori in background, avviato dal webserver uno per lavoro (nessun demone da installare; se `exec` è disabilitato il lavoro gira dentro la richiesta). Gli errori d'avvio finiscono in `webapp/data/jobs.log`, che il webserver deve poter scrivere (ci pensa `fix_permissions.sh`)
+- `app-android/` — l'app, con il suo README e le sue prove
 - `webapp/tests/`, `python-service/tests/` — test automatici, su database e storage temporanei, senza contattare servizi esterni:
 
 ```bash
@@ -724,6 +758,8 @@ cd python-service && venv/bin/python -m unittest discover -s tests -t .
 La piattaforma è completa per l'uso previsto. Il registro delle modifiche, con le prove fatte per ogni funzione, è in [CHANGELOG.md](CHANGELOG.md).
 
 **Limiti noti**
+- **Confronti già salvati:** non vengono rifatti quando migliora il metodo. Quelli fra riprese senza coordinate eseguiti prima del 29/12/2026 vanno ripetuti: il rifinimento dell'allineamento poteva inventare cambiamenti.
+- **Allineamento dai soli dettagli:** con poca fiducia può essere sbagliato, e il confronto lo segnala. La soglia è prudente: segna come incerti anche alcuni allineamenti giusti.
 - **Navi grandi:** sono rilevate intere da una seconda passata a 1 m/pixel, il cui riquadro è grossolano; la misura dello scafo lo corregge quasi sempre, con errori fino al 6% sulla lunghezza.
 - **Portaerei con strutture sul ponte:** alcune (per esempio con tende o lavori in corso) non sono riconosciute dal modello di rilevamento.
 - **Classi navali con le stesse misure:** navi di dimensioni simili (a ~150 m molte classi) restano un gruppo di candidati; l'identificazione finale è dell'analista.
@@ -731,6 +767,7 @@ La piattaforma è completa per l'uso previsto. Il registro delle modifiche, con 
 - **Veicoli:** a 0,3–0,5 m/pixel il modello esatto non si riconosce. Le soglie delle classi di lunghezza sono da tarare sulle verifiche.
 - **Sagome dei velivoli:** oltre 0,5 m/pixel apertura e lunghezza possono risultare corte fino al 20%, e a volte scambiate fra loro.
 - **Nuvole:** la maschera c'è solo per i passaggi Sentinel-2 scaricati con questa versione o una successiva; per gli altri il confronto avvisa.
+- **Danni dal radar nei primi giorni:** con due o tre passaggi dopo l'evento la soglia si alza per non segnare rumore, e si vede solo circa un terzo dei danni; la mappa lo dice. Conviene rifarla dopo un mese.
 - **Danni dal radar:** indicano dove guardare, non quali edifici sono crollati. Il metodo tende a segnalare anche attorno ai danni veri; il controllo misura il rumore del posto, non questo effetto.
 - **Fuochi attivi:** solo quelli accesi all'ora del passaggio, a metà mattina, con pixel di 20 m; qualche tetto metallico può dare un falso allarme.
 - **Serie temporali:** la media di un'area nasconde ciò che ne riguarda una piccola parte; dove ci sono acqua e terra insieme anche NDVI e NBR seguono il livello dell'acqua.
@@ -738,6 +775,7 @@ La piattaforma è completa per l'uso previsto. Il registro delle modifiche, con 
 - **Navi dal radar:** scambia per navi alcune strutture vicino a riva; due navi affiancate possono contare per una. Solo dove Sentinel-1 riprende il mare, di solito le acque costiere.
 - **Passaggi dei satelliti:** calcolati con l'angolo massimo dichiarato di ogni satellite; il piano di ripresa vero lo decide il gestore.
 - **Immagini Esri:** alcune basi sono sfocate dal fornitore (per esempio la base navale di Tolone).
+- **GeoTIFF importati prima del 29/12/2026:** se avevano uno scostamento radiometrico, per un NDVI giusto vanno importati di nuovo.
 - **GeoTIFF non ortorettificati:** con i soli coefficienti RPC non sono importati, vanno prima ortorettificati in un GIS; con i soli punti di controllo la posizione è approssimata da una trasformazione lineare.
 - **WMS e WMTS:** solo livelli pubblici o con chiave nell'indirizzo, in Web Mercator o in gradi WGS84; i servizi con nome utente e password non sono previsti.
 - **Misure di qualità:** precisione del rilevamento e dell'identificazione si misurano sulle verifiche dell'analista: la pagina **Qualità del rilevamento** dice quanto sono affidabili sui propri dati solo dopo alcune decine di verifiche.

@@ -31,8 +31,8 @@ cantiere o una demolizione spostano il segnale.
 Controllo. Quanto T produca un posto dove non è successo niente cambia molto:
 stagione, pioggia, numero di orbite (Antakya, a una data tranquilla: un quarto
 della città oltre 3,3, il 3% oltre 4). Per questo lo stesso calcolo si ripete
-sugli ultimi passaggi PRIMA dell'evento, per un periodo lungo quanto quello dopo,
-contro il resto dell'anno: sono immagini già scaricate. Ciò che supera la soglia
+sugli ultimi passaggi PRIMA dell'evento, tanti quanti quelli dopo, contro il
+resto dell'anno: sono immagini già scaricate. Ciò che supera la soglia
 anche lì non dipende dall'evento. La soglia proposta è la prima con cui il rumore,
 così misurato, è al massimo un decimo di quanto si segnala. È una prova sola, su un
 solo periodo: un controllo pulito rende più credibile la mappa, non la dimostra.
@@ -91,6 +91,9 @@ MIN_CONTROLLED = 0.5
 # risultato: si prendono distribuiti su tutto il periodo.
 MAX_PRE_PER_ORBIT = 32
 MAX_POST_PER_ORBIT = 12
+# Sotto questo numero di passaggi dopo l'evento i T oscillano molto di più di
+# quelli su cui sono tarate le soglie (due mesi, circa cinque passaggi).
+FEW_POST = 4
 MAX_ORBITS = 3
 WORKERS = 4
 CHUNK = 8
@@ -150,13 +153,13 @@ def plan(bbox: list, event: str, width: int, height: int, pre_months: int = PRE_
         b = sorted((p for p in post if p.get("relative_orbit") == number), key=lambda p: p["datetime"])
         usable = len(a) >= MIN_PRE and len(b) >= MIN_POST
         b = _spread(b, MAX_POST_PER_ORBIT)
-        # Gli ultimi prima dell'evento fanno da controllo: il periodo è lungo
-        # quanto quello dopo, e i passaggi ravvicinati allo stesso modo. Presi
-        # su un periodo più lungo sarebbero più indipendenti fra loro, e il
-        # rumore risulterebbe minore del vero.
+        # Gli ultimi prima dell'evento fanno da controllo: tanti quanti quelli
+        # dopo, né più né meno, e ravvicinati allo stesso modo. Con tre contro
+        # due il rumore risulterebbe molto minore del vero.
         since = _iso(day - (post_to - day))
-        late = a[len(a) - max(sum(p["datetime"] >= since for p in a), min(len(b), len(a))):]
-        early, late = a[:len(a) - len(late)], _spread(late, MAX_POST_PER_ORBIT)
+        late = _spread([p for p in a if p["datetime"] >= since], MAX_POST_PER_ORBIT)
+        late = late[-len(b):] if len(late) >= len(b) > 0 else a[max(0, len(a) - len(b)):]
+        early = a[:a.index(late[0])] if late else a
         a = _spread(early, MAX_PRE_PER_ORBIT - len(late)) + late
         orbits.append({
             "relative_orbit": number,
@@ -178,11 +181,22 @@ def plan(bbox: list, event: str, width: int, height: int, pre_months: int = PRE_
         "orbits": orbits,
         "passes": count,
         "units": round(count * s1_db_units(width, height), 1),
+        "post_note": post_note([len(o["post"]) for o in good]),
         "width": width,
         "height": height,
         "min_pre": MIN_PRE,
         "min_post": MIN_POST,
     }
+
+
+def post_note(counts: list) -> str | None:
+    """Avviso quando qualche orbita ha pochi passaggi dopo l'evento."""
+    few = [n for n in counts if n < FEW_POST]
+    if not few:
+        return None
+    return (f"Pochi passaggi radar dopo l'evento (il minimo per orbita è {min(few)}, ne servirebbero almeno {FEW_POST}): il rumore è molto "
+            "più alto e la soglia proposta può salire fino a trovare solo un terzo dei danni. "
+            "Se si può, ripeti il calcolo quando ce ne sono di più.")
 
 
 # ---------- Calcolo ----------
@@ -374,11 +388,13 @@ def run(bbox: list, the_plan: dict, px_m: float, py_m: float, use_mask: bool = T
     results, quiet, used, failed, last_error = [], [], [], 0, None
     with ThreadPoolExecutor(max_workers=WORKERS) as pool:
         for o in orbits:
-            cut = max(0, len(o["pre"]) - o["control"])
-            groups = [o["pre"][:cut], o["pre"][cut:], o["post"]]
-            early, late, post = sides = [Moments((2, h, w)) for _ in groups]
+            early, late, post = sides = [Moments((2, h, w)) for _ in range(3)]
             read = [0, 0, 0]
-            for k, (moments, dates) in enumerate(zip(sides, groups)):
+            # Prima quelli dopo l'evento: se qualcuno non si legge, anche il
+            # controllo ne usa uno di meno.
+            for k in (2, 1, 0):
+                cut = max(0, len(o["pre"]) - min(o["control"], read[2]))
+                moments, dates = sides[k], (o["pre"][:cut], o["pre"][cut:], o["post"])[k]
                 for i in range(0, len(dates), CHUNK):
                     if deadline is not None and time.monotonic() > deadline:
                         raise DamageError("Il calcolo richiede troppo tempo: Copernicus limita le richieste al minuto. Riprova più tardi, o con un'area più piccola.")
@@ -443,6 +459,7 @@ def run(bbox: list, the_plan: dict, px_m: float, py_m: float, use_mask: bool = T
             "masked": fraction is not None,
             "mask_note": mask_note,
             "orbits": used,
+            "post_note": post_note([o["post"] for o in used]),
             "failed_passes": failed,
             "thresholds": by_threshold,
             # Se il rumore è troppo con ogni soglia, resta la più alta.

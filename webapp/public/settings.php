@@ -40,6 +40,15 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         $message = 'Impostazioni Esri World Imagery salvate e sincronizzate con il servizio di analisi.';
     }
 
+    if ($action === 'revoke_device') {
+        // Solo fra i propri: l'id viene dal modulo.
+        $id = (int) ($_POST['device_id'] ?? 0);
+        if (in_array($id, array_map('intval', array_column(ApiToken::devices((int) $_SESSION['user_id']), 'id')), true)) {
+            ApiToken::revoke($id);
+            $message = 'Dispositivo scollegato: per usarlo ancora servirà la password.';
+        }
+    }
+
     if ($action === 'save_firms') {
         $key = AppSettings::secretFromForm('firms_map_key', $_POST);
         if ($key !== '' && !preg_match('/^[A-Za-z0-9]{16,80}$/', $key)) {
@@ -171,13 +180,13 @@ require __DIR__ . '/partials/nav.php';
     <form method="post"><?= Security::csrfField() ?>
       <input type="hidden" name="action" value="save_sentinelhub">
       <div class="field">
-        <label>Client ID</label>
-        <input type="text" name="sentinelhub_client_id" value="<?= e($settings['sentinelhub_client_id']) ?>">
+        <label for="f-sentinelhub-client-id">Client ID</label>
+        <input type="text" id="f-sentinelhub-client-id" name="sentinelhub_client_id" value="<?= e($settings['sentinelhub_client_id']) ?>">
       </div>
       <div class="field">
-        <label>Client Secret</label>
+        <label for="f-sentinelhub-client-secret">Client Secret</label>
         <?php $hasSecret = $settings['sentinelhub_client_secret'] !== ''; ?>
-        <input type="password" name="sentinelhub_client_secret" value="" autocomplete="new-password" placeholder="<?= $hasSecret ? 'già impostato: lascia vuoto per non cambiarlo' : '' ?>">
+        <input type="password" id="f-sentinelhub-client-secret" name="sentinelhub_client_secret" value="" autocomplete="new-password" placeholder="<?= $hasSecret ? 'già impostato: lascia vuoto per non cambiarlo' : '' ?>">
         <?php if ($hasSecret): ?><label class="checkbox-row" style="margin-top:4px;"><input type="checkbox" name="sentinelhub_client_secret_remove" value="1"> <span style="text-transform:none; letter-spacing:normal;">Rimuovi quello salvato</span></label><?php endif; ?>
       </div>
       <button class="btn btn-primary" type="submit">Salva credenziali</button>
@@ -194,9 +203,9 @@ require __DIR__ . '/partials/nav.php';
     <form method="post"><?= Security::csrfField() ?>
       <input type="hidden" name="action" value="save_esri">
       <div class="field">
-        <label>API key / token (opzionale)</label>
+        <label for="f-esri-api-key">API key / token (opzionale)</label>
         <?php $hasSecret = $settings['esri_api_key'] !== ''; ?>
-        <input type="password" name="esri_api_key" value="" autocomplete="new-password" placeholder="<?= $hasSecret ? 'già impostato: lascia vuoto per non cambiarlo' : '' ?>">
+        <input type="password" id="f-esri-api-key" name="esri_api_key" value="" autocomplete="new-password" placeholder="<?= $hasSecret ? 'già impostato: lascia vuoto per non cambiarlo' : '' ?>">
         <?php if ($hasSecret): ?><label class="checkbox-row" style="margin-top:4px;"><input type="checkbox" name="esri_api_key_remove" value="1"> <span style="text-transform:none; letter-spacing:normal;">Rimuovi quello salvato</span></label><?php endif; ?>
       </div>
       <button class="btn btn-primary" type="submit">Salva</button>
@@ -236,8 +245,8 @@ require __DIR__ . '/partials/nav.php';
     <form method="post" action="settings.php#fonti"><?= Security::csrfField() ?>
       <input type="hidden" name="action" value="read_map_service">
       <div class="field">
-        <label>Indirizzo del servizio <span class="info-tip" tabindex="0" data-tip="L'indirizzo pubblicato dal gestore, con o senza ?service=…&request=GetCapabilities. Un'eventuale chiave resta sul server.">?</span></label>
-        <input type="text" name="service_url" maxlength="2000" required placeholder="https://…/wms" value="<?= $mapService ? e(trim((string) $_POST['service_url'])) : '' ?>" spellcheck="false" autocomplete="off">
+        <label for="f-service-url">Indirizzo del servizio <span class="info-tip" tabindex="0" data-tip="L'indirizzo pubblicato dal gestore, con o senza ?service=…&request=GetCapabilities. Un'eventuale chiave resta sul server.">?</span></label>
+        <input type="text" id="f-service-url" name="service_url" maxlength="2000" required placeholder="https://…/wms" value="<?= $mapService ? e(trim((string) $_POST['service_url'])) : '' ?>" spellcheck="false" autocomplete="off">
       </div>
       <button class="btn" type="submit">Leggi i livelli</button>
     </form>
@@ -249,7 +258,7 @@ require __DIR__ . '/partials/nav.php';
       <?php $terms = array_filter([$mapService['constraints'], $mapService['fees']], fn($t) => $t !== '' && !in_array(mb_strtolower($t), ['none', 'nessuno', 'aucun', '-'], true)); ?>
       <div class="alert alert-info" style="margin-bottom:10px;"><?= $terms ? 'Condizioni dichiarate dal gestore: ' . e(implode(' — ', array_unique($terms))) : 'Il gestore non dichiara condizioni d\'uso: verificale sul suo sito.' ?></div>
       <div class="field">
-        <label>Livello</label>
+        <label for="map-layer-filter">Livello</label>
         <input type="search" id="map-layer-filter" placeholder="Cerca fra i livelli…" autocomplete="off">
         <select name="layer" id="map-layer" size="8" required style="margin-top:6px; height:auto;">
           <?php foreach ($mapService['layers'] as $l): ?>
@@ -258,10 +267,10 @@ require __DIR__ . '/partials/nav.php';
         </select>
         <div class="hint" id="map-layer-about" style="margin-top:6px;"></div>
       </div>
-      <div class="field"><label>Nome</label><input type="text" name="tile_name" id="map-layer-name" maxlength="60" placeholder="dal livello"></div>
-      <div class="field"><label>Fonte / attribuzione</label><input type="text" name="tile_attribution" id="map-layer-attribution" maxlength="200" placeholder="dal servizio"></div>
+      <div class="field"><label for="map-layer-name">Nome</label><input type="text" name="tile_name" id="map-layer-name" maxlength="60" placeholder="dal livello"></div>
+      <div class="field"><label for="map-layer-attribution">Fonte / attribuzione</label><input type="text" name="tile_attribution" id="map-layer-attribution" maxlength="200" placeholder="dal servizio"></div>
       <div class="field">
-        <label>Zoom massimo <span class="info-tip" tabindex="0" data-tip="Indica il dettaglio vero dell'immagine, a metà latitudine: 14 = 7 m/pixel, 17 = 0,8 m, 18 = 0,4 m, 19 = 0,2 m, 20 = 0,1 m. Oltre, un WMS ingrandisce e basta: la ripresa sembrerebbe più dettagliata di quello che è.">?</span></label>
+        <label for="map-layer-zoom">Zoom massimo <span class="info-tip" tabindex="0" data-tip="Indica il dettaglio vero dell'immagine, a metà latitudine: 14 = 7 m/pixel, 17 = 0,8 m, 18 = 0,4 m, 19 = 0,2 m, 20 = 0,1 m. Oltre, un WMS ingrandisce e basta: la ripresa sembrerebbe più dettagliata di quello che è.">?</span></label>
         <input type="number" name="tile_max_zoom" id="map-layer-zoom" min="1" max="<?= TileSources::MAX_ZOOM ?>" value="19">
       </div>
       <button class="btn btn-primary" type="submit">Aggiungi il livello</button>
@@ -292,20 +301,20 @@ require __DIR__ . '/partials/nav.php';
     <form method="post"><?= Security::csrfField() ?>
       <input type="hidden" name="action" value="add_tile_source">
       <div class="field">
-        <label>Nome</label>
-        <input type="text" name="tile_name" maxlength="60" placeholder="es. Ortofoto regionale">
+        <label for="f-tile-name">Nome</label>
+        <input type="text" id="f-tile-name" name="tile_name" maxlength="60" placeholder="es. Ortofoto regionale">
       </div>
       <div class="field">
-        <label>Modello URL <span class="info-tip" tabindex="0" data-tip="Può contenere una chiave: resta sul server e non compare nei metadati delle riprese né nelle pubblicazioni, dove va solo l'host.">?</span></label>
-        <input type="text" name="tile_template" maxlength="2000" required placeholder="https://…/{z}/{x}/{y}.png" spellcheck="false" autocomplete="off">
+        <label for="f-tile-template">Modello URL <span class="info-tip" tabindex="0" data-tip="Può contenere una chiave: resta sul server e non compare nei metadati delle riprese né nelle pubblicazioni, dove va solo l'host.">?</span></label>
+        <input type="text" id="f-tile-template" name="tile_template" maxlength="2000" required placeholder="https://…/{z}/{x}/{y}.png" spellcheck="false" autocomplete="off">
       </div>
       <div class="field">
-        <label>Fonte / attribuzione <span class="info-tip" tabindex="0" data-tip="Citata nelle didascalie e sull'immagine quando condividi una ripresa di questa fonte. Se vuota si usa il nome.">?</span></label>
-        <input type="text" name="tile_attribution" maxlength="200" placeholder="es. Regione Toscana — ortofoto 2024 (CC BY 4.0)">
+        <label for="f-tile-attribution">Fonte / attribuzione <span class="info-tip" tabindex="0" data-tip="Citata nelle didascalie e sull'immagine quando condividi una ripresa di questa fonte. Se vuota si usa il nome.">?</span></label>
+        <input type="text" id="f-tile-attribution" name="tile_attribution" maxlength="200" placeholder="es. Regione Toscana — ortofoto 2024 (CC BY 4.0)">
       </div>
       <div class="field">
-        <label>Zoom massimo della fonte</label>
-        <input type="number" name="tile_max_zoom" value="19" min="1" max="<?= TileSources::MAX_ZOOM ?>">
+        <label for="f-tile-max-zoom">Zoom massimo della fonte</label>
+        <input type="number" id="f-tile-max-zoom" name="tile_max_zoom" value="19" min="1" max="<?= TileSources::MAX_ZOOM ?>">
       </div>
       <button class="btn btn-primary" type="submit">Aggiungi fonte</button>
     </form>
@@ -320,33 +329,33 @@ require __DIR__ . '/partials/nav.php';
     <form method="post"><?= Security::csrfField() ?>
       <input type="hidden" name="action" value="save_telegram">
       <div class="field">
-        <label>Token del bot</label>
+        <label for="f-telegram-bot-token">Token del bot</label>
         <?php $hasSecret = $settings['telegram_bot_token'] !== ''; ?>
-        <input type="password" name="telegram_bot_token" value="" autocomplete="new-password" placeholder="<?= $hasSecret ? 'già impostato: lascia vuoto per non cambiarlo' : '' ?>">
+        <input type="password" id="f-telegram-bot-token" name="telegram_bot_token" value="" autocomplete="new-password" placeholder="<?= $hasSecret ? 'già impostato: lascia vuoto per non cambiarlo' : '' ?>">
         <?php if ($hasSecret): ?><label class="checkbox-row" style="margin-top:4px;"><input type="checkbox" name="telegram_bot_token_remove" value="1"> <span style="text-transform:none; letter-spacing:normal;">Rimuovi quello salvato</span></label><?php endif; ?>
       </div>
       <div class="field">
-        <label>ID canale/chat <span class="info-tip" tabindex="0" data-tip="Per un canale è un numero negativo che inizia con -100 (es. -1001234567890). Si trova inoltrando un messaggio del canale a @userinfobot, o dai log della prima chiamata API se il bot è già stato aggiunto.">?</span></label>
-        <input type="text" name="telegram_chat_id" value="<?= e($settings['telegram_chat_id']) ?>" placeholder="-1001234567890">
+        <label for="f-telegram-chat-id">ID canale/chat <span class="info-tip" tabindex="0" data-tip="Per un canale è un numero negativo che inizia con -100 (es. -1001234567890). Si trova inoltrando un messaggio del canale a @userinfobot, o dai log della prima chiamata API se il bot è già stato aggiunto.">?</span></label>
+        <input type="text" id="f-telegram-chat-id" name="telegram_chat_id" value="<?= e($settings['telegram_chat_id']) ?>" placeholder="-1001234567890">
       </div>
       <div class="field">
-        <label>ID chat di revisione (facoltativo) <span class="info-tip" tabindex="0" data-tip="Un gruppo o una chat privata in cui aggiungere lo stesso bot. Se impostata, le condivisioni Telegram possono passare prima da qui (opzione 'Passa dalla revisione'): chi deve approvare vede il contenuto esattamente come uscirà, e lo pubblica sul canale — o lo scarta — dalla pagina Pubblicazioni.">?</span></label>
-        <input type="text" name="telegram_review_chat_id" value="<?= e($settings['telegram_review_chat_id']) ?>" placeholder="-1009876543210">
+        <label for="f-telegram-review-chat-id">ID chat di revisione (facoltativo) <span class="info-tip" tabindex="0" data-tip="Un gruppo o una chat privata in cui aggiungere lo stesso bot. Se impostata, le condivisioni Telegram possono passare prima da qui (opzione 'Passa dalla revisione'): chi deve approvare vede il contenuto esattamente come uscirà, e lo pubblica sul canale — o lo scarta — dalla pagina Pubblicazioni.">?</span></label>
+        <input type="text" id="f-telegram-review-chat-id" name="telegram_review_chat_id" value="<?= e($settings['telegram_review_chat_id']) ?>" placeholder="-1009876543210">
       </div>
       <div class="field" id="telegram-alert">
-        <label>ID chat per gli avvisi degli alert (facoltativo) <span class="info-tip" tabindex="0" data-tip="Riceve un messaggio per ogni alert delle pianificazioni: nuova ripresa, controllo che non riesce. Usa una chat privata con il bot o un gruppo ristretto, non il canale delle condivisioni: gli avvisi dicono quali luoghi sorvegli. Partono solo testi, mai immagini. Vuoto = avvisi spenti.">?</span></label>
-        <input type="text" name="telegram_alert_chat_id" value="<?= e($settings['telegram_alert_chat_id']) ?>" placeholder="123456789">
+        <label for="f-telegram-alert-chat-id">ID chat per gli avvisi degli alert (facoltativo) <span class="info-tip" tabindex="0" data-tip="Riceve un messaggio per ogni alert delle pianificazioni: nuova ripresa, controllo che non riesce. Usa una chat privata con il bot o un gruppo ristretto, non il canale delle condivisioni: gli avvisi dicono quali luoghi sorvegli. Partono solo testi, mai immagini. Vuoto = avvisi spenti.">?</span></label>
+        <input type="text" id="f-telegram-alert-chat-id" name="telegram_alert_chat_id" value="<?= e($settings['telegram_alert_chat_id']) ?>" placeholder="123456789">
       </div>
       <div class="field">
-        <label>Contenuto degli avvisi</label>
-        <select name="telegram_alert_detail">
+        <label for="f-telegram-alert-detail">Contenuto degli avvisi</label>
+        <select id="f-telegram-alert-detail" name="telegram_alert_detail">
           <option value="full"<?= $settings['telegram_alert_detail'] !== 'minimal' ? ' selected' : '' ?>>Completo: studio, date, variazione, oggetti</option>
           <option value="minimal"<?= $settings['telegram_alert_detail'] === 'minimal' ? ' selected' : '' ?>>Minimo: solo quanti alert ci sono</option>
         </select>
       </div>
       <div class="field">
-        <label>Indirizzo pubblico della piattaforma (facoltativo) <span class="info-tip" tabindex="0" data-tip="Es. https://tuo-dominio.tld/orbitaleye — serve ai pulsanti che aprono OrbitalEye dai messaggi di revisione e dagli avvisi degli alert. Il bot non riceve comandi da Telegram: l'approvazione avviene sempre nella piattaforma, dopo il login.">?</span></label>
-        <input type="url" name="public_base_url" value="<?= e($settings['public_base_url']) ?>" placeholder="https://tuo-dominio.tld/orbitaleye">
+        <label for="f-public-base-url">Indirizzo pubblico della piattaforma (facoltativo) <span class="info-tip" tabindex="0" data-tip="Es. https://tuo-dominio.tld/orbitaleye — serve ai pulsanti che aprono OrbitalEye dai messaggi di revisione e dagli avvisi degli alert. Il bot non riceve comandi da Telegram: l'approvazione avviene sempre nella piattaforma, dopo il login.">?</span></label>
+        <input type="url" id="f-public-base-url" name="public_base_url" value="<?= e($settings['public_base_url']) ?>" placeholder="https://tuo-dominio.tld/orbitaleye">
       </div>
       <button class="btn btn-primary" type="submit">Salva</button>
     </form>
@@ -365,17 +374,17 @@ require __DIR__ . '/partials/nav.php';
     <form method="post"><?= Security::csrfField() ?>
       <input type="hidden" name="action" value="save_defaults">
       <div class="field">
-        <label>Metodo diff</label>
-        <select name="default_diff_method">
+        <label for="f-default-diff-method">Metodo diff</label>
+        <select id="f-default-diff-method" name="default_diff_method">
           <?php foreach (ComparisonRunner::DIFF_METHODS as $value => $label): ?>
             <option value="<?= e($value) ?>" <?= $settings['default_diff_method'] === $value ? 'selected' : '' ?>><?= e($label) ?></option>
           <?php endforeach; ?>
         </select>
       </div>
-      <div class="field"><label>Soglia threshold predefinita</label><input type="number" name="default_threshold" value="<?= e($settings['default_threshold']) ?>" min="1" max="255"></div>
-      <div class="field"><label>Area minima blob predefinita</label><input type="number" name="default_min_blob_area" value="<?= e($settings['default_min_blob_area']) ?>" min="0"></div>
-      <div class="field"><label>Kernel morfologico predefinito</label><input type="number" name="default_morph_kernel" value="<?= e($settings['default_morph_kernel']) ?>" min="1" max="15"></div>
-      <div class="field"><label>Opacità overlay predefinita</label><input type="number" step="0.05" name="default_overlay_alpha" value="<?= e($settings['default_overlay_alpha']) ?>" min="0.05" max="1"></div>
+      <div class="field"><label for="f-default-threshold">Soglia threshold predefinita</label><input type="number" id="f-default-threshold" name="default_threshold" value="<?= e($settings['default_threshold']) ?>" min="1" max="255"></div>
+      <div class="field"><label for="f-default-min-blob-area">Area minima blob predefinita</label><input type="number" id="f-default-min-blob-area" name="default_min_blob_area" value="<?= e($settings['default_min_blob_area']) ?>" min="0"></div>
+      <div class="field"><label for="f-default-morph-kernel">Kernel morfologico predefinito</label><input type="number" id="f-default-morph-kernel" name="default_morph_kernel" value="<?= e($settings['default_morph_kernel']) ?>" min="1" max="15"></div>
+      <div class="field"><label for="f-default-overlay-alpha">Opacità overlay predefinita</label><input type="number" step="0.05" id="f-default-overlay-alpha" name="default_overlay_alpha" value="<?= e($settings['default_overlay_alpha']) ?>" min="0.05" max="1"></div>
       <button class="btn btn-primary" type="submit">Salva parametri</button>
     </form>
   </div>
@@ -391,14 +400,28 @@ require __DIR__ . '/partials/nav.php';
   <div class="hint" style="margin-top:8px;"><?= $access['failed'] ? $access['failed'] . ' tentativi falliti nelle ultime 24 ore, da ' . $access['networks'] . ($access['networks'] === 1 ? ' indirizzo.' : ' indirizzi.') : 'Nessun tentativo fallito nelle ultime 24 ore.' ?></div>
 </div>
 
+<?php $devices = ApiToken::devices((int) $_SESSION['user_id']); ?>
+<div class="panel" style="max-width:480px;">
+  <h2>Dispositivi collegati</h2>
+  <p class="hint">I telefoni con l'app di OrbitalEye. Ognuno ha una chiave propria, che non apre queste Impostazioni e scade dopo <?= ApiToken::IDLE_DAYS ?> giorni senza uso. Se ne perdi uno, scollegalo da qui.</p>
+  <?php foreach ($devices as $d): ?>
+    <form method="post" style="display:flex; justify-content:space-between; align-items:center; gap:10px; margin:8px 0;"><?= Security::csrfField() ?>
+      <input type="hidden" name="action" value="revoke_device"><input type="hidden" name="device_id" value="<?= (int) $d['id'] ?>">
+      <div><?= e($d['device']) ?><div class="hint">ultimo uso <?= format_datetime_it(gmdate('Y-m-d H:i:s', (int) $d['last_used_at'])) ?> · <?= e($d['last_network']) ?></div></div>
+      <button class="btn btn-danger btn-sm" type="submit">Scollega</button>
+    </form>
+  <?php endforeach; ?>
+  <?php if (!$devices): ?><div class="hint">Nessun dispositivo collegato.</div><?php endif; ?>
+</div>
+
 <div class="panel" style="max-width:480px;">
   <h2>Cambia password</h2>
-  <p class="hint">Le altre sessioni aperte si chiudono.</p>
+  <p class="hint">Le altre sessioni aperte si chiudono e i dispositivi collegati si scollegano.</p>
   <form method="post"><?= Security::csrfField() ?>
     <input type="hidden" name="action" value="change_password">
-    <div class="field"><label>Password attuale</label><input type="password" name="current_password" required></div>
-    <div class="field"><label>Nuova password</label><input type="password" name="new_password" required minlength="8"></div>
-    <div class="field"><label>Conferma nuova password</label><input type="password" name="new_password2" required minlength="8"></div>
+    <div class="field"><label for="f-current-password">Password attuale</label><input type="password" id="f-current-password" name="current_password" required></div>
+    <div class="field"><label for="f-new-password">Nuova password</label><input type="password" id="f-new-password" name="new_password" required minlength="8"></div>
+    <div class="field"><label for="f-new-password2">Conferma nuova password</label><input type="password" id="f-new-password2" name="new_password2" required minlength="8"></div>
     <button class="btn btn-primary" type="submit">Aggiorna password</button>
   </form>
 </div>

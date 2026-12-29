@@ -9,7 +9,8 @@
  * Due soglie. Per rete: dopo 8 errori un'attesa di 5 minuti, che raddoppia
  * ogni altri 8, fino a un'ora. Per tutte le reti insieme: oltre 40 errori in
  * un'ora si fermano solo quelle da cui non è mai entrato nessuno nell'ultimo
- * mese, così un attacco distribuito non chiude fuori l'operatore.
+ * mese, così un attacco distribuito non chiude fuori l'operatore. Lo stesso vale
+ * per un browser già usato, che si conta a parte (vedi KnownBrowser).
  */
 final class LoginGuard
 {
@@ -18,6 +19,14 @@ final class LoginGuard
     public const MAX_WAIT = 3600;
     public const GLOBAL_LIMIT = 40;
     private const KEEP_SECONDS = 30 * 86400;
+    private const BROWSER = 'browser:';
+
+    /** A chi si attribuisce il tentativo: il browser già noto, altrimenti la rete. */
+    public static function source(): string
+    {
+        $browser = KnownBrowser::current();
+        return $browser !== null ? self::BROWSER . $browser : Security::clientNetwork();
+    }
 
     /** Secondi da aspettare prima del prossimo tentativo da questa rete, 0 se si può provare. */
     public static function wait(string $network, ?int $now = null): int
@@ -38,6 +47,9 @@ final class LoginGuard
             $wait = (int) $own['last'] + (int) min(self::MAX_WAIT, self::FIRST_WAIT * 2 ** min(10, $rounds - 1)) - $now;
         }
 
+        if (str_starts_with($network, self::BROWSER)) {
+            return max(0, $wait); // il limite globale non lo riguarda
+        }
         $known = $db->prepare('SELECT 1 FROM login_attempts WHERE network = :n AND ok = 1 LIMIT 1');
         $known->execute([':n' => $network]);
         if (!$known->fetchColumn()) {
@@ -80,9 +92,15 @@ final class LoginGuard
         }
     }
 
-    public static function succeeded(int $attemptId): void
+    /** Entrato. I tentativi di un browser noto tornano sotto la sua rete, che da qui in poi si conosce. */
+    public static function succeeded(int $attemptId, ?string $network = null): void
     {
-        Database::get()->prepare('UPDATE login_attempts SET ok = 1 WHERE id = :id')->execute([':id' => $attemptId]);
+        $db = Database::get();
+        $db->prepare('UPDATE login_attempts SET ok = 1 WHERE id = :id')->execute([':id' => $attemptId]);
+        if ($network !== null) {
+            $db->prepare("UPDATE login_attempts SET network = :n WHERE network = (SELECT network FROM login_attempts WHERE id = :id) AND network LIKE 'browser:%'")
+                ->execute([':n' => $network, ':id' => $attemptId]);
+        }
     }
 
     /** Ultimi accessi riusciti ed errori delle ultime 24 ore, per la pagina Impostazioni. */

@@ -4,6 +4,83 @@ Registro delle modifiche sincronizzate dal deployment live a questo repo.
 Ogni voce elenca i file toccati e cosa/perché è cambiato — stesso dettaglio
 riportato nel messaggio del commit corrispondente.
 
+## 2026-12-29 — Revisione del codice, API per le app e app per Android
+
+Una revisione completa ha trovato quattro difetti gravi e una trentina importanti. Sono
+corretti qui, ognuno con almeno una prova automatica. Insieme arrivano le API per
+programmi esterni e, sopra di esse, l'app per Android.
+
+**Risultati delle analisi** (python-service). Chi ha confronti eseguiti fra riprese senza
+coordinate, o mappe dei danni con pochi passaggi dopo l'evento, dovrebbe rifarli.
+
+- **core/registration.py**: il rifinimento dell'allineamento lavora solo dove le due
+  immagini hanno dati, ha un limite allo spostamento e resta solo se la somiglianza
+  misurata migliora. Prima poteva spostare di 6-14 pixel due immagini già allineate: la
+  stessa immagine, inquadrata diversamente, risultava cambiata all'89-94%; ora allo
+  0,0-0,1%. La seconda ripresa non è più ridimensionata sulla forma della prima (falsi
+  cambiamenti dall'1,7-29,8% a zero). Un allineamento poco affidabile è segnato incerto.
+- **core/radar_damage.py**: il gruppo di controllo usa tanti passaggi quanti ce ne sono dopo
+  l'evento. Con 2-3 passaggi il rumore segnato come danno scende dal 19-63% a meno dello
+  0,07%; in cambio si vede circa un terzo dei danni veri, e la mappa lo scrive.
+- **core/index_change.py**: un campo diventato cemento chiaro ora conta come vegetazione
+  persa. Prima era preso per acqua.
+- **core/geotiff.py**: l'NDVI dei GeoTIFF con scostamento radiometrico è giusto (0,80 dove
+  prima dava 0,41-0,55 e il valore vero è 0,81). Quelli già importati vanno reimportati.
+- **core/tiles_client.py**: un tassello segnaposto non decide più la misura del mosaico.
+- **core/utils.py**: nei PNG a 16 bit un solo riflesso non scurisce più tutta l'immagine.
+- **routers/analysis.py**: margine delle nuvole di 60 m con la scala giusta di ogni
+  ripresa; al massimo due confronti insieme. Un confronto da 25 megapixel passa da 159 a 10
+  secondi.
+
+**Automatismi e dati** (webapp).
+
+- **src/Job.php**: un lavoro è dato per fermo quando tace, non quando dura; due richieste
+  uguali ne fanno partire uno solo; si può annullare.
+- **src/ScheduleRunner.php, ScheduledDownload.php**, migrazione 013: ogni pianificazione
+  ricorda l'ultimo passaggio visto. Eliminare la ripresa non la fa più riscaricare. Un'area
+  non valida è rifiutata quando si crea.
+- **src/Publication.php, TelegramClient.php**: se Telegram non risponde l'esito è
+  "sconosciuto", e ripetere l'invio chiede conferma: prima poteva uscire due volte.
+- **src/ComparisonRunner.php**: lo stesso limite di tempo dal sito e dal cron.
+- **src/Capture.php, Comparison.php, CaptureFetcher.php, TileImporter.php**: prima si tolgono
+  le righe del database, poi i file; niente orfani se lo studio sparisce a metà lavoro.
+- **src/Comparison.php, ObjectChange.php, ExportBuilder.php**: un allineamento per dettagli
+  con fiducia sotto 0,35 è incerto, anche nei report, e gli oggetti si abbinano dalle
+  coordinate quando ci sono.
+- **cli/clean_raw.php** (nuovo): elenca i file scaricati che nessuna ripresa usa.
+
+**Sicurezza**.
+
+- **src/LoginGuard.php, KnownBrowser.php**: chi prova password a caso non chiude più fuori il
+  proprietario dal suo browser.
+- **src/Security.php**: le esportazioni partono solo da pagine proprie o da un'app collegata.
+
+**Pagine**.
+
+- **assets/js/gestures.js, request.js, undo.js** (nuovi, con prove): due dita ingrandiscono e
+  basta, non cambiano più area, annotazioni o posizioni; "Annulla" regge alla rete che cade e
+  non duplica le misure; il testo scritto resta se il salvataggio non riesce.
+- **study.js, analyze.js, map-picker.js, common.js, page.js**: un rilevamento in corso si
+  ritrova ricaricando la pagina; un errore di lettura non è più mostrato come "nessuna
+  annotazione"; un doppio clic salva una volta sola; il tocco sceglie la zona giusta.
+- **study.php, settings.php, new_study.php, library.php, style.css**: ogni campo ha un nome
+  per i lettori di schermo, i bersagli sono più grandi.
+
+**API per le app** (webapp).
+
+- **src/ApiToken.php, ApiView.php**, migrazione 012, **public/api/token.php, overview.php,
+  studies.php, captures.php, comparisons.php** (nuovi): accesso con una chiave per
+  dispositivo e letture in JSON. **alerts.php, jobs.php, schedule_download.php,
+  publications.php** rispondono nella stessa forma. I dispositivi collegati si vedono e si
+  revocano in Impostazioni.
+- **api/alerts.php**: "segna tutti come letti" vuole l'ultimo avviso mostrato: quelli arrivati
+  nel frattempo restano da leggere.
+
+**App per Android** (app-android, nuova): vedi il suo README.
+
+**Prove**: 268 PHP, 61 JavaScript, 270 Python, 23 Android. **ci.yml** compila e prova anche
+l'app. **README.md**: app, API, limiti di caricamento di PHP, memoria, salvataggio dei dati.
+
 ## 2026-12-24 (6) — Il cemento chiaro non è acqua
 
 L'acqua era riconosciuta dal solo NDWI positivo (verde più riflettente

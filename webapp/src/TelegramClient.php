@@ -2,6 +2,15 @@
 
 final class TelegramException extends RuntimeException
 {
+    /**
+     * @param bool $uncertain La richiesta è partita ma l'esito non si conosce:
+     *   il messaggio può essere già sul canale, e ripeterlo lo pubblicherebbe
+     *   due volte.
+     */
+    public function __construct(string $message, int $code = 0, public readonly bool $uncertain = false)
+    {
+        parent::__construct($message, $code);
+    }
 }
 
 /**
@@ -152,24 +161,33 @@ final class TelegramClient
         ]);
         $response = curl_exec($ch);
         $curlError = curl_error($ch);
+        // Zero finché la connessione non è pronta: prima di allora non è partito nulla.
+        $started = curl_getinfo($ch, CURLINFO_PRETRANSFER_TIME_T) > 0;
         curl_close($ch);
         foreach ($tmp as $handle) {
             fclose($handle); // elimina anche il file temporaneo
         }
-        return $this->handleResponse($response, $curlError);
+        return $this->handleResponse($response, $curlError, $started);
     }
 
-    private function handleResponse($response, string $curlError): array
+    private function handleResponse($response, string $curlError, bool $started = false): array
     {
         if ($response === false) {
             // Il messaggio di cURL può contenere l'URL, e quindi il token.
-            throw new TelegramException('Errore di connessione a Telegram: ' . str_replace($this->token, '***', $curlError));
+            throw new TelegramException('Errore di connessione a Telegram: ' . str_replace($this->token, '***', $curlError)
+                . ($started ? '. Il messaggio può essere arrivato lo stesso: controlla prima di ripetere.' : ''), 0, $started);
         }
         $decoded = json_decode($response, true);
         if (!is_array($decoded) || empty($decoded['ok'])) {
             $detail = is_array($decoded) ? ($decoded['description'] ?? $response) : $response;
             // Codice dell'API: 400 = messaggio non valido, 401/403/429 = bot, chat o limiti.
-            throw new TelegramException("Telegram ha rifiutato la richiesta: $detail", (int) (is_array($decoded) ? ($decoded['error_code'] ?? 0) : 0));
+            $code = (int) (is_array($decoded) ? ($decoded['error_code'] ?? 0) : 0);
+            if (!is_array($decoded) || $code >= 500) {
+                // Un guasto di Telegram o di un proxy in mezzo, non un rifiuto.
+                throw new TelegramException('Telegram non ha confermato: ' . mb_substr((string) $detail, 0, 200)
+                    . '. Il messaggio può essere arrivato lo stesso: controlla prima di ripetere.', $code, true);
+            }
+            throw new TelegramException("Telegram ha rifiutato la richiesta: $detail", $code);
         }
         return $decoded['result'] ?? [];
     }

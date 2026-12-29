@@ -60,6 +60,52 @@ test('accesso: un attacco da molte reti ferma quelle sconosciute, non l\'operato
     assert_same(0, LoginGuard::wait('10.9.9.9', 1_000_001 + 3600));
 });
 
+test('accesso: un browser già usato entra anche da una rete nuova durante un attacco, ma si conta', function () {
+    sec_clear();
+    $user = api_user();
+    $before = $_COOKIE;
+    try {
+        $_COOKIE = [];
+        $_COOKIE[KnownBrowser::COOKIE] = KnownBrowser::remember($user);
+        $source = LoginGuard::source();
+        assert_true(str_starts_with($source, 'browser:'), $source);
+        $now = time();
+        for ($i = 0; $i < 40; $i++) {
+            sec_fail("10.0.$i.1", 1, $now + $i);
+        }
+        assert_same(null, LoginGuard::begin('10.9.9.9', $now + 50), 'una rete sconosciuta deve aspettare');
+        $attempt = LoginGuard::begin($source, $now + 50);
+        assert_true($attempt !== null, 'il browser noto è chiuso fuori');
+        // Entrato: la sua rete adesso è conosciuta, e nel registro c'è quella.
+        LoginGuard::succeeded($attempt, '10.9.9.9');
+        assert_true(LoginGuard::begin('10.9.9.9', $now + 51) !== null);
+        assert_same('10.9.9.9', LoginGuard::summary(1)['logins'][0]['network']);
+        // Non è una scappatoia: otto errori e aspetta anche lui.
+        sec_fail($source, 8, $now + 60);
+        assert_same(null, LoginGuard::begin($source, $now + 70));
+        // Cambiata la password, o inventato il valore, non è più nessuno.
+        Database::get()->prepare('UPDATE users SET password_hash = :p WHERE id = :id')->execute([':p' => 'altro', ':id' => $user['id']]);
+        assert_same(null, KnownBrowser::current());
+        $_COOKIE[KnownBrowser::COOKIE] = str_repeat('a', 64);
+        assert_same(null, KnownBrowser::current());
+    } finally {
+        $_COOKIE = $before;
+        sec_clear();
+    }
+});
+
+test('esportazioni: solo dalle proprie pagine, perché lasciano una riga nel registro', function () {
+    $ok = fn(?string $site, ?string $dest) => Security::exportAllowed(array_filter(['HTTP_SEC_FETCH_SITE' => $site, 'HTTP_SEC_FETCH_DEST' => $dest]));
+    // Un link della pagina, una fetch, l'indirizzo digitato, un'app o un browser vecchio.
+    assert_same([true, true, true, true], [$ok('same-origin', 'document'), $ok('same-origin', 'empty'), $ok('none', 'document'), $ok(null, null)]);
+    assert_same([false, false, false, false], [$ok('cross-site', 'document'), $ok('same-site', 'document'), $ok('same-origin', 'image'), $ok('same-origin', 'iframe')]);
+    $files = array_merge(glob(__DIR__ . '/../public/export_*.php'), glob(__DIR__ . '/../public/api/export_*.php'));
+    assert_true(count($files) >= 5);
+    foreach ($files as $f) {
+        assert_true(str_contains((string) file_get_contents($f), "Auth::requireLogin();\nSecurity::requireExportAllowed();\n"), basename($f));
+    }
+});
+
 test('accesso: tentativi con credenziali giuste e sbagliate, e registro degli accessi', function () {
     sec_clear();
     Database::get()->exec('DELETE FROM users');
@@ -189,6 +235,9 @@ test('pagine: ogni script ha il nonce, ogni modulo il token, nessun gestore inli
 
 test('api: ogni endpoint passa da requireLogin prima di fare altro', function () {
     foreach (glob(__DIR__ . '/../public/api/*.php') as $f) {
+        if (basename($f) === 'token.php') {
+            continue; // è l'accesso delle app: vedi ApiTest
+        }
         assert_true((bool) preg_match('/^<\?php\s+(\/\*.*?\*\/\s+|\/\/[^\n]*\n)*require __DIR__ \. \'\/\.\.\/\.\.\/src\/bootstrap\.php\';\s+Auth::requireLogin\(\);/s', (string) file_get_contents($f)), basename($f));
     }
 });

@@ -109,6 +109,43 @@ final class StorageMaintenance
         return $removed;
     }
 
+    /**
+     * File scaricati in raw/ che nessuna riga del database nomina: uno
+     * scaricamento annullato o interrotto prima di registrare la ripresa.
+     *
+     * raw/ contiene gli originali, quindi qui si elenca soltanto: li toglie chi
+     * li ha visti, con cli/clean_raw.php. Il nome si cerca in tutte le colonne
+     * di tutte le tabelle, non in un elenco di quelle note: una colonna nuova
+     * dimenticata farebbe passare per orfano un file che serve.
+     *
+     * @return array<string,int> percorso relativo => byte
+     */
+    public static function unreferencedRaw(int $graceDays = 7): array
+    {
+        $root = Config::storageRoot();
+        $files = [];
+        foreach (glob($root . '/raw/*') ?: [] as $file) {
+            if (is_file($file) && basename($file) !== '.gitkeep' && filemtime($file) < time() - max(1, $graceDays) * 86400) {
+                $files['raw/' . basename($file)] = (int) filesize($file);
+            }
+        }
+        if (!$files) {
+            return [];
+        }
+        $db = Database::get();
+        $tables = $db->query("SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%'")->fetchAll(PDO::FETCH_COLUMN);
+        foreach ($tables as $table) {
+            foreach ($db->query('SELECT * FROM "' . str_replace('"', '""', $table) . '"') as $row) {
+                // Nel JSON le barre possono essere scritte \/.
+                preg_match_all('#raw/[^"\'\\\\\s?&]+#', str_replace('\\/', '/', implode("\n", array_map('strval', array_filter($row, 'is_scalar')))), $m);
+                foreach ($m[0] as $path) {
+                    unset($files[$path]);
+                }
+            }
+        }
+        return $files;
+    }
+
     public static function formatBytes(int $bytes): string
     {
         if ($bytes >= 1073741824) {

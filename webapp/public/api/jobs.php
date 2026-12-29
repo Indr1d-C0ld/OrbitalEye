@@ -12,23 +12,15 @@ Auth::requireLogin();
  *                           detect.php; per 'detail' vedi DetailFetcher, per 'series'
  *                           AreaSeries, per 'damage' DamageMap, per 'ships' ShipScan,
  *                           per 'animation' Animation)
+ *                           Se lo stesso lavoro è già in corso rende quello, con existing: true
+ *  POST {action: 'cancel', id}  ferma un lavoro in coda o in corso
  *  GET  ?id=N               stato, avanzamento, messaggio, risultato o errore
  *  GET  ?study_id=N         lavori ancora in corso di uno studio
+ *  GET  ?recent=N           gli ultimi N lavori di tutti gli studi, anche finiti (7 giorni)
  */
 $method = $_SERVER['REQUEST_METHOD'];
 
-$public = fn(array $j) => [
-    'id' => (int) $j['id'],
-    'type' => $j['type'],
-    'status' => $j['status'],
-    'progress' => (int) $j['progress'],
-    'message' => $j['message'],
-    'error' => $j['error'],
-    'result' => $j['status'] === 'done' ? $j['result'] : null,
-    // Per riconoscere il lavoro riaprendo la pagina (es. quale ripresa si
-    // stava scaricando), senza esporre altro.
-    'label' => $j['params']['label'] ?? null,
-];
+$public = ApiView::job(...);
 
 if ($method === 'GET') {
     if (!empty($_GET['id'])) {
@@ -37,6 +29,9 @@ if ($method === 'GET') {
             respond_json(['error' => 'Lavoro non trovato'], 404);
         }
         respond_json(['job' => $public($job)]);
+    }
+    if (!empty($_GET['recent'])) {
+        respond_json(['jobs' => array_map($public, Job::recent((int) $_GET['recent']))]);
     }
     $studyId = (int) ($_GET['study_id'] ?? 0);
     if (!$studyId) {
@@ -49,7 +44,17 @@ if ($method !== 'POST') {
     respond_json(['error' => 'Metodo non consentito'], 405);
 }
 $body = json_body();
-$type = (string) ($body['type'] ?? '');
+if (($body['action'] ?? '') === 'cancel') {
+    $job = Job::find((int) ($body['id'] ?? 0));
+    if (!$job) {
+        respond_json(['error' => 'Lavoro non trovato'], 404);
+    }
+    if (!Job::cancel((int) $job['id'])) {
+        respond_json(['error' => 'Questo lavoro non si può più annullare.', 'job' => $public(Job::find((int) $job['id']))], 409);
+    }
+    respond_json(['job' => $public(Job::find((int) $job['id']))]);
+}
+$type = is_string($body['type'] ?? null) ? $body['type'] : '';
 $params = is_array($body['params'] ?? null) ? $body['params'] : [];
 if (!in_array($type, Job::types(), true)) {
     respond_json(['error' => 'Tipo di lavoro non valido'], 400);
@@ -65,5 +70,6 @@ if (!$optional && (!$studyId || !Study::find($studyId))) {
     respond_json(['error' => 'Studio non trovato'], 404);
 }
 Job::purgeOld();
+$before = (int) Database::get()->query('SELECT COALESCE(MAX(id), 0) FROM jobs')->fetchColumn();
 $id = Job::start($type, $studyId ?: null, $params);
-respond_json(['job' => $public(Job::find($id))]);
+respond_json(['job' => $public(Job::find($id))] + ($id <= $before ? ['existing' => true] : []));

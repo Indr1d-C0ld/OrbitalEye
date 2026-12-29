@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="utf-8"?>
+<shortcuts xmlns:android="http://schemas.android.com/apk/res/android">
+    <shortcut android:shortcutId="mappa" android:enabled="true" android:icon="@drawable/ic_scorciatoia_mappa" android:shortcutShortLabel="@string/scorciatoia_mappa">
+        <intent android:action="io.github.indr1dc0ld.orbitaleye.APRI" android:targetPackage="io.github.indr1dc0ld.orbitaleye" android:targetClass="io.github.indr1dc0ld.orbitaleye.MainActivity">
+            <extra android:name="vai" android:value="mappa" />
+        </intent>
+    </shortcut>
+    <shortcut android:shortcutId="avvisi" android:enabled="true" android:icon="@drawable/ic_scorciatoia_avvisi" android:shortcutShortLabel="@string/scorciatoia_avvisi">
+        <intent android:action="io.github.indr1dc0ld.orbitaleye.APRI" android:targetPackage="io.github.indr1dc0ld.orbitaleye" android:targetClass="io.github.indr1dc0ld.orbitaleye.MainActivity">
+            <extra android:name="vai" android:value="avvisi" />
+        </intent>
+    </shortcut>
+    <shortcut android:shortcutId="lavori" android:enabled="true" android:icon="@drawable/ic_scorciatoia_lavori" android:shortcutShortLabel="@string/scorciatoia_lavori">
+        <intent android:action="io.github.indr1dc0ld.orbitaleye.APRI" android:targetPackage="io.github.indr1dc0ld.orbitaleye" android:targetClass="io.github.indr1dc0ld.orbitaleye.MainActivity">
+            <extra android:name="vai" android:value="lavori" />
+        </intent>
+    </shortcut>
+</shortcuts>

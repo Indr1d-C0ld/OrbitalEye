@@ -6,7 +6,7 @@ final class PythonServiceException extends RuntimeException
 
 final class PythonServiceClient
 {
-    /** Sostituisce il servizio nei test: fn(string $path, array $payload): array. */
+    /** Sostituisce il servizio nei test: fn(string $path, array $payload, ?int $timeout): array. */
     public static ?Closure $stub = null;
 
     private string $baseUrl;
@@ -26,7 +26,7 @@ final class PythonServiceClient
     public function post(string $path, array $payload, ?int $timeout = null): array
     {
         if (self::$stub) {
-            return (self::$stub)($path, $payload);
+            return (self::$stub)($path, $payload, $timeout);
         }
         $ch = curl_init($this->baseUrl . $path);
         curl_setopt_array($ch, [

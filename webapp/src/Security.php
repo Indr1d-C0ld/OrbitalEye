@@ -123,6 +123,28 @@ final class Security
         ];
     }
 
+    /**
+     * Le esportazioni sono link (GET), quindi senza token anti-CSRF, ma lasciano
+     * una riga nel registro di custodia: un altro sito, o un'immagine in una
+     * pagina dello stesso dominio, poteva riempirlo di esportazioni mai fatte,
+     * che poi non si possono togliere. Il browser dice da dove arriva la
+     * richiesta; le app e i browser vecchi non mandano l'intestazione.
+     */
+    public static function exportAllowed(array $server): bool
+    {
+        return in_array($server['HTTP_SEC_FETCH_SITE'] ?? 'none', ['same-origin', 'none'], true)
+            && in_array($server['HTTP_SEC_FETCH_DEST'] ?? 'document', ['document', 'empty'], true);
+    }
+
+    public static function requireExportAllowed(): void
+    {
+        if (!self::exportAllowed($_SERVER)) {
+            http_response_code(403);
+            header('Content-Type: text/plain; charset=utf-8');
+            exit('Le esportazioni si avviano dalle pagine di OrbitalEye.');
+        }
+    }
+
     public static function sendHeaders(): void
     {
         foreach (self::headers() as $name => $value) {

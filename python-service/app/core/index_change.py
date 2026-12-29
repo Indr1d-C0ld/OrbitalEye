@@ -100,17 +100,16 @@ def analyse(a: dict, b: dict, valid: np.ndarray, cell_m2: float | None) -> dict:
     if a.get("nir") is not None and b.get("nir") is not None:
         ndwi_a = _ndwi(a["nir"], a["tc"], a["nir_gain"])
         ndwi_b = _ndwi(b["nir"], b["tc"], b["nir_gain"])
-        water_a, water_b = ndwi_a > 0, ndwi_b > 0
-        wet_a, wet_b = _wet(ndwi_a, a, 0), _wet(ndwi_b, b, 0)
+        water_a, water_b = _wet(ndwi_a, a, 0), _wet(ndwi_b, b, 0)
         appeared = ok & (ndwi_a < -WATER_MARGIN) & _wet(ndwi_b, b, WATER_MARGIN)
         receded = ok & _wet(ndwi_a, a, WATER_MARGIN) & (ndwi_b < -WATER_MARGIN)
         img = _base(b["tc"])
-        _paint(img, ok & wet_a & wet_b, (150, 90, 40))
+        _paint(img, ok & water_a & water_b, (150, 90, 40))
         _paint(img, appeared, (255, 200, 0))
         _paint(img, receded, (40, 120, 220))
         _exclude(img, ok)
         maps["water_change"] = img
-        stats["water"] = {"before": size(ok & wet_a), "after": size(ok & wet_b),
+        stats["water"] = {"before": size(ok & water_a), "after": size(ok & water_b),
                           "appeared": size(appeared), "receded": size(receded)}
 
         ndvi_a, ndvi_b = _ndvi(a["nir"]), _ndvi(b["nir"])

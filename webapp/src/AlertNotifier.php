@@ -40,9 +40,11 @@ final class AlertNotifier
         }
         if (!self::enabled()) {
             // Avvisi spenti con qualcosa in coda: riaccendendoli non devono partire quelli vecchi.
-            $db->exec("UPDATE alerts SET notify_state = 'skip' WHERE notify_state = 'pending'");
+            $db->exec("UPDATE alerts SET notify_state = 'skip' WHERE notify_state IN ('pending', 'hold')");
             return $result;
         }
+        // Chi doveva completarne il testo si è interrotto: parte così com'è.
+        $db->exec("UPDATE alerts SET notify_state = 'pending' WHERE notify_state = 'hold' AND created_at < datetime('now', '-1 hour')");
         $db->exec("UPDATE alerts SET notify_state = 'failed' WHERE notify_state = 'pending' AND created_at < datetime('now', '-" . self::GIVE_UP_DAYS . " days')");
         $result['failed'] = (int) $db->query('SELECT changes()')->fetchColumn();
 

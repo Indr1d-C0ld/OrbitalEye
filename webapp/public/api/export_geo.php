@@ -1,6 +1,7 @@
 <?php
 require __DIR__ . '/../../src/bootstrap.php';
 Auth::requireLogin();
+Security::requireExportAllowed();
 
 /**
  * Livelli geografici (vedi GisExport) in KML per Google Earth o GeoJSON per

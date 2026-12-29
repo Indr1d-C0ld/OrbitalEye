@@ -7,7 +7,17 @@ $method = $_SERVER['REQUEST_METHOD'];
 if ($method === 'GET') {
     $studyId = (int) ($_GET['study_id'] ?? 0);
     if (!$studyId) {
-        respond_json(['error' => 'study_id mancante'], 400);
+        // Senza studio: tutto ciò che si sorveglia da solo, come in schedules.php.
+        $stalled = ScheduledDownload::stalledSince();
+        respond_json([
+            'schedules' => array_map([ApiView::class, 'schedule'], ScheduledDownload::allWithStudy()),
+            'series' => array_map([ApiView::class, 'series'], AreaSeries::watchedWithStudy()),
+            'sources' => array_map(fn($w) => [
+                'study_id' => $w['study_id'], 'study_title' => $w['study_title'], 'kind' => $w['kind'], 'name' => SourceWatch::KINDS[$w['kind']][0],
+                'area_name' => $w['area_name'], 'last_ok_at' => ApiView::utc($w['last_ok_at']), 'last_error' => $w['last_error'],
+            ], SourceWatch::allWithStudy()),
+            'stalled_since' => $stalled ? ApiView::utc($stalled) : null,
+        ]);
     }
     $rows = array_map(function ($r) {
         $r['params'] = json_decode($r['params_json'], true);
@@ -27,8 +37,10 @@ if ($method === 'POST') {
         if (!$sched) {
             respond_json(['error' => 'Pianificazione non trovata'], 404);
         }
-        ScheduledDownload::setActive($id, !$sched['is_active']);
-        respond_json(['ok' => true]);
+        // Con "active" esplicito ripetere la richiesta non la annulla.
+        $active = is_bool($body['active'] ?? null) ? $body['active'] : !$sched['is_active'];
+        ScheduledDownload::setActive($id, $active);
+        respond_json(['ok' => true, 'active' => $active]);
     }
 
     if ($action === 'delete') {
@@ -57,15 +69,20 @@ if ($method === 'POST') {
     // Per Sentinel NON si salvano date: ogni controllo cerca i passaggi
     // successivi all'ultimo scaricato; date_window_days è solo il periodo in
     // cui cercare il primo (e il limite se la ripresa precedente sparisce).
+    // Controllata adesso: una pianificazione con un'area sbagliata resterebbe
+    // attiva e fallirebbe a ogni giro.
+    try {
+        $bbox = Study::validBbox($body['bbox'] ?? null);
+    } catch (InvalidArgumentException $e) {
+        respond_json(['error' => $e->getMessage()], 400);
+    }
+    $rotation = is_numeric($body['rotation'] ?? 0) ? (float) ($body['rotation'] ?? 0) : 0.0;
     $params = [
-        'bbox' => $body['bbox'] ?? null,
-        'rotation' => (float) ($body['rotation'] ?? 0),
+        'bbox' => $bbox,
+        'rotation' => is_finite($rotation) ? $rotation : 0.0,
         'width' => (int) ($body['width'] ?? 1024),
         'height' => (int) ($body['height'] ?? 1024),
     ];
-    if (!is_array($params['bbox']) || count($params['bbox']) !== 4) {
-        respond_json(['error' => 'Bounding box mancante o non valida'], 400);
-    }
     if ($source === 'sentinelhub' || $source === 'sentinel1') {
         $params['date_window_days'] = max(1, min(365, (int) ($body['date_window_days'] ?? 30)));
     }
@@ -77,35 +94,22 @@ if ($method === 'POST') {
         $params['relative_orbit'] = (int) $body['relative_orbit'];
     }
 
-    $scheduleId = ScheduledDownload::create($studyId, $source, $params, $intervalDays, $duplicateThreshold);
-
     // Scarica subito una prima ripresa "base" (così la pianificazione non
     // resta vuota fino al prossimo passaggio del cron, che potrebbe essere
-    // anche tra un giorno intero) e la registra come esito della prima
-    // esecuzione, esattamente come farebbe il cron alla sua prima chiamata:
-    // nessun confronto da fare (non esiste ancora una ripresa precedente),
-    // diventa semplicemente il punto di partenza.
-    $runNow = $body['run_now'] ?? true;
-    $baseline = null;
+    // anche tra un giorno intero): nessun confronto da fare, è il punto di
+    // partenza. Nasce già in carico a questa richiesta, o il cron che partisse
+    // adesso la scaricherebbe una seconda volta.
+    $runNow = (bool) ($body['run_now'] ?? true);
+    $scheduleId = ScheduledDownload::create($studyId, $source, $params, $intervalDays, $duplicateThreshold, $runNow);
+    $captureId = null;
     if ($runNow) {
         try {
-            $fetchParams = $params;
-            $fetchParams['study_id'] = $studyId;
-            $fetchParams['source'] = $source;
-            if ($source === 'sentinelhub' || $source === 'sentinel1') {
-                $fetchParams['date_to'] = date('Y-m-d');
-                $fetchParams['date_from'] = date('Y-m-d', strtotime('-' . $params['date_window_days'] . ' days'));
-            }
-            $baseline = CaptureFetcher::fetchAndSave($fetchParams);
-            ScheduledDownload::recordRun($scheduleId, 'new', $baseline['capture_id']);
-            Alert::create($studyId, $baseline['capture_id'], $scheduleId, 'Prima ripresa pianificata scaricata.', false);
+            $captureId = ScheduleRunner::baseline($scheduleId);
         } catch (CaptureFetchException $e) {
-            ScheduledDownload::recordRun($scheduleId, 'error', null, $e->getMessage());
             respond_json(['id' => $scheduleId, 'warning' => 'Pianificazione creata ma il primo scaricamento è fallito: ' . $e->getMessage()], 200);
         }
     }
-
-    respond_json(['id' => $scheduleId, 'baseline_capture_id' => $baseline['capture_id'] ?? null]);
+    respond_json(['id' => $scheduleId, 'baseline_capture_id' => $captureId]);
 }
 
 if ($method === 'DELETE') {

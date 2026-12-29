@@ -1,12 +1,14 @@
 <?php
 require __DIR__ . '/../src/bootstrap.php';
 Auth::requireLogin();
+Security::requireExportAllowed();
 
 $idsParam = trim($_GET['ids'] ?? '');
 $search = trim($_GET['q'] ?? '');
 
 if ($idsParam !== '') {
-    $ids = array_values(array_filter(array_map('intval', explode(',', $idsParam))));
+    // Ogni confronto una volta sola: ciascuno lascia le sue righe nel registro.
+    $ids = array_values(array_unique(array_filter(array_map('intval', explode(',', $idsParam)))));
     $comparisons = array_filter(array_map(fn($id) => Comparison::find($id), $ids));
     // esporta solo quelli effettivamente salvati in libreria, per coerenza con il pulsante che li mostra
     $comparisons = array_filter($comparisons, fn($c) => (int) $c['is_saved_to_library'] === 1);

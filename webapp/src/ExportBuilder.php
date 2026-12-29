@@ -178,8 +178,11 @@ final class ExportBuilder
         header('Content-Disposition: attachment; filename="' . $filename . '"');
         header('Content-Length: ' . filesize($path));
         header('Cache-Control: private');
-        readfile($path);
+        // Tolto dal disco prima di mandarlo (il file aperto resta leggibile): se
+        // il browser chiude a metà PHP si ferma qui, e lo ZIP restava per sempre.
+        $zip = fopen($path, 'rb');
         unlink($path);
+        fpassthru($zip);
         exit;
     }
 
@@ -432,7 +435,7 @@ final class ExportBuilder
     <div class="kv"><span>Area minima blob</span><span>{$e($params['min_blob_area'] ?? '—')} px&sup2;</span></div>
     <div class="kv"><span>Kernel morfologico</span><span>{$e($params['morph_kernel'] ?? '—')}</span></div>
     <div class="kv"><span>Allineamento automatico</span><span>{$e(!empty($params['align']) ? 'Sì' : 'No')}</span></div>
-    <div class="kv"><span>Metodo di registrazione</span><span>{$e($reg['method'] ?? '—')} (confidenza {$e(isset($reg['confidence']) ? round($reg['confidence'] * 100) . '%' : '—')})</span></div>
+    <div class="kv"><span>Metodo di registrazione</span><span>{$e($reg['method'] ?? '—')} (confidenza {$e(isset($reg['confidence']) ? round($reg['confidence'] * 100) . '%' : '—')}){$e(Comparison::alignmentDoubtful($reg) ? ' — incerto: verificare a vista che strade ed edifici coincidano' : '')}</span></div>
   </div>
 
   <h2>Risultati</h2>

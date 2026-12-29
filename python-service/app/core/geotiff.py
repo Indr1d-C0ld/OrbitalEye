@@ -47,6 +47,12 @@ _BAND_NAMES = {
 }
 
 
+# Scarto dei valori quando il file non lo dichiara: 1000 su 10000 per Sentinel-2
+# L2A dalla baseline 04.00, 0,2 di riflettanza per Landsat Collection 2.
+_S2_OFFSET = -1000.0
+_LANDSAT_OFFSET = -0.2 / 2.75e-5
+
+
 class GeoTiffError(RuntimeError):
     pass
 
@@ -306,6 +312,7 @@ def read_geotiff(path: Path, bbox: list | None = None, epsg: int | None = None,
                 "file_date": _text(src.tags().get("TIFFTAG_DATETIME"), 19) or None,
                 "attribution": _text(src.tags().get("TIFFTAG_COPYRIGHT") or src.tags().get("COPYRIGHT")),
             }
+            radiometry, unsure = _radiometry(src, [*rgb_bands, nir]) if nir and not palette else (None, False)
             overviews = src.overviews(rgb_bands[0])
             white_is_zero = src.tags(ns="IMAGE_STRUCTURE").get("MINISWHITE") == "YES"
 
@@ -337,6 +344,13 @@ def read_geotiff(path: Path, bbox: list | None = None, epsg: int | None = None,
         valid &= np.isfinite(data[:len(rgb_bands)]).all(axis=0)
     if not valid.any():
         raise GeoTiffError("Nell'area richiesta il file non ha dati.")
+    if radiometry:
+        data = np.stack([band.astype(np.float32) * k + shift for band, (k, shift) in zip(data[:-1], radiometry)])
+        info["offset_removed"] = round(-radiometry[0][1], 1)
+    elif unsure and float(np.percentile(data[:-1][:, valid], 0.5)) >= 900:
+        # Con lo scarto nessun valore scende sotto 1000; senza, l'ombra sì.
+        info["index_note"] = ("Il file sembra Sentinel-2 dal 2022 in poi, con uno scarto di 1000 nei valori che non dichiara: "
+                              "NDVI e NDWI possono risultare più bassi del vero.")
     rgb, nir_data = data[:len(rgb_bands)], data[len(rgb_bands)] if nir else None
 
     nir_png = None
@@ -372,10 +386,33 @@ def read_geotiff(path: Path, bbox: list | None = None, epsg: int | None = None,
             "width": width, "height": height, "geotiff": info}
 
 
+def _radiometry(src, used: list[int]) -> tuple[list[tuple[float, float]] | None, bool]:
+    """Per ogni banda usata (fattore, scarto) che porta i valori del file a
+    essere proporzionali alla riflettanza: un indice è un rapporto, e un
+    fattore comune sparisce, uno scarto no. None se non serve o non si sa; il
+    secondo valore dice se il file sembra Sentinel-2 ma tace sullo scarto."""
+    if np.dtype(src.dtypes[used[0] - 1]) == np.uint8:
+        return None, False
+    scales, offsets = ([float(values[i - 1]) for i in used] for values in (src.scales, src.offsets))
+    if all(math.isfinite(v) for v in (*scales, *offsets)) and all(s > 0 for s in scales) and (any(offsets) or len(set(scales)) > 1):
+        return [(s / scales[0], o / scales[0]) for s, o in zip(scales, offsets)], False
+    if np.dtype(src.dtypes[used[0] - 1]).kind not in "ui":
+        return None, False
+    names = [(src.descriptions[i - 1] or "").strip().lower() for i in used]
+    if any(re.fullmatch(r"sr_b\d", n) for n in names):
+        return [(1.0, _LANDSAT_OFFSET)] * len(used), False
+    if not any(n in ("b04", "b08", "b8") for n in names):
+        return None, False
+    baseline = re.match(r"\s*(\d+(?:\.\d+)?)", str(src.tags().get("PROCESSING_BASELINE", "")))
+    if baseline:
+        return ([(1.0, _S2_OFFSET)] * len(used) if float(baseline[1]) >= 4 else None), False
+    return None, True
+
+
 def _red_nir(red: np.ndarray, nir: np.ndarray, valid: np.ndarray, rgb_high: float) -> tuple[float, bytes]:
     """Coppia Rosso+NIR nel formato delle riprese Sentinel (vedi spectral.py):
     R=rosso, G=infrarosso, B=0 (nuvole non note). Un solo guadagno per le due
-    bande, senza sottrarre nulla, perché gli indici sono rapporti; nir_gain
+    bande, già senza scarto (vedi _radiometry); nir_gain
     riporta l'infrarosso alla scala del verde del vero colore."""
     from .spectral import TRUE_COLOR_GAIN
 

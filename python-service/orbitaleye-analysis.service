@@ -18,6 +18,9 @@ RestartSec=10
 StandardOutput=journal
 StandardError=journal
 Environment="PYTHONUNBUFFERED=1"
+# Tetto di memoria: due confronti insieme da 25 megapixel arrivano a 6 GB. Se la macchina
+# ha altri servizi, conviene che il motore si fermi prima di loro (e riparta da solo).
+#MemoryMax=8G
 
 [Install]
 WantedBy=multi-user.target

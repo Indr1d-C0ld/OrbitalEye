@@ -14,7 +14,7 @@ require __DIR__ . '/partials/nav.php';
 <div class="panel">
   <div style="display:flex; justify-content:space-between; align-items:center; gap:16px; flex-wrap:wrap;">
     <form method="get" style="display:flex; gap:10px; flex:1; min-width:260px;">
-      <input type="search" name="q" placeholder="Cerca per titolo, studio o area..." value="<?= e($search) ?>">
+      <input type="search" name="q" aria-label="Cerca nella libreria" placeholder="Cerca per titolo, studio o area..." value="<?= e($search) ?>">
       <button class="btn btn-primary" type="submit">Cerca</button>
     </form>
     <?php if (!empty($items)): ?>

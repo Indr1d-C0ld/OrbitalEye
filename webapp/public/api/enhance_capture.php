@@ -36,7 +36,7 @@ try {
     $result = $client->post('/analysis/enhance', [
         'capture_path' => $capture['relative_path'],
         'steps' => $steps,
-    ]);
+    ], ComparisonRunner::TIMEOUT);
 } catch (PythonServiceException $e) {
     respond_json(['error' => $e->getMessage()], 502);
 }

@@ -82,8 +82,9 @@ if (($_POST['review'] ?? '0') === '1') {
 try {
     $sent = Publication::send(new TelegramClient(), ['media' => $built['media'], 'document' => $built['document']], $built['caption']);
 } catch (Throwable $e) {
-    // Il primo invio è fallito: non è uscito nulla.
-    respond_json(['error' => $e->getMessage()], 502);
+    // Il primo invio è fallito: non è uscito nulla, salvo che la risposta non
+    // sia arrivata (vedi TelegramException::$uncertain).
+    respond_json(['error' => $e->getMessage()] + ($e instanceof TelegramException && $e->uncertain ? ['uncertain' => true] : []), 502);
 }
 
 // La foto è già pubblicata: un errore nel registro (es. studio eliminato

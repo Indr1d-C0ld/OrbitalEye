@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <style name="Theme.OrbitalEye" parent="android:Theme.Material.NoActionBar">
+        <item name="android:windowBackground">#FF060A10</item>
+        <item name="android:windowSplashScreenBackground">#FF060A10</item>
+    </style>
+</resources>

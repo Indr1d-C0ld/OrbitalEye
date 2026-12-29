@@ -43,7 +43,23 @@ def _png_header(path: Path):
     return head[24], head[25]
 
 
-def load_image_with_mask(path: Path) -> tuple[np.ndarray, np.ndarray | None]:
+def _used_bits(color: np.ndarray) -> int:
+    return max(8, int(color.max()).bit_length())
+
+
+def shared_bits(*paths: Path) -> int | None:
+    """Profondità comune a più immagini, da usare se sono tutte a 16 bit: con
+    una scala per ciascuna, un solo riflesso oltre 4095 dimezza la luminosità
+    dell'una e non dell'altra, e tutto risulta cambiato. Altrimenti None."""
+    if not all((header := _png_header(p)) is not None and header[0] == 16 for p in paths):
+        return None
+    images = [cv2.imread(str(p), cv2.IMREAD_UNCHANGED) for p in paths]
+    if any(i is None or i.dtype != np.uint16 for i in images):
+        return None
+    return max(_used_bits(i[:, :, :3] if i.ndim == 3 else i) for i in images)
+
+
+def load_image_with_mask(path: Path, bits: int | None = None) -> tuple[np.ndarray, np.ndarray | None]:
     """Carica un'immagine come BGR a 8 bit e restituisce anche, se presente,
     la maschera dei pixel VALIDI (255) ricavata dalla trasparenza.
 
@@ -52,7 +68,8 @@ def load_image_with_mask(path: Path) -> tuple[np.ndarray, np.ndarray | None]:
       qualsiasi, e il confronto li contava come cambiamento.
     - 16 bit: la conversione predefinita di OpenCV divide per 256, così un
       PNG a 16 bit che contiene dati a 12 bit (massimo 4095) diventava quasi
-      nero. Qui si scala in base alla profondità effettivamente usata.
+      nero. Qui si scala in base alla profondità effettivamente usata, o a
+      quella indicata con bits (vedi shared_bits).
     - Tutti gli altri casi (JPEG, PNG a 8 bit senza alfa, WEBP) passano per la
       lettura standard, che applica anche l'orientamento EXIF.
     """
@@ -65,7 +82,7 @@ def load_image_with_mask(path: Path) -> tuple[np.ndarray, np.ndarray | None]:
             raise ValueError(f"Impossibile leggere l'immagine: {path}")
         if raw.dtype == np.uint16:
             color = raw[:, :, :3] if raw.ndim == 3 else raw
-            bits = max(8, int(color.max()).bit_length())
+            bits = bits or _used_bits(color)
             scaled = (color.astype(np.float32) * (255.0 / ((1 << bits) - 1))).clip(0, 255).astype(np.uint8)
             if raw.ndim == 3 and raw.shape[2] == 4:
                 raw = np.dstack([scaled, (raw[:, :, 3] > 0).astype(np.uint8) * 255])

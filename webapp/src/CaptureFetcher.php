@@ -59,6 +59,26 @@ final class CaptureFetcher
     }
 
     /**
+     * Registra una ripresa appena scaricata. Se il database la rifiuta (lo
+     * studio eliminato nel frattempo, il disco pieno) i suoi file si tolgono:
+     * nessuna riga li nominava, e restavano nell'archivio per sempre.
+     *
+     * @param array $result file prodotti dal servizio di analisi
+     * @param mixed ...$fields argomenti di Capture::create
+     */
+    public static function register(array $result, int $studyId, mixed ...$fields): int
+    {
+        try {
+            return Capture::create($studyId, ...$fields);
+        } catch (Throwable $e) {
+            foreach ([$result, $result['original'] ?? []] as $files) {
+                self::discardFiles([$files['relative_path'] ?? null, $files['nir_relative_path'] ?? null, $files['swir_relative_path'] ?? null]);
+            }
+            throw Study::find($studyId) ? $e : new CaptureFetchException('Lo studio è stato eliminato durante lo scaricamento.', 404, $e);
+        }
+    }
+
+    /**
      * I metadati Esri che la pianificazione ha già letto uguali due volte, se
      * riguardano la stessa area alla stessa scala. Una terza lettura, sbagliata
      * o non riuscita, diventerebbe la base dei controlli successivi e darebbe
@@ -218,7 +238,8 @@ final class CaptureFetcher
                 : 'Sentinel-2 — ' . ImageryCatalog::label($pass['datetime'])
                     . (isset($pass['aoi_cloud']) ? ' (nuvole sull\'area ' . round($pass['aoi_cloud'] * 100) . '%)' : '');
 
-            $captureId = Capture::create(
+            $captureId = self::register(
+                $result,
                 $studyId,
                 $label,
                 $source,
@@ -290,7 +311,8 @@ final class CaptureFetcher
             }
             self::syncRealSize($result);
 
-            $captureId = Capture::create(
+            $captureId = self::register(
+                $result,
                 $studyId,
                 ImageryAttribution::tileCaptureLabel($tileSource['name'], $captureDate, (int) $result['zoom']),
                 'tiles',
@@ -393,7 +415,8 @@ final class CaptureFetcher
                 $imageryError = $e->getMessage();
             }
 
-            $captureId = Capture::create(
+            $captureId = self::register(
+                $result,
                 $studyId,
                 ImageryAttribution::esriCaptureLabel($imagery, $wayback['date'] ?? null),
                 'esri',

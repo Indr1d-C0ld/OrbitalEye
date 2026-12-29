@@ -50,7 +50,7 @@ try {
         // prima che passasse a 1.0 (il servizio usa allora il valore storico).
         'nir_gain' => $bands['nir_gain'],
         'mpp' => $mpp ? sqrt($mpp['mpp_x'] * $mpp['mpp_y']) : null,
-    ]);
+    ], ComparisonRunner::TIMEOUT);
 } catch (PythonServiceException $e) {
     respond_json(['error' => $e->getMessage()], 502);
 }
@@ -71,4 +71,6 @@ respond_json([
     'relative_path' => $result['relative_path'],
     'url' => storage_url($result['relative_path']),
     'fire' => $fire,
+    // I valori del file di partenza possono non essere riflettanze pulite (vedi core/geotiff.py).
+    'note' => SPECTRAL_MODES[$mode] === 'nir' ? array_find(array_map(fn($c) => $c[1]['geotiff']['index_note'] ?? null, Capture::chain($capture)), fn($n) => $n !== null) : null,
 ]);

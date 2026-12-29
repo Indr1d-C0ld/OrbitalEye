@@ -3,13 +3,18 @@ require __DIR__ . '/../../src/bootstrap.php';
 Auth::requireLogin();
 
 /**
- * Decisione su una pubblicazione in coda (vedi Publication):
+ * Coda di revisione (vedi Publication):
+ *  GET                                    l'elenco, in attesa per prime
  *  POST {action: 'approve', id, caption}  pubblica sul canale gli stessi
- *       file rivisti, con la didascalia eventualmente corretta;
+ *       file rivisti, con la didascalia eventualmente corretta; se di un
+ *       invio precedente non si conosce l'esito serve anche resend: true;
  *  POST {action: 'reject', id}            la scarta ed elimina i file.
  * In entrambi i casi la chat di revisione riceve, in risposta al messaggio
  * originale, l'esito (se l'invio non riesce la decisione resta valida).
  */
+if ($_SERVER['REQUEST_METHOD'] === 'GET') {
+    respond_json(['publications' => array_map([ApiView::class, 'publication'], Publication::recent(60)), 'pending' => Publication::pendingCount()]);
+}
 if ($_SERVER['REQUEST_METHOD'] !== 'POST') {
     respond_json(['error' => 'Metodo non consentito'], 405);
 }
@@ -42,6 +47,9 @@ $caption = trim((string) ($body['caption'] ?? $pub['caption']));
 if ($action === 'approve' && TelegramClient::textLength($caption) > TelegramClient::CAPTION_LIMIT) {
     respond_json(['error' => 'Didascalia troppo lunga per Telegram (massimo ' . TelegramClient::CAPTION_LIMIT . ' caratteri).'], 400);
 }
+if ($action === 'approve' && $pub['uncertain'] && ($body['resend'] ?? false) !== true) {
+    respond_json(['error' => 'Di un invio precedente non si conosce l\'esito: controlla il canale, e se il messaggio non c\'è conferma di volerlo ripetere.', 'uncertain' => true], 409);
+}
 if (!Publication::claim($id)) {
     respond_json(['error' => 'Questa pubblicazione è in invio in questo momento, o è stata decisa nel frattempo: ricarica la pagina.'], 409);
 }
@@ -56,10 +64,12 @@ if ($action === 'approve') {
     try {
         $sent = Publication::send(new TelegramClient(), Publication::payload($pub), $caption);
     } catch (Throwable $e) {
-        // Il primo invio è fallito: non è uscito nulla, si può riprovare.
-        Publication::release($id);
+        // Il primo invio è fallito. Se non è uscito nulla si può riprovare; se
+        // la risposta non è arrivata, forse è già sul canale.
+        $uncertain = $e instanceof TelegramException && $e->uncertain;
+        $uncertain ? Publication::markUncertain($id) : Publication::release($id);
         Publication::setError($id, 'pubblicazione non riuscita: ' . $e->getMessage());
-        respond_json(['error' => $e->getMessage()], 502);
+        respond_json(['error' => $e->getMessage()] + ($uncertain ? ['uncertain' => true] : []), 502);
     }
     // Già sul canale: da qui in poi nessun errore deve far ripetere l'invio.
     try {

@@ -382,6 +382,16 @@
     const searchBtn = form.querySelector('.pass-search-btn');
 
     let searchToken = 0; // prima di applyMission(), che lo usa già all'avvio
+    // I risultati valgono per l'area e la fonte con cui sono stati cercati: il
+    // loro "Scarica" partirebbe con quelle nuove. Rende true se ce n'erano.
+    function dropResults() {
+      const had = searchBtn.disabled || !!listEl.firstChild;
+      searchToken++;
+      listEl.innerHTML = '';
+      searchBtn.disabled = false;
+      return had;
+    }
+    form.addEventListener('areachange', () => { if (dropResults()) status.textContent = 'Area cambiata: cerca di nuovo i passaggi.'; });
     function applyMission() {
       const mission = form.querySelector('input[name="mission"]:checked').value;
       form.dataset.source = mission;
@@ -389,9 +399,8 @@
       const isS1 = mission === 'sentinel1';
       form.querySelectorAll('.s2-only').forEach((el) => (el.style.display = isS1 ? 'none' : ''));
       form.querySelectorAll('.s1-only').forEach((el) => (el.style.display = isS1 ? '' : 'none'));
-      listEl.innerHTML = '';
+      dropResults();
       status.textContent = '';
-      searchToken++;
       form.dispatchEvent(new CustomEvent('sourcechange'));
     }
     form.querySelectorAll('input[name="mission"]').forEach((r) => r.addEventListener('change', applyMission));
@@ -402,29 +411,28 @@
     searchBtn.addEventListener('click', async () => {
       const fd = new FormData(form);
       const isS1 = form.dataset.source === 'sentinel1';
-      // Se nel frattempo cambia il satellite, i risultati di questa ricerca
-      // non vanno mostrati: i loro "Scarica" partirebbero con l'altra fonte.
-      const token = ++searchToken;
+      const bbox = areaPayload(form).bbox;
+      const token = ++searchToken; // se cambia (dropResults), questa ricerca è superata
       searchBtn.disabled = true;
       status.textContent = 'Cerco i passaggi' + (isS1 ? '' : ' e calcolo le nuvole sull\'area') + '...';
       listEl.innerHTML = '';
       try {
         const data = await catalogRequest({
           action: isS1 ? 'sentinel1' : 'sentinel2',
-          bbox: areaPayload(form).bbox,
+          bbox,
           date_from: fd.get('date_from'),
           date_to: fd.get('date_to'),
         });
-        if (token !== searchToken || form.dataset.source !== (isS1 ? 'sentinel1' : 'sentinelhub')) return;
+        if (token !== searchToken) return;
         const passes = data.passes || [];
         status.textContent = passes.length
           ? passes.length + ' passaggi nel periodo.' + (data.stats_error ? ' Nuvole sull\'area non disponibili (' + data.stats_error + '): mostro quelle del tassello.' : '')
           : 'Nessun passaggio sull\'area nel periodo.';
         if (passes.length) renderPasses(passes, isS1, parseFloat(fd.get('max_cloud_coverage')) / 100);
       } catch (err) {
-        status.textContent = 'Errore: ' + err.message;
+        if (token === searchToken) status.textContent = 'Errore: ' + err.message;
       } finally {
-        searchBtn.disabled = false;
+        if (token === searchToken) searchBtn.disabled = false;
       }
     });
 
@@ -462,14 +470,25 @@
     const btn = form.querySelector('.wayback-search-btn');
     const listEl = form.querySelector('.wayback-list');
     const status = form.querySelector('.fetch-status');
+    let searchToken = 0;
+    // Le versioni trovate valgono per l'area cercata (vedi setupCopernicus).
+    form.addEventListener('areachange', () => {
+      const had = btn.disabled || listEl.firstChild;
+      searchToken++;
+      listEl.innerHTML = '';
+      btn.disabled = false;
+      if (had) status.textContent = 'Area cambiata: cerca di nuovo le versioni storiche.';
+    });
 
     btn.addEventListener('click', async () => {
       const bbox = areaPayload(form).bbox;
+      const token = ++searchToken;
       btn.disabled = true;
       status.textContent = 'Cerco nell\'archivio Wayback le versioni con un\'immagine diversa (può richiedere una ventina di secondi)...';
       listEl.innerHTML = '';
       try {
         const data = await catalogRequest({ action: 'wayback', bbox });
+        if (token !== searchToken) return;
         const versions = data.versions || [];
         status.textContent = versions.length
           ? versions.length + ' versioni dell\'archivio con tasselli diversi: leggo la data reale di ciascuna...'
@@ -488,7 +507,7 @@
         const queue = versions.slice();
         const signatures = {};
         const worker = async () => {
-          while (queue.length) {
+          while (queue.length && token === searchToken) {
             const v = queue.shift();
             const row = listEl.querySelector(`tr[data-release="${CSS.escape(String(v.release))}"]`);
             try {
@@ -505,6 +524,7 @@
           }
         };
         await Promise.all([worker(), worker(), worker(), worker()]);
+        if (token !== searchToken) return;
 
         // Versioni consecutive con la stessa acquisizione (rielaborata, o col
         // fornitore rinominato): una riga sola, la versione più recente.
@@ -532,9 +552,9 @@
         status.textContent = groups + ' immagini diverse nell\'archivio al centro dell\'area, dalla più recente'
           + (groups < versions.length ? ' (' + versions.length + ' versioni: quelle con la stessa acquisizione sono raggruppate, "+N" sulla prima).' : '.');
       } catch (err) {
-        status.textContent = 'Errore: ' + err.message;
+        if (token === searchToken) status.textContent = 'Errore: ' + err.message;
       } finally {
-        btn.disabled = false;
+        if (token === searchToken) btn.disabled = false;
       }
     });
   })();
@@ -1055,8 +1075,14 @@
   };
   function alignTile(reg) {
     if (!reg || !reg.method) return '';
-    const [label, tip] = ALIGN_LABELS[reg.method] || [reg.method, ''];
-    const warn = reg.method === 'none' || reg.method === 'ecc-affine';
+    let [label, tip] = ALIGN_LABELS[reg.method] || [reg.method, ''];
+    // Come Comparison::alignmentDoubtful.
+    const doubtful = reg.doubtful || (/^orb/.test(reg.method) && !(reg.confidence >= 0.35));
+    if (doubtful) {
+      label += ', incerto';
+      tip += ' Le due immagini si somigliano poco: controlla con la tendina che strade ed edifici coincidano, o indica i punti di controllo.';
+    }
+    const warn = doubtful || reg.method === 'none' || reg.method === 'ecc-affine';
     return `<div class="stat-tile" title="${esc(tip)}"><div class="value" style="font-size:16px;${warn ? ' color:var(--amber);' : ''}">${esc(label)}</div><div class="label">Allineamento</div></div>`;
   }
 
@@ -1500,7 +1526,12 @@
   function highlightRegionListItem(index) {
     $$('.region-item').forEach((el) => el.classList.toggle('selected', Number(el.dataset.regionIndex) === index));
     const active = $(`.region-item[data-region-index="${index}"]`);
-    if (active) active.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+    if (!active) return;
+    // Scorre solo l'elenco: con scrollIntoView si muoveva la pagina intera, e
+    // sul telefono l'immagine appena toccata scappava da sotto il dito.
+    const list = active.parentElement, box = list.getBoundingClientRect(), row = active.getBoundingClientRect();
+    if (row.top < box.top) list.scrollTop -= box.top - row.top;
+    else if (row.bottom > box.bottom) list.scrollTop += row.bottom - box.bottom;
   }
 
   function selectRegion(index) {
@@ -1558,44 +1589,35 @@
 
     whenStageReady(async () => {
       const img = $('#stage-img');
-      const label = prompt(`Etichetta annotazione per la regione #${index + 1}:`, '');
-      if (label === null) return;
-      const notes = prompt('Note (opzionale):', '') || '';
-
-      const coords = {
+      const saved = await annotate(`Etichetta annotazione per la regione #${index + 1}:`, {
         x: region.x / img.naturalWidth,
         y: region.y / img.naturalHeight,
         w: region.w / img.naturalWidth,
         h: region.h / img.naturalHeight,
-      };
-      const color = '#ffb020';
-      const res = await fetch('api/annotations.php', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          study_id: window.ORBITALEYE.studyId,
-          comparison_id: state.currentComparison.comparisonId,
-          target_image: targetKey(),
-          shape_type: 'rect',
-          coords,
-          color,
-          label,
-          notes,
-        }),
-      });
-      const data = await res.json().catch(() => ({}));
-      // Prima la risposta non veniva controllata: un errore (sessione
-      // scaduta, confronto eliminato) mostrava comunque l'annotazione come
-      // salvata, che poi spariva al cambio di vista.
-      if (!res.ok || !data.id) {
-        alert('Annotazione non salvata: ' + (data.error || ('errore ' + res.status)));
-        return;
-      }
-      annotations.push({ id: data.id, coords, color, label, notes });
-      redrawAnnotations();
-      renderAnnotationList();
-      highlightRegionListItem(index);
+      }, '#ffb020');
+      if (saved) highlightRegionListItem(index);
     });
+  }
+
+  /** Chiede etichetta e note e salva un'annotazione sulla vista corrente. @return {Promise<boolean>} salvata? */
+  async function annotate(question, coords, color) {
+    const label = prompt(question, '');
+    if (label === null) return false;
+    const notes = prompt('Note (opzionale):', '') || '';
+    const target = targetKey();
+    const data = await saveOrRetry('Annotazione non salvata', () => apiRequest('api/annotations.php', {
+      study_id: window.ORBITALEYE.studyId,
+      comparison_id: state.currentComparison.comparisonId,
+      target_image: target,
+      shape_type: 'rect',
+      coords, color, label, notes,
+    }));
+    if (!data) return false;
+    if (targetKey() !== target) return true; // vista cambiata nel frattempo: è di quella di prima
+    annotations.push({ id: data.id, coords, color, label, notes });
+    redrawAnnotations();
+    renderAnnotationList();
+    return true;
   }
 
   // ---------- Zoom & pan ----------
@@ -1611,6 +1633,7 @@
     function apply() {
       content.style.transform = `translate(${tx}px, ${ty}px) scale(${scale})`;
       content.style.setProperty('--zoom', scale);
+      OrbitalGestures.pageScroll(viewport, mode === 'pan' && scale <= 1.001);
       if (opts.onChange) opts.onChange(scale);
     }
 
@@ -1681,11 +1704,11 @@
         clampPan();
         apply();
       }, { passive: false });
-      viewport.addEventListener('touchend', () => {
+      ['touchend', 'touchcancel'].forEach((type) => viewport.addEventListener(type, () => {
         if (!touchPanning) return;
         touchPanning = false;
         viewport.classList.remove('panning');
-      });
+      }));
     }
 
     // Pinch-to-zoom (due dita): attivo sempre, indipendentemente dalla
@@ -1711,15 +1734,16 @@
       const targetScale = Math.max(MIN_SCALE, Math.min(MAX_SCALE, pinchStartScale * (touchDist(e.touches[0], e.touches[1]) / pinchStartDist)));
       zoomAt(mid.x, mid.y, targetScale / scale);
     }, { passive: false });
-    viewport.addEventListener('touchend', (e) => {
+    ['touchend', 'touchcancel'].forEach((type) => viewport.addEventListener(type, (e) => {
       if (e.touches.length < 2) pinchStartDist = null;
-    });
+    }));
+    apply();
 
     return {
       zoomIn() { const r = viewport.getBoundingClientRect(); zoomAt(r.width / 2, r.height / 2, STEP); },
       zoomOut() { const r = viewport.getBoundingClientRect(); zoomAt(r.width / 2, r.height / 2, 1 / STEP); },
       reset() { scale = 1; tx = 0; ty = 0; apply(); },
-      setMode(m) { mode = m; viewport.classList.toggle('mode-pan', m === 'pan'); },
+      setMode(m) { mode = m; viewport.classList.toggle('mode-pan', m === 'pan'); apply(); },
       getScale() { return scale; },
       // Inquadratura {scale, cx, cy} (vedi ab-viewer.js): ingrandimento e
       // punto al centro in frazioni, valida in qualunque visore della stessa
@@ -2082,6 +2106,7 @@
 
   // ---------- Annotation canvas ----------
   let annotations = [];
+  let annotationsError = null; // ultima lettura non riuscita
 
   function targetKey() {
     if (!state.currentComparison) return null;
@@ -2100,12 +2125,17 @@
   async function loadAnnotations() {
     if (!state.currentComparison) return;
     const key = targetKey();
-    const res = await fetch(`api/annotations.php?study_id=${window.ORBITALEYE.studyId}&target_image=${encodeURIComponent(key)}`);
-    const data = await res.json().catch(() => ({}));
+    let rows = [], error = null;
+    try {
+      rows = (await apiRequest(`api/annotations.php?study_id=${window.ORBITALEYE.studyId}&target_image=${encodeURIComponent(key)}`)).annotations || [];
+    } catch (err) {
+      error = err;
+    }
     // Cambiando vista in fretta, una risposta lenta per la vista precedente
     // mostrava le sue annotazioni su quella nuova.
     if (targetKey() !== key) return;
-    annotations = data.annotations || [];
+    annotations = rows;
+    annotationsError = error;
     redrawAnnotations();
     renderAnnotationList();
   }
@@ -2135,11 +2165,12 @@
   function renderAnnotationList() {
     const container = $('#annotation-list');
     if (!container) return;
-    if (!annotations.length) {
+    if (!annotations.length && !annotationsError) {
       container.innerHTML = '<div class="hint">Nessuna annotazione su questa vista.</div>';
       return;
     }
     container.innerHTML = '';
+    if (annotationsError) container.appendChild(notLoadedRow('Annotazioni non caricate', annotationsError, loadAnnotations));
     annotations.forEach((a) => {
       const div = document.createElement('div');
       div.className = 'region-item';
@@ -2178,34 +2209,22 @@
   }
 
   // Un'annotazione sbagliata su un confronto non si poteva correggere né togliere.
-  async function annotationRequest(url, options, failure) {
-    try {
-      const res = await fetch(url, options);
-      if (res.ok) return true;
-      const data = await res.json().catch(() => ({}));
-      alert(failure + ': ' + (data.error || 'errore ' + res.status));
-    } catch (err) {
-      alert(failure + ': servizio non raggiungibile.');
-    }
-    return false;
-  }
   async function editAnnotation(a) {
     const label = prompt('Etichetta annotazione:', a.label || '');
     if (label === null) return;
     const notes = prompt('Note (opzionale):', a.notes || '') ?? a.notes;
-    const ok = await annotationRequest('api/annotations.php', {
-      method: 'PUT',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ id: a.id, coords: a.coords, label, notes }),
-    }, 'Modifica non salvata');
-    if (!ok) return;
+    if (!await saveOrRetry('Modifica non salvata', () => apiRequest('api/annotations.php', { id: a.id, label, notes }, 'PUT'))) return;
     Object.assign(a, { label, notes });
     redrawAnnotations();
     renderAnnotationList();
   }
   async function removeAnnotation(a) {
     if (!confirm('Eliminare questa annotazione?')) return;
-    if (!await annotationRequest('api/annotations.php?id=' + a.id, { method: 'DELETE' }, 'Annotazione non eliminata')) return;
+    try {
+      await apiRequest('api/annotations.php?id=' + a.id, null, 'DELETE');
+    } catch (err) {
+      if (err.status !== 404) { alert('Annotazione non eliminata: ' + err.message); return; } // 404: non c'è già più
+    }
     annotations = annotations.filter((x) => x !== a);
     redrawAnnotations();
     renderAnnotationList();
@@ -2250,35 +2269,8 @@
       // Soglia in pixel dello schermo: a 8× un velivolo occupa pochi pixel del canvas.
       const zoom = stageZoom.getScale();
       if (w * zoom < 6 || h * zoom < 6) { redrawAnnotations(); return; }
-
-      const label = prompt('Etichetta annotazione (es. "Nuova struttura"):', '');
-      if (label === null) { redrawAnnotations(); return; }
-      const notes = prompt('Note (opzionale):', '') || '';
-
       const coords = { x: x / canvas.width, y: y / canvas.height, w: w / canvas.width, h: h / canvas.height };
-      const res = await fetch('api/annotations.php', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          study_id: window.ORBITALEYE.studyId,
-          comparison_id: state.currentComparison.comparisonId,
-          target_image: targetKey(),
-          shape_type: 'rect',
-          coords,
-          color: '#00fff2',
-          label,
-          notes,
-        }),
-      });
-      const data = await res.json().catch(() => ({}));
-      if (!res.ok || !data.id) {
-        redrawAnnotations();
-        alert('Annotazione non salvata: ' + (data.error || ('errore ' + res.status)));
-        return;
-      }
-      annotations.push({ id: data.id, coords, color: '#00fff2', label, notes });
-      redrawAnnotations();
-      renderAnnotationList();
+      if (!await annotate('Etichetta annotazione (es. "Nuova struttura"):', coords, '#00fff2')) redrawAnnotations();
     }
 
     canvas.addEventListener('mousedown', (e) => {
@@ -2300,28 +2292,15 @@
       finishDrawing(rawX, rawY);
     });
 
-    // Touch: stessa logica del mouse, un dito solo (il pinch a due dita è
-    // gestito dallo zoom e non deve avviare un disegno).
-    canvas.addEventListener('touchstart', (e) => {
-      if (!canStartDrawing() || e.touches.length !== 1) return;
-      e.preventDefault();
-      const [x, y] = toCanvasCoords(e.touches[0], canvas);
-      startX = x;
-      startY = y;
-      drawing = true;
-    }, { passive: false });
-    canvas.addEventListener('touchmove', (e) => {
-      if (!drawing || e.touches.length !== 1) return;
-      e.preventDefault();
-      const [x, y] = toCanvasCoords(e.touches[0], canvas);
-      previewRect(x, y);
-    }, { passive: false });
-    canvas.addEventListener('touchend', (e) => {
-      if (!drawing) return;
-      drawing = false;
-      const t = e.changedTouches[0];
-      const [rawX, rawY] = toCanvasCoords(t, canvas);
-      finishDrawing(rawX, rawY);
+    // Touch: stessa logica del mouse, un dito solo. Il pinch è dello zoom:
+    // prima il suo primo dito lasciava un'annotazione da confermare.
+    OrbitalGestures.onDrag(canvas, {
+      enabled: canStartDrawing,
+      point: (t) => toCanvasCoords(t, canvas),
+      start: ([x, y]) => { startX = x; startY = y; },
+      move: ([x, y]) => previewRect(x, y),
+      end: ([x, y]) => finishDrawing(x, y),
+      cancel: redrawAnnotations,
     });
   })();
 
@@ -2334,7 +2313,6 @@
     const canvas = $('#annotate-canvas');
     if (!canvas) return;
     let startClientX = 0, startClientY = 0;
-    const TAP_THRESHOLD = 6;
 
     function hitTestRegion(clientX, clientY) {
       if (!state.currentComparison || state.currentView === 'swipe') return null;
@@ -2343,12 +2321,14 @@
       const rect = canvas.getBoundingClientRect();
       const natX = ((clientX - rect.left) / rect.width) * img.naturalWidth;
       const natY = ((clientY - rect.top) / rect.height) * img.naturalHeight;
-      const regions = state.currentComparison.regions;
-      for (let i = 0; i < regions.length; i++) {
-        const r = regions[i];
-        if (natX >= r.x && natX <= r.x + r.w && natY >= r.y && natY <= r.y + r.h) return i;
-      }
-      return null;
+      // Fra riquadri uno dentro l'altro, il più piccolo: quello grande si prende altrove.
+      let best = null, bestArea = Infinity;
+      state.currentComparison.regions.forEach((r, i) => {
+        if (natX < r.x || natX > r.x + r.w || natY < r.y || natY > r.y + r.h || r.w * r.h >= bestArea) return;
+        best = i;
+        bestArea = r.w * r.h;
+      });
+      return best;
     }
 
     canvas.addEventListener('mousedown', (e) => {
@@ -2356,21 +2336,14 @@
       startClientY = e.clientY;
     });
     canvas.addEventListener('click', (e) => {
-      if (Math.hypot(e.clientX - startClientX, e.clientY - startClientY) > TAP_THRESHOLD) return;
+      if (Math.hypot(e.clientX - startClientX, e.clientY - startClientY) > OrbitalGestures.TAP) return;
       const idx = hitTestRegion(e.clientX, e.clientY);
       if (idx !== null) selectRegion(idx);
     });
-    canvas.addEventListener('touchstart', (e) => {
-      if (e.touches.length !== 1) return;
-      startClientX = e.touches[0].clientX;
-      startClientY = e.touches[0].clientY;
-    }, { passive: true });
-    canvas.addEventListener('touchend', (e) => {
-      if (e.changedTouches.length !== 1 || e.touches.length !== 0) return;
-      const t = e.changedTouches[0];
-      if (Math.hypot(t.clientX - startClientX, t.clientY - startClientY) > TAP_THRESHOLD) return;
+    OrbitalGestures.onTap(canvas, (t) => {
       const idx = hitTestRegion(t.clientX, t.clientY);
       if (idx !== null) selectRegion(idx);
+      return idx !== null;
     });
   })();
 
@@ -2494,6 +2467,7 @@
         if (seq !== enhanceSeq) return; // risposta superata
         lastPreviewPath = data.relative_path;
         lastSteps = steps;
+        $('#enhance-save-btn').disabled = false;
         ['#enhance-img-before', '#enhance-img-after'].forEach((sel) => applyAspect($(sel), currentCaptureId));
         $('#enhance-img-before').src = currentOriginalUrl;
         $('#enhance-img-after').src = data.url + '&_=' + Date.now(); // evita cache su rielaborazioni successive
@@ -2506,9 +2480,11 @@
       }
     });
 
-    $('#enhance-save-btn').addEventListener('click', async () => {
+    // Resta spento dopo il salvataggio: la stessa anteprima si salva una volta.
+    $('#enhance-save-btn').addEventListener('click', async (e) => {
       if (!lastPreviewPath) return;
       const status = $('#enhance-status');
+      e.target.disabled = true;
       status.textContent = 'Salvataggio in corso...';
       try {
         const res = await fetch('api/save_enhanced_capture.php', {
@@ -2526,6 +2502,7 @@
         reloadWhenFree(status, 'Salvata come nuova ripresa.', 500);
       } catch (err) {
         status.textContent = 'Errore: ' + err.message;
+        e.target.disabled = false;
       }
     });
   })();
@@ -2617,7 +2594,9 @@
         if (panel.dataset.reqToken !== reqToken) return; // superata da un'altra apertura
         $('#spectral-img-after').src = data.url + '&_=' + Date.now();
         panel.dataset.relativePath = data.relative_path;
+        $('#spectral-save-btn').disabled = false;
         renderFire(data.fire);
+        if (data.note) $('#spectral-hint').textContent = `${HINTS[mode] || ''} ⚠ ${data.note}`;
         $('#spectral-status').textContent = 'Fatto.';
       } catch (err) {
         if (panel.dataset.reqToken === reqToken) $('#spectral-status').textContent = 'Errore: ' + err.message;
@@ -2626,11 +2605,12 @@
 
     $('#spectral-close-btn').addEventListener('click', () => { panel.style.display = 'none'; });
 
-    $('#spectral-save-btn').addEventListener('click', async () => {
+    $('#spectral-save-btn').addEventListener('click', async (e) => {
       const relativePath = panel.dataset.relativePath;
       const captureId = parseInt(panel.dataset.captureId, 10);
       if (!relativePath || !captureId) return;
       const status = $('#spectral-status');
+      e.target.disabled = true; // come sopra, nei filtri
       status.textContent = 'Salvataggio in corso...';
       try {
         const res = await fetch('api/save_enhanced_capture.php', {
@@ -2648,6 +2628,7 @@
         reloadWhenFree(status, 'Salvata come nuova ripresa.', 500);
       } catch (err) {
         status.textContent = 'Errore: ' + err.message;
+        e.target.disabled = false;
       }
     });
   })();

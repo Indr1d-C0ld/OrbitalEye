@@ -29,8 +29,13 @@ function sched_log(string $msg): void
 // volte, generando riprese e alert duplicati.
 $lockFile = __DIR__ . '/logs/run_scheduled_downloads.lock';
 @mkdir(dirname($lockFile), 0770, true);
-$lockHandle = fopen($lockFile, 'c');
-if ($lockHandle === false || !flock($lockHandle, LOCK_EX | LOCK_NB)) {
+$lockHandle = @fopen($lockFile, 'c');
+if ($lockHandle === false) {
+    // Diverso da "già in corso": così non parte mai nessun giro.
+    sched_log("ERRORE: $lockFile non è scrivibile, il controllo non parte (vedi fix_permissions.sh).");
+    exit(1);
+}
+if (!flock($lockHandle, LOCK_EX | LOCK_NB)) {
     sched_log('Un\'altra esecuzione è già in corso: esco senza fare nulla.');
     exit(0);
 }
@@ -59,6 +64,12 @@ if ($cleaned['processed'] || $cleaned['results']) {
         $cleaned['results'],
         StorageMaintenance::formatBytes($cleaned['bytes'])
     ));
+}
+
+// Scaricati ma non registrati: in raw/ ci sono gli originali, si avvisa soltanto.
+if ($loose = StorageMaintenance::unreferencedRaw()) {
+    sched_log(sprintf('Manutenzione storage: %d file scaricati che nessuna ripresa usa (%s). Per vederli e toglierli: php webapp/cli/clean_raw.php',
+        count($loose), StorageMaintenance::formatBytes(array_sum($loose))));
 }
 
 // Caricamenti a pezzi lasciati a metà o mai importati.

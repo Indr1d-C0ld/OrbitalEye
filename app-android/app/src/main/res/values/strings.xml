@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">OrbitalEye</string>
+    <string name="scorciatoia_mappa">Mappa</string>
+    <string name="scorciatoia_avvisi">Avvisi</string>
+    <string name="scorciatoia_lavori">Lavori</string>
+</resources>

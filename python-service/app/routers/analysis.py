@@ -1,4 +1,5 @@
 import logging
+import threading
 import time
 
 import numpy as np
@@ -16,11 +17,18 @@ from ..core import silhouette as silhouettemod
 from ..core import index_change as indexmod
 from ..core import spectral as spectralmod
 from ..core import typeclass as typeclassmod
-from ..core.registration import frac_homography, register_auto, register_images, register_with_points
-from ..core.utils import load_image, load_image_with_mask, new_id, safe_storage_path, save_image
+from ..core.registration import b_pixels, frac_homography, register_auto, register_images, register_with_points
+from ..core.utils import load_image, load_image_with_mask, new_id, safe_storage_path, save_image, shared_bits
 from ..deps import require_service_key
 
 logger = logging.getLogger(__name__)
+
+# Un confronto da 25 megapixel occupa circa 3 GB: più di due insieme possono
+# esaurire la memoria del server. Chi arriva dopo aspetta, ma non quanto il
+# webapp (240 s), che se ne andrebbe senza una spiegazione.
+MAX_COMPARES = 2
+COMPARE_WAIT_S = 90
+_compare_slots = threading.BoundedSemaphore(MAX_COMPARES)
 
 router = APIRouter(prefix="/analysis", tags=["analysis"], dependencies=[Depends(require_service_key)])
 
@@ -188,6 +196,15 @@ def _index_change(req: CompareRequest, reg_result, valid_mask: np.ndarray, path_
 
 @router.post("/compare")
 def compare(req: CompareRequest):
+    if not _compare_slots.acquire(timeout=COMPARE_WAIT_S):
+        raise HTTPException(status_code=503, detail="Ci sono già altri confronti in corso: riprova fra un minuto.")
+    try:
+        return _compare(req)
+    finally:
+        _compare_slots.release()
+
+
+def _compare(req: CompareRequest) -> dict:
     try:
         path_a = safe_storage_path(req.capture_a_path)
         path_b = safe_storage_path(req.capture_b_path)
@@ -203,8 +220,9 @@ def compare(req: CompareRequest):
 
     # Maschere dei pixel con dati reali (trasparenza/dataMask): le zone
     # senza dati non devono essere contate come cambiamento.
-    img_a, nodata_a = load_image_with_mask(path_a)
-    img_b, nodata_b = load_image_with_mask(path_b)
+    bits = shared_bits(path_a, path_b)
+    img_a, nodata_a = load_image_with_mask(path_a, bits)
+    img_b, nodata_b = load_image_with_mask(path_b, bits)
 
     if req.enhance_a:
         img_a = enhancemod.apply_pipeline(img_a, [s.model_dump() for s in req.enhance_a])
@@ -258,7 +276,8 @@ def compare(req: CompareRequest):
     # parte, perché chi legge il risultato sappia quanto non è stato confrontato.
     mpp_mean = (req.mpp_x + req.mpp_y) / 2 if req.mpp_x and req.mpp_y else None
     clear_a = _clear_mask(req.cloud_a_path, img_a.shape, mpp_mean)
-    clear_b = _clear_mask(req.cloud_b_path, img_b.shape, mpp_mean)
+    # Il margine è in metri: per B serve la sua scala, che l'allineamento conosce.
+    clear_b = _clear_mask(req.cloud_b_path, img_b.shape, mpp_mean and mpp_mean * b_pixels(reg_result, img_a.shape, img_b.shape))
     cloud_ratio = None
     excluded = None
     if clear_a is not None or clear_b is not None:
@@ -364,6 +383,8 @@ def compare(req: CompareRequest):
         "registration": {
             "method": reg_method,
             "confidence": reg_confidence,
+            # Trovato dalle sole immagini e incerto: chi lo mostra lo dica.
+            "doubtful": reg_result is not None and reg_result.doubtful,
             # Per riportare nel sistema di A ciò che si trova in B (oggetti
             # rilevati, vedi ObjectChange.php) con lo stesso allineamento.
             "b_to_a": frac_homography(reg_result, w, h),
@@ -469,6 +490,7 @@ def spectral_view(req: SpectralViewRequest):
     else:
         needed["swir"] = req.swir_path
     images = {}
+    masks = []
     for name, relative in needed.items():
         try:
             path = safe_storage_path(relative or "")
@@ -476,7 +498,9 @@ def spectral_view(req: SpectralViewRequest):
             raise HTTPException(status_code=400, detail="Percorso non valido")
         if not path.is_file():
             raise HTTPException(status_code=404, detail="Immagine non trovata (bande mancanti per questa ripresa)")
-        images[name] = load_image(path)
+        images[name], mask = load_image_with_mask(path)
+        if mask is not None:
+            masks.append(mask)
     true_color_img = images["tc"]
     h, w = true_color_img.shape[:2]
 
@@ -513,6 +537,13 @@ def spectral_view(req: SpectralViewRequest):
                     "total_groups": len(groups),
                     "groups": groups[:30],
                 }
+
+    if masks:
+        # Dove non ci sono dati l'indice sarebbe zero, cioè un colore come un altro.
+        alpha = np.full((h, w), 255, np.uint8)
+        for mask in masks:
+            alpha = cv2.bitwise_and(alpha, cv2.resize(mask, (w, h), interpolation=cv2.INTER_NEAREST))
+        out = np.dstack([cv2.bitwise_and(out, out, mask=alpha), alpha])
 
     out_id = new_id()
     out_path = settings.processed_dir / f"{out_id}.png"

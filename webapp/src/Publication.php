@@ -164,11 +164,18 @@ final class Publication
         Database::get()->prepare("UPDATE publications SET status = 'pending', decided_at = NULL WHERE id = :id AND status = 'sending'")->execute([':id' => $id]);
     }
 
+    /** Torna in attesa, ma forse è già sul canale: per ripetere l'invio serve una conferma (vedi api/publications.php). */
+    public static function markUncertain(int $id): void
+    {
+        Database::get()->prepare('UPDATE publications SET uncertain = 1 WHERE id = :id')->execute([':id' => $id]);
+        self::release($id);
+    }
+
     /** Approvata e pubblicata (con la didascalia eventualmente corretta). */
     public static function markPublished(int $id, string $caption): void
     {
         Database::get()->prepare(
-            "UPDATE publications SET status = 'published', caption = :c, decided_at = datetime('now') WHERE id = :id"
+            "UPDATE publications SET status = 'published', uncertain = 0, caption = :c, decided_at = datetime('now') WHERE id = :id"
         )->execute([':c' => $caption, ':id' => $id]);
     }
 

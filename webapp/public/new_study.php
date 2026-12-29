@@ -23,17 +23,10 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     if ($filled > 0 && $filled < 4) {
         $error = 'Area di interesse incompleta: compila tutte e quattro le coordinate, oppure nessuna.';
     } elseif ($filled === 4) {
-        if (array_filter($raw, fn($v) => !is_numeric($v))) {
-            $error = 'Coordinate non valide: usa numeri decimali (es. 14.9123).';
-        } else {
-            [$minLon, $minLat, $maxLon, $maxLat] = array_map('floatval', array_values($raw));
-            if ($minLon >= $maxLon || $minLat >= $maxLat) {
-                $error = 'Area non valida: "Min Lon" deve essere minore di "Max Lon" e "Min Lat" minore di "Max Lat" (hai forse invertito due valori?).';
-            } elseif ($minLon < -180 || $maxLon > 180 || $minLat < -90 || $maxLat > 90) {
-                $error = 'Area fuori range: longitudine tra -180 e 180, latitudine tra -90 e 90.';
-            } else {
-                $bbox = [$minLon, $minLat, $maxLon, $maxLat];
-            }
+        try {
+            $bbox = Study::validBbox($raw);
+        } catch (InvalidArgumentException $e) {
+            $error = $e->getMessage();
         }
     }
 
@@ -58,15 +51,15 @@ require __DIR__ . '/partials/nav.php';
   <?php if ($error): ?><div class="alert alert-error"><?= e($error) ?></div><?php endif; ?>
   <form method="post"><?= Security::csrfField() ?>
     <div class="field">
-      <label>Titolo studio *</label>
-      <input type="text" name="title" value="<?= e($_POST['title'] ?? '') ?>" placeholder="es. Sito industriale — Settore 7" required autofocus>
+      <label for="f-title">Titolo studio *</label>
+      <input type="text" id="f-title" name="title" value="<?= e($_POST['title'] ?? '') ?>" placeholder="es. Sito industriale — Settore 7" required autofocus>
     </div>
     <div class="field">
-      <label>Nome / descrizione area</label>
-      <input type="text" name="area_name" value="<?= e($_POST['area_name'] ?? '') ?>" placeholder="es. Zona costiera nord, Regione X">
+      <label for="f-area-name">Nome / descrizione area</label>
+      <input type="text" id="f-area-name" name="area_name" value="<?= e($_POST['area_name'] ?? '') ?>" placeholder="es. Zona costiera nord, Regione X">
     </div>
     <div class="field">
-      <label>Bounding box geografica (opzionale, per fetch automatico)</label>
+      <div class="field-title" id="ns-bbox-title">Bounding box geografica (opzionale, per fetch automatico)</div>
       <div class="stage-toolbar">
         <div class="mode-toggle">
           <button type="button" class="mode-btn active" id="ns-map-draw" title="Trascina per disegnare l'area">✎ Disegna area</button>
@@ -79,16 +72,16 @@ require __DIR__ . '/partials/nav.php';
       </div>
       <div id="ns-map-picker" style="height:320px; border:1px solid var(--line-bright); border-radius:3px; margin-bottom:14px;"></div>
       <div class="grid grid-4">
-        <input type="text" id="ns-min-lon" name="min_lon" value="<?= e($_POST['min_lon'] ?? '') ?>" placeholder="min lon">
-        <input type="text" id="ns-min-lat" name="min_lat" value="<?= e($_POST['min_lat'] ?? '') ?>" placeholder="min lat">
-        <input type="text" id="ns-max-lon" name="max_lon" value="<?= e($_POST['max_lon'] ?? '') ?>" placeholder="max lon">
-        <input type="text" id="ns-max-lat" name="max_lat" value="<?= e($_POST['max_lat'] ?? '') ?>" placeholder="max lat">
+        <input type="text" id="ns-min-lon" aria-label="Longitudine minima (ovest)" name="min_lon" value="<?= e($_POST['min_lon'] ?? '') ?>" placeholder="min lon">
+        <input type="text" id="ns-min-lat" aria-label="Latitudine minima (sud)" name="min_lat" value="<?= e($_POST['min_lat'] ?? '') ?>" placeholder="min lat">
+        <input type="text" id="ns-max-lon" aria-label="Longitudine massima (est)" name="max_lon" value="<?= e($_POST['max_lon'] ?? '') ?>" placeholder="max lon">
+        <input type="text" id="ns-max-lat" aria-label="Latitudine massima (nord)" name="max_lat" value="<?= e($_POST['max_lat'] ?? '') ?>" placeholder="max lat">
       </div>
       <div class="hint">Disegna l'area sulla mappa, scrivi le coordinate (WGS84, in qualunque formato: decimali, gradi-primi-secondi, UTM, MGRS, link delle mappe) o indica solo il centro qui sotto. Se non la imposti ora potrai comunque caricare immagini manualmente.</div>
     </div>
     <div class="field">
-      <label>Note operative</label>
-      <textarea name="notes" rows="4" placeholder="Contesto, obiettivo dell'analisi, riferimenti..."><?= e($_POST['notes'] ?? '') ?></textarea>
+      <label for="f-notes">Note operative</label>
+      <textarea id="f-notes" name="notes" rows="4" placeholder="Contesto, obiettivo dell'analisi, riferimenti..."><?= e($_POST['notes'] ?? '') ?></textarea>
     </div>
     <button class="btn btn-primary" type="submit">Crea studio</button>
   </form>

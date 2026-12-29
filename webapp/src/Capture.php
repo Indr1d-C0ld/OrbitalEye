@@ -539,19 +539,22 @@ final class Capture
         }
 
         // I confronti che usano questa ripresa verranno eliminati in cascata
-        // dal DB (FK ON DELETE CASCADE): puliamo prima i loro file di output
-        // su disco, altrimenti resterebbero orfani in storage/results/.
-        foreach (self::linkedComparisons($id) as $cmp) {
-            Comparison::deleteResultFiles($cmp['result_paths_json']);
-        }
+        // dal DB (FK ON DELETE CASCADE): i loro file si leggono adesso, finché le
+        // righe dicono quali sono, o resterebbero orfani in storage/results/.
+        $results = array_column(self::linkedComparisons($id), 'result_paths_json');
 
         // Prima il database, tutto o niente, poi i file: al contrario una
-        // verifica in corso li troverebbe mancanti, e lo scriverebbe nel registro.
+        // verifica in corso li troverebbe mancanti, e lo scriverebbe nel
+        // registro; e se il database rifiuta (disco pieno, occupato) ripresa e
+        // confronti resterebbero, ma senza immagini.
         Custody::atomic(function () use ($capture, $id) {
             self::keepInDerived($capture);
             Custody::recordDeletion($capture);
             Database::get()->prepare('DELETE FROM captures WHERE id = :id')->execute([':id' => $id]);
         });
+        foreach ($results as $paths) {
+            Comparison::deleteResultFiles($paths);
+        }
         self::deleteOwnedFiles($capture);
     }
 }

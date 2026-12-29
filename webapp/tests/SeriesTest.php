@@ -240,10 +240,12 @@ test('serie: un passaggio arrivato in ritardo conferma e avvisa, anche se è di 
     $fire = gmdate('Y-m-d', time() - 7 * 86400);
     $hide = true;
     // Un passaggio ogni due giorni. Il giorno della creazione se ne vede uno solo
-    // bruciato: gli altri entrano in catalogo dopo, con la loro data.
-    PythonServiceClient::$stub = function (string $path, array $p) use (&$hide, $fire) {
+    // bruciato: gli altri entrano in catalogo dopo, con la loro data. Il conto
+    // vale per tutte le richieste: la serie si chiede a pezzi, e nei giorni in
+    // cui l'ultimo pezzo aveva un passaggio la prova falliva.
+    $burnt = 0;
+    PythonServiceClient::$stub = function (string $path, array $p) use (&$hide, &$burnt, $fire) {
         $points = [];
-        $burnt = 0;
         for ($t = strtotime($p['date_from'] . ' UTC'); $t <= strtotime($p['date_to'] . ' UTC'); $t += 86400) {
             $date = gmdate('Y-m-d', $t);
             if (intdiv($t, 86400) % 2 || ($date >= $fire && $burnt++ && $hide)) {

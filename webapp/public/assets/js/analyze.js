@@ -6,6 +6,8 @@
   const $$ = (sel, root) => Array.from((root || document).querySelectorAll(sel));
 
   const TARGET_KEY = 'capture' + CFG.captureId + '_analyze';
+  // common.js (waitJob, runJob) è l'ultimo script della pagina.
+  const pageReady = new Promise((ok) => { document.addEventListener('DOMContentLoaded', ok, { once: true }); });
 
   // ---------- Zoom/pan sincronizzato tra i due riquadri ----------
   // A differenza del visualizzatore dei confronti (un solo riquadro), qui i
@@ -33,6 +35,15 @@
     contentRight.style.transform = t;
     [contentLeft, contentRight].forEach((c) => c.style.setProperty('--zoom', scale));
     $('#an-zoom-level').textContent = Math.round(scale * 100) + '%';
+    syncViewports();
+  }
+
+  // Sull'originale (a sinistra) non si disegna: intero, lascia sempre scorrere la pagina.
+  function syncViewports() {
+    [viewportLeft, viewportRight].forEach((v) => {
+      v.classList.toggle('mode-pan', mode === 'pan');
+      OrbitalGestures.pageScroll(v, scale <= 1.001 && (mode === 'pan' || v === viewportLeft));
+    });
   }
 
   function clampPan(viewport) {
@@ -116,11 +127,11 @@
       applyTransform();
       if (showScaleBar) redrawAnnotations();
     }, { passive: false });
-    viewport.addEventListener('touchend', () => {
+    ['touchend', 'touchcancel'].forEach((type) => viewport.addEventListener(type, () => {
       if (!panning) return;
       panning = false;
       resizeAnnotateCanvas();
-    });
+    }));
 
     // Pinch-to-zoom (due dita), equivalente touch della rotellina.
     let pinchStartDist = null, pinchStartScale = 1;
@@ -136,7 +147,7 @@
       const targetScale = Math.max(MIN_SCALE, Math.min(MAX_SCALE, pinchStartScale * (dist(e.touches[0], e.touches[1]) / pinchStartDist)));
       zoomAt(viewport, mid.x, mid.y, targetScale / scale);
     }, { passive: false });
-    viewport.addEventListener('touchend', (e) => { if (e.touches.length < 2) pinchStartDist = null; });
+    ['touchend', 'touchcancel'].forEach((type) => viewport.addEventListener(type, (e) => { if (e.touches.length < 2) pinchStartDist = null; }));
   }
   setupPan(viewportLeft);
   setupPan(viewportRight);
@@ -160,8 +171,7 @@
     btn.addEventListener('click', () => {
       mode = btn.dataset.mode;
       $$('#an-mode-toggle .mode-btn').forEach((b) => b.classList.toggle('active', b === btn));
-      viewportLeft.classList.toggle('mode-pan', mode === 'pan');
-      viewportRight.classList.toggle('mode-pan', mode === 'pan');
+      syncViewports();
       // Le maniglie (annotazioni/misure/overlay) dipendono da `mode` per
       // decidere se disegnarsi: al cambio modalità vanno ridisegnate subito,
       // altrimenti restano quelle (assenti o presenti) della modalità
@@ -172,8 +182,7 @@
       renderOverlay();
     });
   });
-  viewportLeft.classList.toggle('mode-pan', mode === 'pan');
-  viewportRight.classList.toggle('mode-pan', mode === 'pan');
+  syncViewports();
 
   // ---------- Regolazioni in tempo reale (CSS + filtro SVG, zero rete) ----------
   // Luminosità/contrasto/saturazione: funzioni filter() native del browser,
@@ -752,34 +761,19 @@
   // disfarsi. Le regolazioni in tempo reale restano fuori (hanno già un loro
   // "Reset regolazioni" dedicato, e includerle intaserebbe la pila ad ogni
   // singolo movimento di uno slider).
-  const undoStack = [];
-  function pushUndo(undoFn) {
-    undoStack.push(undoFn);
-    const btn = $('#an-undo-btn');
-    if (btn) btn.disabled = false;
-  }
-  async function performUndo() {
-    const fn = undoStack.pop();
-    if (!fn) return;
-    try {
-      await fn();
-    } catch (e) {
-      // L'errore di salvataggio è già segnalato in pagina (persistFetch);
-      // qui conta solo non lasciare il pulsante in uno stato incoerente.
-    } finally {
-      const btn = $('#an-undo-btn');
-      if (btn) btn.disabled = undoStack.length === 0;
-    }
-  }
+  // Ogni voce passa prima dal server e solo dopo cambia lo schermo: se non
+  // riesce resta tutto com'è, si vede l'errore (persistFetch) e si riprova.
   const undoBtn = $('#an-undo-btn');
-  if (undoBtn) undoBtn.addEventListener('click', performUndo);
+  const undoStack = createUndoStack(({ size, running }) => { if (undoBtn) undoBtn.disabled = running || !size; });
+  const pushUndo = undoStack.push;
+  if (undoBtn) undoBtn.addEventListener('click', undoStack.undo);
   window.addEventListener('keydown', (e) => {
     if (isTypingTarget(e.target)) return;
     // Solo Ctrl/Cmd+Z: con Maiusc è "ripeti" (non supportato), che prima
     // eseguiva comunque un annullamento.
     if ((e.ctrlKey || e.metaKey) && !e.shiftKey && e.key.toLowerCase() === 'z') {
       e.preventDefault();
-      performUndo();
+      undoStack.undo();
     }
   });
 
@@ -868,15 +862,21 @@
     return m;
   }
 
+  let annotationsError = null; // ultima lettura non riuscita
   async function loadAnnotations() {
-    const res = await fetch(`api/annotations.php?study_id=${CFG.studyId}&target_image=${encodeURIComponent(TARGET_KEY)}`);
-    const data = await res.json();
-    const rows = data.annotations || [];
-    // Stessa tabella per annotazioni (rect/polyline/polygon) e misurazioni
-    // persistenti (shape_type 'measure'): si smistano al caricamento.
-    annotations = rows.filter((r) => r.shape_type !== 'measure');
-    measurements.length = 0;
-    rows.filter((r) => r.shape_type === 'measure').forEach((r) => measurements.push(measureFromRow(r)));
+    try {
+      const rows = (await apiRequest(`api/annotations.php?study_id=${CFG.studyId}&target_image=${encodeURIComponent(TARGET_KEY)}`)).annotations || [];
+      // Stessa tabella per annotazioni (rect/polyline/polygon) e misurazioni
+      // persistenti (shape_type 'measure'): si smistano al caricamento. Quelle
+      // già a schermo restano gli stessi oggetti: l'annulla li riconosce così.
+      const known = new Map(annotations.concat(measurements).map((x) => [x.id, x]));
+      annotations = rows.filter((r) => r.shape_type !== 'measure').map((r) => known.get(r.id) || r);
+      const lines = rows.filter((r) => r.shape_type === 'measure').map((r) => known.get(r.id) || measureFromRow(r));
+      measurements.splice(0, measurements.length, ...lines);
+      annotationsError = null;
+    } catch (err) {
+      annotationsError = err;
+    }
     redrawAnnotations();
     renderAnnotationList();
     renderMeasurementList();
@@ -1181,50 +1181,34 @@
     persistStatusEl.style.display = 'none';
   }
 
-  async function persistFetch(url, options, azione) {
-    let res;
+  async function persistFetch(url, body, method, azione) {
     try {
-      res = await fetch(url, options);
+      const data = await apiRequest(url, body, method);
+      clearPersistError();
+      return data;
     } catch (err) {
-      showPersistError(`${azione} non salvata: servizio non raggiungibile. Il lavoro NON è archiviato.`);
+      showPersistError(`${azione} non salvata: ${err.message}${err.status ? '' : ' Il lavoro NON è archiviato.'}`);
       throw err;
     }
-    if (!res.ok) {
-      let detail = 'errore ' + res.status;
-      try {
-        const data = await res.json();
-        if (data && data.error) detail = data.error;
-      } catch (e) { /* risposta non JSON (es. pagina di login): resta il codice di stato */ }
-      showPersistError(`${azione} non salvata: ${detail}`);
-      throw new Error(detail);
-    }
-    clearPersistError();
-    return res.json().catch(() => ({}));
   }
 
   async function createAnnotationServer(coords, color, label, notes, shapeType) {
-    const data = await persistFetch('api/annotations.php', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ study_id: CFG.studyId, capture_id: CFG.captureId, target_image: TARGET_KEY, shape_type: shapeType || 'rect', coords, color, label, notes }),
-    }, shapeType === 'measure' ? 'Misurazione' : 'Annotazione');
+    const data = await persistFetch('api/annotations.php',
+      { study_id: CFG.studyId, capture_id: CFG.captureId, target_image: TARGET_KEY, shape_type: shapeType || 'rect', coords, color, label, notes },
+      'POST', shapeType === 'measure' ? 'Misurazione' : 'Annotazione');
     return data.id;
   }
-  async function updateAnnotationServer(id, coords, label, notes, color) {
-    // color: passalo solo quando vuoi davvero cambiarlo (es. ricolorazione).
-    // Omesso (undefined), il PUT lato server lascia il colore invariato —
-    // così spostamento/ridimensionamento/modifica testo non lo alterano mai
-    // per sbaglio.
-    const body = { id, coords, label, notes };
-    if (color !== undefined) body.color = color;
-    await persistFetch('api/annotations.php', {
-      method: 'PUT',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(body),
-    }, 'Modifica');
+  /** changes: solo ciò che cambia (coords, label, notes, color); il resto sul server resta com'è. */
+  function updateAnnotationServer(id, changes) {
+    return persistFetch('api/annotations.php', { id, ...changes }, 'PUT', 'Modifica');
   }
   async function deleteAnnotationServer(id) {
-    await persistFetch('api/annotations.php?id=' + id, { method: 'DELETE' }, 'Eliminazione');
+    try {
+      await persistFetch('api/annotations.php?id=' + id, null, 'DELETE', 'Eliminazione');
+    } catch (err) {
+      if (err.status !== 404) throw err;
+      clearPersistError(); // non c'era già più: è quello che si voleva
+    }
   }
 
   async function removeAnnotation(a) {
@@ -1250,13 +1234,13 @@
     if (newLabel === null) return;
     const newNotes = prompt('Note (opzionale):', a.notes || '') ?? a.notes;
     const prevLabel = a.label, prevNotes = a.notes;
-    await updateAnnotationServer(a.id, a.coords, newLabel, newNotes);
+    if (!await saveOrRetry('Modifica non salvata', () => updateAnnotationServer(a.id, { label: newLabel, notes: newNotes }))) return;
     a.label = newLabel;
     a.notes = newNotes;
     redrawAnnotations();
     renderAnnotationList();
     pushUndo(async () => {
-      await updateAnnotationServer(a.id, a.coords, prevLabel, prevNotes);
+      await updateAnnotationServer(a.id, { label: prevLabel, notes: prevNotes });
       a.label = prevLabel;
       a.notes = prevNotes;
       redrawAnnotations();
@@ -1267,11 +1251,11 @@
   async function recolorAnnotation(a, newColor) {
     const prevColor = a.color;
     if (newColor === prevColor) return;
-    await updateAnnotationServer(a.id, a.coords, a.label, a.notes, newColor);
+    await updateAnnotationServer(a.id, { color: newColor });
     a.color = newColor;
     redrawAnnotations();
     pushUndo(async () => {
-      await updateAnnotationServer(a.id, a.coords, a.label, a.notes, prevColor);
+      await updateAnnotationServer(a.id, { color: prevColor });
       a.color = prevColor;
       redrawAnnotations();
       renderAnnotationList();
@@ -1280,11 +1264,12 @@
 
   function renderAnnotationList() {
     const container = $('#an-annotation-list');
-    if (!annotations.length) {
+    if (!annotations.length && !annotationsError) {
       container.innerHTML = '<div class="hint">Nessuna annotazione su questa ripresa.</div>';
       return;
     }
     container.innerHTML = '';
+    if (annotationsError) container.appendChild(notLoadedRow('Annotazioni non caricate', annotationsError, loadAnnotations));
     annotations.forEach((a) => {
       const div = document.createElement('div');
       div.className = 'region-item';
@@ -1326,7 +1311,7 @@
       del.className = 'btn btn-sm btn-danger';
       del.textContent = '✕';
       del.title = 'Elimina annotazione';
-      del.addEventListener('click', () => removeAnnotation(a));
+      del.addEventListener('click', () => removeAnnotation(a).catch(() => {})); // errore già in pagina (persistFetch)
       right.appendChild(dot);
       right.appendChild(edit);
       // Un oggetto che il rilevamento non ha trovato, segnato a mano: conta
@@ -1438,20 +1423,31 @@
     });
   }
 
-  // Esegue fn(id) quando la misurazione ha il suo id sul server. Una misura
-  // appena disegnata lo riceve solo quando il server risponde: prima ogni
-  // modifica (etichetta, colore, trascinamento, eliminazione, Ctrl+Z) fatta
-  // in quell'intervallo veniva saltata in silenzio da "if (m.id)", e una
-  // misura annullata subito ricompariva al ricaricamento.
-  function withMeasureId(m, fn) {
-    return Promise.resolve(m.createPromise).then(() => (m.id ? fn(m.id) : undefined));
-  }
+  // Una misura appena disegnata ha il suo id solo quando il server risponde:
+  // modifiche ed eliminazione aspettano m.createPromise. Prima, fatte in
+  // quell'intervallo, venivano saltate in silenzio, e una misura annullata
+  // subito ricompariva al ricaricamento.
   function createMeasureOnServer(m) {
     m.id = undefined;
-    m.createPromise = createAnnotationServer(measureCoordsFrac(m), m.color, m.label || null, null, 'measure')
-      .then((id) => { m.id = id; })
-      .catch(() => {}); // errore già segnalato in pagina da persistFetch
-    return m.createPromise;
+    const created = createAnnotationServer(measureCoordsFrac(m), m.color, m.label || null, null, 'measure')
+      .then((id) => { m.id = id; });
+    m.createPromise = created.catch(() => {}); // errore già segnalato in pagina da persistFetch
+    return created;
+  }
+  /** Una misurazione disegnata senza rete sul server non c'è ancora: la prima modifica la crea. */
+  async function updateMeasure(m, changes) {
+    await m.createPromise;
+    if (!m.id) await createMeasureOnServer(m);
+    await updateAnnotationServer(m.id, changes);
+  }
+  /** Rimette sul server, e poi in elenco, una misurazione eliminata. */
+  async function restoreMeasure(m, frac) {
+    placeMeasure(m, frac);
+    await createMeasureOnServer(m);
+    placeMeasure(m, frac); // la finestra può essere cambiata durante l'attesa
+    measurements.push(m);
+    redrawAnnotations();
+    renderMeasurementList();
   }
 
   function renderMeasurementList() {
@@ -1459,11 +1455,12 @@
     // possono non esserci ancora).
     if (window.refreshAircraftIdOptions) window.refreshAircraftIdOptions();
     const container = $('#an-measurement-list');
-    if (!measurements.length) {
+    if (!measurements.length && !annotationsError) {
       container.innerHTML = '<div class="hint">Nessuna misurazione. Passa a modalità Misura e trascina sulla copia di lavoro.</div>';
       return;
     }
     container.innerHTML = '';
+    if (annotationsError) container.appendChild(notLoadedRow('Misurazioni non caricate', annotationsError, loadAnnotations));
     measurements.forEach((m, i) => {
       const div = document.createElement('div');
       div.className = 'region-item';
@@ -1477,18 +1474,24 @@
       labelInput.style.flex = '1';
       labelInput.style.minWidth = '140px';
       labelInput.addEventListener('click', (e) => e.stopPropagation()); // non selezionare/deselezionare la misurazione mentre si scrive
-      labelInput.addEventListener('focus', () => { labelInput.dataset.prevValue = m.label || ''; });
-      labelInput.addEventListener('change', () => {
-        const prevLabel = labelInput.dataset.prevValue || '';
-        m.label = labelInput.value;
-        redrawAnnotations();
-        if (window.refreshAircraftIdOptions) window.refreshAircraftIdOptions();
-        withMeasureId(m, (id) => updateAnnotationServer(id, measureCoordsFrac(m), m.label || null, null)).catch(() => {});
-        pushUndo(() => {
-          m.label = prevLabel;
-          labelInput.value = prevLabel;
+      labelInput.addEventListener('change', async () => {
+        const label = labelInput.value, prevLabel = m.label || '';
+        const show = (text) => {
+          m.label = text;
           redrawAnnotations();
-          withMeasureId(m, (id) => updateAnnotationServer(id, measureCoordsFrac(m), prevLabel || null, null)).catch(() => {});
+          if (window.refreshAircraftIdOptions) window.refreshAircraftIdOptions();
+        };
+        const save = (text) => updateMeasure(m, { label: text || null }).then(() => true);
+        show(label);
+        if (!await saveOrRetry('Etichetta non salvata', () => save(label))) {
+          show(prevLabel);
+          renderMeasurementList();
+          return;
+        }
+        pushUndo(async () => {
+          await save(prevLabel);
+          show(prevLabel);
+          renderMeasurementList(); // la casella di allora può non essere più in pagina
         });
       });
       const right = document.createElement('span');
@@ -1514,17 +1517,23 @@
         m.color = swatch.value;
         redrawAnnotations();
       });
-      swatch.addEventListener('change', () => {
-        const prevColor = colorBefore;
-        colorBefore = swatch.value;
-        m.color = swatch.value;
+      swatch.addEventListener('change', async () => {
+        const prevColor = colorBefore, color = swatch.value;
+        const save = (c) => updateMeasure(m, { color: c });
+        colorBefore = m.color = color;
         redrawAnnotations();
-        withMeasureId(m, (id) => updateAnnotationServer(id, measureCoordsFrac(m), m.label || null, null, m.color)).catch(() => {});
-        pushUndo(() => {
+        try {
+          await save(color);
+        } catch (err) { // errore già in pagina: a schermo torna quello archiviato
+          colorBefore = m.color = swatch.value = prevColor;
+          redrawAnnotations();
+          return;
+        }
+        pushUndo(async () => {
+          await save(prevColor);
           m.color = prevColor;
           redrawAnnotations();
           renderMeasurementList();
-          withMeasureId(m, (id) => updateAnnotationServer(id, measureCoordsFrac(m), m.label || null, null, prevColor)).catch(() => {});
         });
       });
       const del = document.createElement('button');
@@ -1533,18 +1542,13 @@
       del.textContent = '✕';
       del.title = 'Rimuovi misurazione';
       del.addEventListener('click', async () => {
-        const frac = measureCoordsFrac(m);
-        measurements.splice(i, 1);
-        redrawAnnotations();
-        renderMeasurementList();
-        await withMeasureId(m, (id) => deleteAnnotationServer(id)).catch(() => {});
-        pushUndo(async () => {
-          placeMeasure(m, frac);
-          measurements.push(m);
-          redrawAnnotations();
-          renderMeasurementList();
-          await createMeasureOnServer(m);
-        });
+        del.disabled = true;
+        try {
+          const frac = await dropMeasure(m);
+          pushUndo(() => restoreMeasure(m, frac));
+        } catch (err) { // errore già in pagina: la misura c'è ancora
+          del.disabled = false;
+        }
       });
       right.appendChild(swatch);
       right.appendChild(del);
@@ -1555,13 +1559,34 @@
     });
   }
 
-  $('#an-measure-clear-btn').addEventListener('click', async () => {
-    if (measurements.length && !confirm('Cancellare tutte le misurazioni? Vengono rimosse anche dall\'archivio.')) return;
-    const removed = measurements.slice();
-    measurements.length = 0;
+  /** Toglie una misurazione, dall'elenco solo quando il server l'ha eliminata. @return {Promise<object>} dov'era */
+  async function dropMeasure(m) {
+    await m.createPromise;
+    if (m.id) await deleteAnnotationServer(m.id);
+    const frac = measureCoordsFrac(m), idx = measurements.indexOf(m);
+    if (idx !== -1) measurements.splice(idx, 1);
     redrawAnnotations();
     renderMeasurementList();
-    for (const m of removed) await withMeasureId(m, (id) => deleteAnnotationServer(id)).catch(() => {});
+    return frac;
+  }
+
+  $('#an-measure-clear-btn').addEventListener('click', async (e) => {
+    if (!measurements.length || !confirm('Cancellare tutte le misurazioni? Vengono rimosse anche dall\'archivio; con Annulla tornano tutte insieme.')) return;
+    const removed = [];
+    e.target.disabled = true;
+    try {
+      for (const m of measurements.slice()) removed.push([m, await dropMeasure(m)]);
+    } catch (err) { /* già segnalato in pagina: le altre restano in elenco */ }
+    e.target.disabled = false;
+    if (!removed.length) return;
+    pushUndo(async () => {
+      // Chi è già tornata esce dall'elenco: se la rete cade a metà, riprovando
+      // tornano solo le altre.
+      while (removed.length) {
+        await restoreMeasure(...removed[0]);
+        removed.shift();
+      }
+    });
   });
 
   $('#an-show-scale-bar').addEventListener('change', (e) => {
@@ -2135,15 +2160,11 @@
       }
     }
 
-    btn.addEventListener('click', async () => {
-      if (btn.disabled) return;
+    // Lavoro in background, con avanzamento (vedi Job.php).
+    async function follow(start, small) {
       btn.disabled = true;
-      const small = $('#an-detect-small').checked;
-      status.textContent = 'Rilevamento in corso sul server' + (small ? ' (oggetti piccoli: può richiedere un paio di minuti)' : ' (da qualche secondo a un minuto)') + '…';
       try {
-        // Lavoro in background, con avanzamento (vedi Job.php).
-        const model = $('#an-detect-model') ? $('#an-detect-model').value : 's';
-        const data = await runJob('detect', { capture_id: CFG.captureId, confidence: parseFloat(confIn.value), small_objects: small, model, label: 'Rilevamento' }, status);
+        const data = await start();
         Object.keys(chosen).forEach((k) => delete chosen[k]);
         render(data.detection);
         if (small && !data.detection.small_objects) {
@@ -2154,7 +2175,21 @@
       } finally {
         btn.disabled = false;
       }
+    }
+    btn.addEventListener('click', () => {
+      if (btn.disabled) return;
+      const small = $('#an-detect-small').checked;
+      status.textContent = 'Rilevamento in corso sul server' + (small ? ' (oggetti piccoli: può richiedere un paio di minuti)' : ' (da qualche secondo a un minuto)') + '…';
+      const model = $('#an-detect-model') ? $('#an-detect-model').value : 's';
+      follow(() => runJob('detect', { capture_id: CFG.captureId, confidence: parseFloat(confIn.value), small_objects: small, model, label: 'Rilevamento' }, status), small);
     });
+    // Riaprendo la pagina si ritrova il rilevamento di questa ripresa ancora in
+    // corso: prima sembrava mai partito, e lo si rilanciava.
+    async function resume() {
+      const { jobs } = await apiRequest('api/jobs.php?study_id=' + encodeURIComponent(CFG.studyId));
+      const job = (jobs || []).find((j) => j.type === 'detect' && j.params && Number(j.params.capture_id) === Number(CFG.captureId));
+      if (job && !btn.disabled) follow(() => waitJob(job, status), false);
+    }
 
     // Stesso limite del server (Detection::MAX_MPP): il modello è addestrato
     // su immagini fra ~0,1 e ~1 m/pixel.
@@ -2172,7 +2207,7 @@
       reviews = rv.reviews || [];
       completeIn.checked = !!rv.complete;
       if (data.detection) render(data.detection);
-    }).catch(() => {});
+    }).catch(() => {}).then(() => pageReady).then(resume).catch(() => {});
   })();
 
   // ---------- Ritaglio per ricerca inversa per immagini ----------
@@ -3049,16 +3084,8 @@
 
       const coords = { x: rx / canvas.width, y: ry / canvas.height, w: w / canvas.width, h: h / canvas.height };
       const color = currentAnnotateColor;
-      let id;
-      for (;;) {
-        try {
-          id = await createAnnotationServer(coords, color, label, notes);
-          break;
-        } catch (err) {
-          // Area, etichetta e note sono già state inserite: non vanno rifatte.
-          if (!confirm(`Annotazione non salvata: ${err.message}. Riprovare?`)) { redrawAnnotations(); return; }
-        }
-      }
+      const id = await saveOrRetry('Annotazione non salvata', () => createAnnotationServer(coords, color, label, notes));
+      if (!id) { redrawAnnotations(); return; }
       const a = { id, coords, color, label, notes };
       annotations.push(a);
       redrawAnnotations();
@@ -3118,14 +3145,8 @@
       renderMeasurementList();
       // Persistite come le annotazioni (riga annotations shape_type
       // 'measure'): sopravvivono al ricaricamento della pagina.
-      createMeasureOnServer(m);
-      pushUndo(async () => {
-        const idx = measurements.indexOf(m);
-        if (idx !== -1) measurements.splice(idx, 1);
-        redrawAnnotations();
-        renderMeasurementList();
-        await withMeasureId(m, (id) => deleteAnnotationServer(id));
-      });
+      saveOrRetry('Misurazione non salvata', () => createMeasureOnServer(m));
+      pushUndo(() => dropMeasure(m));
     }
 
     function finishCrop(x, y) {
@@ -3316,7 +3337,7 @@
           : { ...a.coords };
         const prevCoords = state.prevCoords;
         try {
-          await updateAnnotationServer(a.id, newCoords, a.label, a.notes);
+          await updateAnnotationServer(a.id, { coords: newCoords });
         } catch (err) {
           // Non salvata: torna dov'è in archivio, invece di sembrare spostata.
           a.coords = prevCoords;
@@ -3326,8 +3347,8 @@
         redrawAnnotations();
         renderAnnotationList();
         pushUndo(async () => {
+          await updateAnnotationServer(a.id, { coords: prevCoords });
           a.coords = prevCoords;
-          await updateAnnotationServer(a.id, prevCoords, a.label, a.notes);
           redrawAnnotations();
           renderAnnotationList();
         });
@@ -3335,8 +3356,10 @@
         const m = state.m;
         renderMeasurementList();
         const restore = () => { placeMeasure(m, state.prev); m.label = state.prevLabel; };
+        // L'etichetta con le coordinate: l'altezza da un'ombra si rifà con la linea.
+        const save = (coords, label) => updateMeasure(m, { coords, label: label || null });
         try {
-          await withMeasureId(m, (id) => updateAnnotationServer(id, measureCoordsFrac(m), m.label || null, null));
+          await save(measureCoordsFrac(m), m.label);
         } catch (err) {
           restore();
           redrawAnnotations();
@@ -3344,8 +3367,8 @@
           return;
         }
         pushUndo(async () => {
+          await save(state.prev, state.prevLabel);
           restore();
-          await withMeasureId(m, (id) => updateAnnotationServer(id, measureCoordsFrac(m), m.label || null, null));
           redrawAnnotations();
           renderMeasurementList();
         });
@@ -3388,41 +3411,39 @@
       handleEnd(x, y);
     });
 
-    // Touch: il gesto a un dito parte solo al primo movimento (o al rilascio,
-    // se è un semplice tocco). Farlo partire subito, come col mouse, faceva sì
-    // che un pinch per zoomare — che inizia sempre con UN dito — venisse
-    // scambiato per un disegno: una misura spuria (o la richiesta di
-    // calibrazione), un'etichetta richiesta, un vertice aggiunto al poligono.
-    // All'arrivo del secondo dito il gesto viene annullato.
-    let touchPending = null;
-    let touchAborted = false;
-    canvas.addEventListener('touchstart', (e) => {
-      if (!canInteract()) return;
-      if (e.touches.length !== 1) {
-        touchPending = null;
-        touchAborted = true;
-        if (dragState) { dragState = null; redrawAnnotations(); }
-        return;
+    // Touch (gestures.js): il gesto a un dito parte solo al primo movimento, o
+    // al rilascio se è un tocco, e il secondo dito lo annulla.
+    let before = null; // sovrapposizione e vertici prima del gesto
+    // Tutto com'era: prima un'annotazione interrotta a metà restava spostata
+    // solo a schermo, e la modifica successiva ne salvava la posizione.
+    function cancelDrag() {
+      const s = dragState;
+      dragState = null;
+      if (s && s.prevCoords) {
+        s.ann.coords = s.prevCoords;
+      } else if (s && s.type === 'drag-endpoint') {
+        placeMeasure(s.m, s.prev);
+        s.m.label = s.prevLabel;
+      } else if (s && s.type.endsWith('-overlay')) {
+        Object.assign(overlay, before.overlay);
+        OVERLAY_SLIDER_MAP.forEach(([, , key]) => syncOverlaySliderFromStored(key));
+        renderOverlay();
+      } else if (polyDraft && !polyDraft.saving && polyDraft.points.length > before.vertices) {
+        polyDraft.points.length = before.vertices; // il vertice messo dal primo dito
+        if (!before.vertices) cancelPolyDraft();
       }
-      e.preventDefault();
-      touchAborted = false;
-      touchPending = pointAt(e.touches[0]);
-    }, { passive: false });
-    canvas.addEventListener('touchmove', (e) => {
-      if (touchAborted || e.touches.length !== 1) return;
-      e.preventDefault();
-      const [x, y] = pointAt(e.touches[0]);
-      if (touchPending) { handleStart(touchPending[0], touchPending[1]); touchPending = null; }
-      if (dragState) handleMove(x, y);
-    }, { passive: false });
-    canvas.addEventListener('touchend', (e) => {
-      if (touchAborted) {
-        if (e.touches.length === 0) touchAborted = false;
-        return;
-      }
-      const [x, y] = pointAt(e.changedTouches[0]);
-      if (touchPending) { handleStart(touchPending[0], touchPending[1]); touchPending = null; }
-      if (dragState) handleEnd(x, y);
+      redrawAnnotations();
+    }
+    OrbitalGestures.onDrag(canvas, {
+      enabled: canInteract,
+      point: pointAt,
+      start([x, y]) {
+        before = { overlay: { ...overlay }, vertices: polyDraft ? polyDraft.points.length : 0 };
+        handleStart(x, y);
+      },
+      move: ([x, y]) => handleMove(x, y),
+      end: ([x, y]) => { handleEnd(x, y); },
+      cancel: cancelDrag,
     });
   })();
 
@@ -3470,8 +3491,10 @@
     }, { threshold: 0 });
     observer.observe(previewPanel);
 
-    floatingImg.addEventListener('click', () => {
-      previewPanel.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    const back = () => previewPanel.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    floatingImg.addEventListener('click', back);
+    floatingImg.addEventListener('keydown', (e) => {
+      if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); back(); }
     });
     closeBtn.addEventListener('click', () => {
       dismissed = true;
@@ -3544,12 +3567,13 @@
       floating.style.left = Math.min(Math.max(0, e.clientX - dragOffsetX), Math.max(0, maxLeft)) + 'px';
       floating.style.top = Math.min(Math.max(0, e.clientY - dragOffsetY), Math.max(0, maxTop)) + 'px';
     });
-    dragHandle.addEventListener('pointerup', (e) => {
+    // Il puntatore catturato si libera da solo alla fine, anche se il telefono
+    // interrompe il gesto (pointercancel): prima restava agganciata al dito.
+    ['pointerup', 'pointercancel'].forEach((type) => dragHandle.addEventListener(type, () => {
       if (!dragging) return;
       dragging = false;
-      dragHandle.releasePointerCapture(e.pointerId);
       saveGeometry();
-    });
+    }));
 
     // Ridimensionamento nativo (resize:both): niente evento dedicato del
     // browser per "fine ridimensionamento", un ResizeObserver con un piccolo

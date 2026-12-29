@@ -14,6 +14,11 @@ function clean_annotation_color($value, string $fallback = '#00fff2'): string
     return preg_match('/^#[0-9a-f]{6}$/i', $value) ? strtolower($value) : $fallback;
 }
 
+function clean_annotation_text($value): ?string
+{
+    return is_string($value) && trim($value) !== '' ? trim($value) : null;
+}
+
 /** Forme riconosciute dal disegno lato client (analyze.js/study.js): un
  * valore fuori da questo insieme non verrebbe mai disegnato, tanto vale
  * rifiutarlo invece di archiviarlo. */
@@ -37,37 +42,49 @@ if ($method === 'POST') {
         respond_json(['error' => 'Tipo di forma non valido'], 400);
     }
 
+    // Ripresa e confronto devono essere dello stesso studio.
+    $captureId = (int) ($body['capture_id'] ?? 0) ?: null;
+    $comparisonId = (int) ($body['comparison_id'] ?? 0) ?: null;
+    foreach ([[$captureId, fn($i) => Capture::find($i), 'Ripresa non trovata'], [$comparisonId, fn($i) => Comparison::find($i), 'Confronto non trovato']] as [$ref, $find, $missing]) {
+        if ($ref !== null && (int) ($find($ref)['study_id'] ?? 0) !== $studyId) {
+            respond_json(['error' => "$missing in questo studio"], 404);
+        }
+    }
+
     $id = Annotation::create(
         $studyId,
-        !empty($body['capture_id']) ? (int) $body['capture_id'] : null,
-        !empty($body['comparison_id']) ? (int) $body['comparison_id'] : null,
+        $captureId,
+        $comparisonId,
         (string) ($body['target_image'] ?? 'unknown'),
         $shapeType,
         $coords,
         clean_annotation_color($body['color'] ?? null),
-        trim($body['label'] ?? '') ?: null,
-        trim($body['notes'] ?? '') ?: null
+        clean_annotation_text($body['label'] ?? null),
+        clean_annotation_text($body['notes'] ?? null)
     );
 
     respond_json(['id' => $id]);
 }
 
 if ($method === 'PUT') {
+    // Tutti facoltativi: un campo assente resta com'è, un testo vuoto lo svuota.
     $body = json_body();
     $id = (int) ($body['id'] ?? 0);
-    $coords = $body['coords'] ?? null;
-    if (!$id || !is_array($coords)) {
+    if (!$id || (isset($body['coords']) && !is_array($body['coords']))) {
         respond_json(['error' => 'Dati mancanti'], 400);
     }
-    Annotation::update(
-        $id,
-        $coords,
-        trim($body['label'] ?? '') ?: null,
-        trim($body['notes'] ?? '') ?: null,
-        // null = lascia il colore invariato (aggiornamenti di sola
-        // posizione/testo); se invece arriva, va validato come alla creazione.
-        isset($body['color']) ? clean_annotation_color($body['color']) : null
-    );
+    $fields = isset($body['coords']) ? ['coords' => $body['coords']] : [];
+    foreach (['label', 'notes'] as $k) {
+        if (array_key_exists($k, $body)) {
+            $fields[$k] = clean_annotation_text($body[$k]);
+        }
+    }
+    if (isset($body['color'])) {
+        $fields['color'] = clean_annotation_color($body['color']);
+    }
+    if (!Annotation::update($id, $fields)) {
+        respond_json(['error' => 'Annotazione non trovata: forse è stata eliminata.'], 404);
+    }
     respond_json(['ok' => true]);
 }
 
@@ -77,7 +94,9 @@ if ($method === 'DELETE') {
     if (!$id) {
         respond_json(['error' => 'ID mancante'], 400);
     }
-    Annotation::delete($id);
+    if (!Annotation::delete($id)) {
+        respond_json(['error' => 'Annotazione non trovata: forse è già stata eliminata.'], 404);
+    }
     respond_json(['ok' => true]);
 }
 

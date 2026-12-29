@@ -61,41 +61,40 @@ final class Annotation
         return (int) Database::get()->lastInsertId();
     }
 
-    public static function delete(int $id): void
+    /** @return bool false se non c'era */
+    public static function delete(int $id): bool
     {
         $stmt = Database::get()->prepare('DELETE FROM annotations WHERE id = :id');
         $stmt->execute([':id' => $id]);
+        return $stmt->rowCount() > 0;
     }
 
-    /** Aggiorna coordinate (spostamento/ridimensionamento), etichetta/note e
-     * opzionalmente il colore di un'annotazione esistente, mantenendo lo
-     * stesso id — usata sia dall'editor di analisi singola ripresa (drag
-     * delle maniglie, modifica testo, cambio colore) sia per l'undo di uno
-     * spostamento/modifica precedente. $color a null lascia il colore
-     * invariato (per gli aggiornamenti di sola posizione/testo). */
-    public static function update(int $id, array $coords, ?string $label, ?string $notes, ?string $color = null): void
+    /**
+     * Aggiorna un'annotazione, mantenendo lo stesso id: spostamento, testo o
+     * colore, e l'annulla di uno di questi. Cambia solo ciò che si indica:
+     * mandare sempre anche le coordinate faceva salvare, cambiando un colore,
+     * la posizione sbagliata rimasta sullo schermo dopo un gesto interrotto.
+     *
+     * @param array $fields fra coords, label, notes, color
+     * @return bool false se l'annotazione non esiste
+     */
+    public static function update(int $id, array $fields): bool
     {
-        if ($color !== null) {
-            $stmt = Database::get()->prepare(
-                'UPDATE annotations SET coords_json = :coords, label = :label, notes = :notes, color = :color WHERE id = :id'
-            );
-            $stmt->execute([
-                ':coords' => json_encode($coords),
-                ':label' => $label,
-                ':notes' => $notes,
-                ':color' => $color,
-                ':id' => $id,
-            ]);
-            return;
+        if (isset($fields['coords'])) {
+            $fields['coords_json'] = json_encode($fields['coords']);
         }
-        $stmt = Database::get()->prepare(
-            'UPDATE annotations SET coords_json = :coords, label = :label, notes = :notes WHERE id = :id'
-        );
-        $stmt->execute([
-            ':coords' => json_encode($coords),
-            ':label' => $label,
-            ':notes' => $notes,
-            ':id' => $id,
-        ]);
+        $fields = array_intersect_key($fields, ['coords_json' => 1, 'label' => 1, 'notes' => 1, 'color' => 1]);
+        $db = Database::get();
+        $exists = $db->prepare('SELECT 1 FROM annotations WHERE id = :id');
+        $exists->execute([':id' => $id]);
+        if (!$exists->fetchColumn()) {
+            return false;
+        }
+        if ($fields) {
+            // I nomi delle colonne sono solo quelli dell'elenco qui sopra.
+            $db->prepare('UPDATE annotations SET ' . implode(', ', array_map(fn($k) => "$k = :$k", array_keys($fields))) . ' WHERE id = :id')
+                ->execute($fields + ['id' => $id]);
+        }
+        return true;
     }
 }

@@ -26,6 +26,10 @@ final class ComparisonException extends RuntimeException
  */
 final class ComparisonRunner
 {
+    /** Secondi per un confronto o un'elaborazione dell'immagine intera: con i 60
+     * predefiniti il cron rinunciava mentre il servizio stava ancora calcolando. */
+    public const TIMEOUT = 240;
+
     /**
      * Metodi di confronto (diff_method), con l'etichetta per l'interfaccia.
      * 'auto' non arriva mai al servizio di analisi: diventa 'robust' o
@@ -180,7 +184,7 @@ final class ComparisonRunner
 
         $progress(15, $geoPoints ? 'Allineamento dalle coordinate e confronto…' : 'Allineamento e confronto…');
         try {
-            $result = (new PythonServiceClient())->post('/analysis/compare', $payload, 240);
+            $result = (new PythonServiceClient())->post('/analysis/compare', $payload, self::TIMEOUT);
         } catch (PythonServiceException $e) {
             throw new ComparisonException($e->getMessage(), 502);
         }

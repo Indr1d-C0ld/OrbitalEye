@@ -40,25 +40,109 @@ final class Job
         return array_keys(self::handlers());
     }
 
-    /** Registra il lavoro e lo avvia. @return int id */
+    /** Registra il lavoro e lo avvia; se lo stesso è già in corso rende quello. @return int id */
     public static function start(string $type, ?int $studyId, array $params): int
     {
-        if (!isset(self::handlers()[$type])) {
-            throw new InvalidArgumentException('Tipo di lavoro non valido');
-        }
-        // Il processo del lavoro non ha una sessione: chi lo ha chiesto va nel
-        // registro di custodia (vedi Custody::actor).
-        $params['_actor'] = Custody::actor();
-        $db = Database::get();
-        $db->prepare('INSERT INTO jobs (type, study_id, params_json, message) VALUES (:t, :s, :p, :m)')
-            ->execute([':t' => $type, ':s' => $studyId, ':p' => json_encode($params), ':m' => 'In coda…']);
-        $id = (int) $db->lastInsertId();
-
-        if (!self::spawn($id)) {
+        [$id, $existing] = self::register($type, $studyId, $params);
+        if (!$existing && !self::spawn($id)) {
             @set_time_limit(0);
             self::execute($id);
         }
         return $id;
+    }
+
+    /**
+     * Mette il lavoro in coda, a meno che non ce ne sia già uno uguale non
+     * ancora finito: un doppio clic, una pagina ricaricata o un telefono che
+     * ripete la richiesta su una rete incerta facevano partire due volte lo
+     * stesso lavoro, con due riprese identiche e la quota spesa due volte.
+     *
+     * @return array{0:int, 1:bool} id, ed era già in corso?
+     */
+    public static function register(string $type, ?int $studyId, array $params): array
+    {
+        if (!isset(self::handlers()[$type])) {
+            throw new InvalidArgumentException('Tipo di lavoro non valido');
+        }
+        $db = Database::get();
+        // Prima chi è fermo si dichiara fermo, o terrebbe il posto a quello nuovo.
+        $active = $db->prepare("SELECT * FROM jobs WHERE type = :t AND study_id IS :s AND status IN ('queued', 'running')");
+        $active->execute([':t' => $type, ':s' => $studyId]);
+        array_map([self::class, 'checkAlive'], $active->fetchAll());
+
+        $db->exec('BEGIN IMMEDIATE');
+        try {
+            $active->execute([':t' => $type, ':s' => $studyId]);
+            $same = self::identity($params);
+            foreach ($active->fetchAll() as $row) {
+                if (self::identity(json_decode($row['params_json'], true) ?: []) === $same) {
+                    $db->exec('COMMIT');
+                    return [(int) $row['id'], true];
+                }
+            }
+            // Il processo del lavoro non ha una sessione: chi lo ha chiesto va nel
+            // registro di custodia (vedi Custody::actor).
+            $params['_actor'] = Custody::actor();
+            $db->prepare('INSERT INTO jobs (type, study_id, params_json, message) VALUES (:t, :s, :p, :m)')
+                ->execute([':t' => $type, ':s' => $studyId, ':p' => json_encode($params), ':m' => 'In coda…']);
+            $id = (int) $db->lastInsertId();
+            $db->exec('COMMIT');
+            return [$id, false];
+        } catch (Throwable $e) {
+            if ($db->inTransaction()) {
+                $db->exec('ROLLBACK');
+            }
+            throw $e;
+        }
+    }
+
+    /** I parametri che distinguono un lavoro da un altro, in un ordine fisso. */
+    private static function identity(array $params): string
+    {
+        unset($params['_actor']);
+        $sort = function (array $a) use (&$sort): array {
+            if (!array_is_list($a)) {
+                ksort($a);
+            }
+            return array_map(fn($v) => is_array($v) ? $sort($v) : (is_numeric($v) ? (float) $v : $v), $a);
+        };
+        return (string) json_encode($sort($params));
+    }
+
+    /**
+     * Annulla un lavoro in coda o in corso: ferma il suo processo e lo segna.
+     * Ciò che il servizio di analisi sta già calcolando arriva in fondo, ma
+     * nessuno lo salva (i file li toglie StorageMaintenance).
+     *
+     * @return bool false se era già finito o non si può fermare
+     */
+    public static function cancel(int $id): bool
+    {
+        $row = self::row($id);
+        if (!$row || !in_array($row['status'], ['queued', 'running'], true)) {
+            return false;
+        }
+        if ($row['status'] === 'running') {
+            $pid = (int) $row['pid'];
+            if (!$pid) {
+                return false; // eseguito dentro una richiesta: non c'è un processo da fermare
+            }
+            if (self::processAlive($pid, $id) && !self::kill($pid)) {
+                return false;
+            }
+        }
+        $stmt = Database::get()->prepare("UPDATE jobs SET status = 'error', error = 'Annullato.', message = 'Annullato.', finished_at = datetime('now') WHERE id = :id AND status IN ('queued', 'running')");
+        $stmt->execute([':id' => $id]);
+        return $stmt->rowCount() === 1;
+    }
+
+    /** Ferma il processo di un lavoro: con setsid guida un gruppo tutto suo, e si ferma quello. */
+    private static function kill(int $pid): bool
+    {
+        if (!function_exists('posix_kill')) {
+            return false;
+        }
+        return @posix_kill(-$pid, 15) || @posix_kill($pid, 15);
     }
 
     /**
@@ -131,10 +215,10 @@ final class Job
     {
         $db = Database::get();
         // Presa in carico atomica: un lavoro parte una volta sola.
-        $stmt = $db->prepare("UPDATE jobs SET status = 'running', pid = :pid, started_at = datetime('now'), message = :m WHERE id = :id AND status = 'queued'");
+        $stmt = $db->prepare("UPDATE jobs SET status = 'running', pid = :pid, started_at = datetime('now'), progress_at = datetime('now'), message = :m WHERE id = :id AND status = 'queued'");
         // Il PID solo per il processo dedicato: eseguito dentro la richiesta
         // (ripiego) il processo è quello del webserver, che non va confuso
-        // con un lavoro (vedi processAlive); vale allora solo MAX_RUNNING.
+        // con un lavoro (vedi processAlive); vale allora solo MAX_SILENCE.
         $stmt->execute([':pid' => PHP_SAPI === 'cli' ? getmypid() : null, ':m' => 'Avvio…', ':id' => $id]);
         if ($stmt->rowCount() !== 1) {
             return;
@@ -145,7 +229,7 @@ final class Job
         Custody::$actor = is_string($job['params']['_actor'] ?? null) ? $job['params']['_actor'] : $actorBefore;
         unset($job['params']['_actor']);
         $progress = function (int $percent, string $message) use ($id): void {
-            Database::get()->prepare('UPDATE jobs SET progress = :p, message = :m WHERE id = :id')
+            Database::get()->prepare("UPDATE jobs SET progress = :p, message = :m, progress_at = datetime('now') WHERE id = :id AND status = 'running'")
                 ->execute([':p' => max(0, min(100, $percent)), ':m' => $message, ':id' => $id]);
         };
         try {
@@ -154,9 +238,9 @@ final class Job
             }
             $result = $handler($job['params'], $progress);
             // Solo se ancora "in esecuzione": un lavoro già dichiarato
-            // scaduto (MAX_RUNNING) resta tale per chi lo ha visto fallire.
+            // fermo (MAX_SILENCE) o annullato resta tale per chi lo ha visto fallire.
             $db->prepare("UPDATE jobs SET status = 'done', progress = 100, message = 'Completato.', result_json = :r, finished_at = datetime('now') WHERE id = :id AND status = 'running'")
-                ->execute([':r' => json_encode($result), ':id' => $id]);
+                ->execute([':r' => json_encode($result, JSON_INVALID_UTF8_SUBSTITUTE | JSON_PARTIAL_OUTPUT_ON_ERROR), ':id' => $id]);
         } catch (Throwable $e) {
             $db->prepare("UPDATE jobs SET status = 'error', error = :e, message = 'Non riuscito.', finished_at = datetime('now') WHERE id = :id AND status = 'running'")
                 ->execute([':e' => $e->getMessage(), ':id' => $id]);
@@ -190,24 +274,38 @@ final class Job
     }
 
     /**
-     * Pulizia: lavori conclusi da più di un giorno (il risultato vero —
-     * ripresa, confronto, rilevamento — è già salvato altrove).
+     * Pulizia: lavori conclusi da più di una settimana (il risultato vero —
+     * ripresa, confronto, rilevamento — è già salvato altrove). Un giorno era
+     * poco: chi riapriva l'app dopo non sapeva più com'era finito.
      */
     public static function purgeOld(): int
     {
-        return Database::get()->exec("DELETE FROM jobs WHERE status IN ('done', 'error') AND finished_at < datetime('now', '-1 day')");
+        return Database::get()->exec("DELETE FROM jobs WHERE status IN ('done', 'error') AND finished_at < datetime('now', '-7 days')");
     }
 
-    /** Durata massima di un lavoro: oltre, è bloccato (un servizio che non risponde). */
-    private const MAX_RUNNING = 1200;
-    /** La ricerca negli archivi e la composizione hanno ciascuna un quarto d'ora. */
-    private const MAX_RUNNING_OF = ['animation' => 2100];
+    /** Lavori degli ultimi giorni, di tutti gli studi, dal più recente. */
+    public static function recent(int $limit = 50): array
+    {
+        $rows = Database::get()->query('SELECT * FROM jobs ORDER BY id DESC LIMIT ' . max(1, min(200, $limit)))->fetchAll();
+        return array_map(fn($r) => self::decode(self::checkAlive($r)), $rows);
+    }
+
+    /**
+     * Silenzio massimo di un lavoro, in secondi dall'ultimo avanzamento: oltre,
+     * è bloccato. Prima si contava la durata intera, e dopo venti minuti una
+     * serie di anni o una mappa dei danni risultavano fallite mentre il loro
+     * processo continuava: chi riprovava si trovava un doppione.
+     */
+    private const MAX_SILENCE = 1200;
+    /** Qui una sola chiamata al servizio di analisi può durare di più (vedi DamageMap::TIMEOUT). */
+    private const MAX_SILENCE_OF = ['animation' => 2100, 'damage' => 2100];
 
     /**
      * Un lavoro "in esecuzione" il cui processo non esiste più (server
      * riavviato, processo interrotto) non finirebbe mai: va segnato come
-     * interrotto. Così anche un lavoro in esecuzione da oltre MAX_RUNNING
-     * secondi e uno rimasto in coda per oltre due minuti (processo mai
+     * interrotto. Così anche un lavoro che non avanza da oltre MAX_SILENCE
+     * secondi — dopo averne fermato il processo, o potrebbe ancora salvare
+     * qualcosa — e uno rimasto in coda per oltre due minuti (processo mai
      * partito).
      */
     private static function checkAlive(array $row): array
@@ -216,8 +314,11 @@ final class Job
         if ($row['status'] === 'running') {
             if (!empty($row['pid']) && !self::processAlive((int) $row['pid'], (int) $row['id'])) {
                 $error = 'Lavoro interrotto (processo terminato prima della fine): riprova.';
-            } elseif (!empty($row['started_at']) && strtotime($row['started_at'] . ' UTC') < time() - ($max = self::MAX_RUNNING_OF[$row['type']] ?? self::MAX_RUNNING)) {
-                $error = 'Lavoro interrotto: durava da oltre ' . intdiv($max, 60) . ' minuti. Riprova.';
+            } elseif (($last = $row['progress_at'] ?? $row['started_at']) && strtotime($last . ' UTC') < time() - ($max = self::MAX_SILENCE_OF[$row['type']] ?? self::MAX_SILENCE)) {
+                $error = 'Lavoro interrotto: fermo da oltre ' . intdiv($max, 60) . ' minuti. Riprova.';
+                if (!empty($row['pid'])) {
+                    self::kill((int) $row['pid']);
+                }
             }
         } elseif ($row['status'] === 'queued' && strtotime($row['created_at'] . ' UTC') < time() - 120) {
             $error = 'Lavoro mai partito: riprova.';

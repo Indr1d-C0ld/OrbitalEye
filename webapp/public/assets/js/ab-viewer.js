@@ -133,6 +133,8 @@ function createABViewer(root, opts = {}) {
       c.style.setProperty('--zoom', view.scale);
     });
     q('level').textContent = Math.round(view.scale * 100) + '%';
+    // Intera, un dito fa scorrere la pagina (vedi .page-scroll in style.css).
+    panes.forEach((p) => p.pane.classList.toggle('page-scroll', view.scale <= 1.001));
     root.querySelectorAll('.ab-content > img').forEach((img) => {
       // Da qui in su si guardano i pixel: meglio netti che sfumati.
       img.classList.toggle('pixels', img.naturalWidth > 0 && w / img.naturalWidth >= 3);

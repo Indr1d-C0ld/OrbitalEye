@@ -31,13 +31,6 @@ final class ScheduleRunner
         ($this->logger)(AppSettings::redact($message));
     }
 
-    /** Metadati JSON di una ripresa come array. */
-    private static function meta(?array $capture): array
-    {
-        $meta = $capture ? json_decode($capture['meta_json'] ?? '', true) : null;
-        return is_array($meta) ? $meta : [];
-    }
-
     /** "08/10/2026 10:00 UTC" per una data/ora ISO, "08/10/2026" per una data. */
     private static function it(?string $iso): string
     {
@@ -57,13 +50,47 @@ final class ScheduleRunner
         if (!$due) {
             $this->log('Nessuna pianificazione dovuta.');
         }
-        foreach ($due as $sched) {
+        foreach ($due as $row) {
+            $sched = ScheduledDownload::claim((int) $row['id']);
+            if (!$sched) {
+                $this->log("Pianificazione #{$row['id']}: già in corso o appena eseguita, la salto.");
+                continue;
+            }
             try {
                 $this->run($sched);
             } catch (Throwable $e) {
                 $this->log('  ERRORE imprevisto: ' . $e::class . ': ' . $e->getMessage() . ' @ ' . $e->getFile() . ':' . $e->getLine());
                 ScheduledDownload::recordRun((int) $sched['id'], 'error', null, 'errore interno: ' . $e->getMessage());
+            } finally {
+                ScheduledDownload::release((int) $sched['id']);
             }
+        }
+    }
+
+    /**
+     * Prima ripresa di una pianificazione appena creata dalla pagina, che la
+     * deve aver creata già in carico a sé (vedi ScheduledDownload::create).
+     *
+     * @return int la ripresa
+     * @throws CaptureFetchException
+     */
+    public static function baseline(int $id): int
+    {
+        $sched = ScheduledDownload::find($id);
+        $params = (json_decode($sched['params_json'], true) ?: []) + ['study_id' => (int) $sched['study_id'], 'source' => $sched['source']];
+        if ($sched['source'] !== 'esri') {
+            $params['date_to'] = date('Y-m-d');
+            $params['date_from'] = date('Y-m-d', strtotime('-' . $params['date_window_days'] . ' days'));
+        }
+        try {
+            $captureId = CaptureFetcher::fetchAndSave($params)['capture_id'];
+            self::keep($id, (int) $sched['study_id'], $captureId, 'Prima ripresa pianificata scaricata.', notify: false);
+            return $captureId;
+        } catch (CaptureFetchException $e) {
+            ScheduledDownload::recordRun($id, 'error', null, $e->getMessage());
+            throw $e;
+        } finally {
+            ScheduledDownload::release($id);
         }
     }
 
@@ -80,7 +107,8 @@ final class ScheduleRunner
 
         $prevCaptureId = !empty($sched['last_capture_id']) ? (int) $sched['last_capture_id'] : null;
         $prevCapture = $prevCaptureId ? Capture::find($prevCaptureId) : null;
-        $prevMeta = self::meta($prevCapture);
+        // La ripresa se c'è ancora, altrimenti ciò che se ne ricorda la pianificazione.
+        $prevMeta = ScheduledDownload::seenIn($prevCapture) + (json_decode($sched['last_seen_json'] ?? '', true) ?: []);
 
         $this->log("Pianificazione #$id (studio #$studyId, fonte $source): controllo...");
 
@@ -99,12 +127,12 @@ final class ScheduleRunner
             $from = date('Y-m-d', strtotime("-$window days"));
             // Da dopo l'ultima ripresa: il suo passaggio o, per una ripresa del
             // vecchio mosaico (senza passaggio), la fine del suo intervallo.
-            $after = $prevPass['datetime'] ?? (!empty($prevCapture['capture_date']) ? substr($prevCapture['capture_date'], 0, 10) . 'T23:59:59Z' : null);
+            $after = $prevPass['datetime'] ?? (!empty($prevMeta['capture_date']) ? substr($prevMeta['capture_date'], 0, 10) . 'T23:59:59Z' : null);
             if ($after !== null) {
                 $from = max($from, substr($after, 0, 10));
             }
             try {
-                $bbox = array_map('floatval', $params['bbox']);
+                $bbox = Study::validBbox($params['bbox'] ?? null);
                 $found = $isS1 ? ImageryCatalog::sentinel1($bbox, $from, date('Y-m-d')) : ImageryCatalog::sentinel2($bbox, $from, date('Y-m-d'));
             } catch (Throwable $e) {
                 $this->log('  ERRORE nella ricerca dei passaggi: ' . $e->getMessage());
@@ -126,14 +154,14 @@ final class ScheduleRunner
             $newInfo = 'Nuovo passaggio ' . ($isS1 ? 'Sentinel-1' : 'Sentinel-2') . ' del ' . self::it($pass['datetime'])
                 . (!$isS1 && isset($pass['aoi_cloud']) ? ' (nuvole sull\'area ' . round($pass['aoi_cloud'] * 100) . '%)' : '')
                 . ($prevPass ? ', il precedente era del ' . self::it($prevPass['datetime']) : '');
-        } elseif ($source === 'esri' && $prevCapture && !empty($prevMeta['esri_imagery']['acquisitions']) && !empty($prevMeta['bbox'])) {
+        } elseif ($source === 'esri' && !empty($prevMeta['esri_imagery']['acquisitions']) && !empty($prevMeta['bbox'])) {
             // Stessa area e stessa scala usate al download della ripresa
             // precedente (vedi CaptureFetcher), così il livello di metadati
             // interrogato è lo stesso e il confronto delle date è affidabile.
             try {
                 $mpp = Capture::resolveMpp([
                     'meta_json' => json_encode(['bbox' => $prevMeta['bbox']]),
-                    'width' => $prevCapture['width'], 'height' => $prevCapture['height'],
+                    'width' => $prevMeta['width'] ?? null, 'height' => $prevMeta['height'] ?? null,
                 ]);
                 $area = $prevMeta['fetch_aabb'] ?? $prevMeta['bbox'];
                 $current = EsriImageryMetadata::query($area, (float) ($mpp['mpp_x'] ?? 0));
@@ -174,7 +202,7 @@ final class ScheduleRunner
         }
         $newCaptureId = $result['capture_id'];
 
-        if ($prevCaptureId === null) {
+        if (!$prevCapture && !$prevMeta) {
             $this->log('  Prima ripresa della pianificazione: nessun confronto da fare, diventa la base.');
             self::keep($id, $studyId, $newCaptureId, 'Prima ripresa pianificata scaricata.');
             return;
@@ -187,7 +215,29 @@ final class ScheduleRunner
             self::keep($id, $studyId, $newCaptureId, ($newInfo ? $newInfo . '. ' : '') . 'Nuova ripresa pianificata scaricata (la precedente non è più disponibile per il confronto).');
             return;
         }
+        // Una novità certa si registra subito, con il suo alert: il confronto e
+        // il rilevamento durano minuti, e se il processo si interrompeva a metà
+        // la ripresa restava senza alert e il giro dopo la riscaricava.
+        // L'avviso su Telegram aspetta che il testo sia completo.
+        $alertId = $knownChange ? self::keep($id, $studyId, $newCaptureId, $newInfo . '.', hold: true) : null;
+        try {
+            $this->compareWithPrevious($sched, $prevCapture, $newCaptureId, $result['relative_path'], $alertId, $newInfo);
+        } finally {
+            if ($alertId !== null) {
+                Alert::release($alertId);
+            }
+        }
+    }
 
+    /**
+     * Confronta la ripresa nuova con la precedente. Con $alertId (novità certa,
+     * già registrata) ne completa il testo; senza, decide se la ripresa è nuova
+     * davvero o un duplicato da scartare.
+     */
+    private function compareWithPrevious(array $sched, array $prevCapture, int $newCaptureId, string $newPath, ?int $alertId, ?string $newInfo): void
+    {
+        $id = (int) $sched['id'];
+        $studyId = (int) $sched['study_id'];
         // ---- Confronto con la precedente ----
         try {
             // Stessa scelta del confronto dalla pagina: sotto 1,5 m/pixel lo
@@ -198,7 +248,7 @@ final class ScheduleRunner
             $context = $newCapture ? ComparisonRunner::pairContext($prevCapture, $newCapture) : [];
             $cmp = (new PythonServiceClient())->post('/analysis/compare', $context + [
                 'capture_a_path' => $prevCapture['relative_path'],
-                'capture_b_path' => $result['relative_path'],
+                'capture_b_path' => $newPath,
                 'align' => true,
                 'diff_method' => ComparisonRunner::resolveDiffMethod('auto', $prevMpp,
                     max($context['res_a_m'] ?? 0.0, $context['res_b_m'] ?? 0.0) ?: null),
@@ -208,7 +258,7 @@ final class ScheduleRunner
                 // Allineamento dalle coordinate, come dalla pagina (vedi
                 // ComparisonRunner::geoControlPoints).
                 'geo_points' => $newCapture ? (ComparisonRunner::geoControlPoints($prevCapture, $newCapture) ?? []) : [],
-            ]);
+            ], ComparisonRunner::TIMEOUT);
             $changedRatio = (float) ($cmp['stats']['changed_ratio'] ?? 1.0);
             $indexLine = IndexChange::alertLine($cmp['stats']['indices'] ?? null);
             // /analysis/compare scrive sempre una cartella results/<id>/ con sei
@@ -217,23 +267,28 @@ final class ScheduleRunner
             // referenziati da nulla e nessuno li eliminerebbe mai — si
             // accumulavano a ogni singola esecuzione del cron.
             Comparison::deleteResultFiles(json_encode($cmp['paths'] ?? []));
-        } catch (PythonServiceException $e) {
+        } catch (Throwable $e) {
             // Non sappiamo se sia un duplicato: per prudenza la teniamo (un falso
             // "nuovo" da verificare a mano è preferibile a scartare per errore
             // una ripresa che potrebbe davvero mostrare un cambiamento).
             $this->log('  ERRORE nel confronto con la ripresa precedente: ' . $e->getMessage());
-            self::keep($id, $studyId, $newCaptureId, ($newInfo ? $newInfo . '. ' : 'Nuova ripresa scaricata. ')
-                . 'Confronto automatico con la precedente non riuscito: verificala a mano.', 'confronto fallito: ' . $e->getMessage());
+            $failed = 'Confronto automatico con la precedente non riuscito: verificala a mano.';
+            if ($alertId !== null) {
+                Alert::append($alertId, ' ' . $failed);
+                ScheduledDownload::recordRun($id, 'new', $newCaptureId, 'confronto fallito: ' . $e->getMessage());
+            } else {
+                self::keep($id, $studyId, $newCaptureId, 'Nuova ripresa scaricata. ' . $failed, 'confronto fallito: ' . $e->getMessage());
+            }
             return;
         }
 
-        if ($knownChange) {
+        if ($alertId !== null) {
             // Nuovo passaggio o nuova immagine Esri: è un dato nuovo in ogni
             // caso, si tiene anche se la variazione è minima.
             $this->log(sprintf('  %s. Variazione rilevata %.4f%%: tenuta, genero alert.', $newInfo, $changedRatio * 100));
-            $alertId = self::keep($id, $studyId, $newCaptureId, sprintf('%s. Variazione rilevata rispetto alla ripresa precedente: %.2f%%.', $newInfo, $changedRatio * 100)
+            Alert::append($alertId, sprintf(' Variazione rilevata rispetto alla ripresa precedente: %.2f%%.', $changedRatio * 100)
                 // Data nuova, immagine uguale: può essere cambiata solo la scheda della fonte.
-                . ($source === 'esri' && $changedRatio < (float) $sched['duplicate_threshold'] ? ' L\'immagine però è quasi identica: può essere cambiata solo la data dichiarata da Esri.' : '')
+                . ($sched['source'] === 'esri' && $changedRatio < (float) $sched['duplicate_threshold'] ? ' L\'immagine però è quasi identica: può essere cambiata solo la data dichiarata da Esri.' : '')
                 . ($indexLine ? ' ' . $indexLine : ''));
             $this->addObjects($alertId, $prevCapture, $newCaptureId, $cmp);
             return;
@@ -243,7 +298,7 @@ final class ScheduleRunner
         if ($changedRatio < $threshold) {
             $this->log(sprintf('  Duplicato (variazione %.4f%% < soglia %.4f%%): scarto.', $changedRatio * 100, $threshold * 100));
             Capture::delete($newCaptureId);
-            ScheduledDownload::recordRun($id, 'duplicate', $prevCaptureId);
+            ScheduledDownload::recordRun($id, 'duplicate', (int) $prevCapture['id']);
         } else {
             $this->log(sprintf('  Ripresa diversa (variazione %.4f%% >= soglia %.4f%%): tenuta, genero alert.', $changedRatio * 100, $threshold * 100));
             $alertId = self::keep($id, $studyId, $newCaptureId, sprintf('Nuova ripresa diversa dalla precedente (variazione rilevata: %.2f%%).', $changedRatio * 100));
@@ -256,13 +311,13 @@ final class ScheduleRunner
      * già aggiornata e l'alert non ancora scritto, un riavvio del server in
      * quel momento faceva perdere la novità per sempre.
      */
-    private static function keep(int $id, int $studyId, int $captureId, string $message, ?string $error = null): int
+    private static function keep(int $id, int $studyId, int $captureId, string $message, ?string $error = null, bool $notify = true, bool $hold = false): int
     {
         $db = Database::get();
         $db->exec('BEGIN IMMEDIATE');
         try {
             ScheduledDownload::recordRun($id, 'new', $captureId, $error);
-            $alertId = Alert::create($studyId, $captureId, $id, $message);
+            $alertId = Alert::create($studyId, $captureId, $id, $message, $notify, $hold);
             $db->exec('COMMIT');
             return $alertId;
         } catch (Throwable $e) {

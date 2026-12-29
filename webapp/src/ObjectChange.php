@@ -69,7 +69,7 @@ final class ObjectChange
     private const BORDER = 0.002;
 
     /** Versione delle regole: cambiandola, i confronti salvati si ricalcolano (vedi refresh). */
-    private const RULES = 4;
+    private const RULES = 5;
 
     /** Margine (frazione) entro il bordo dell'altra ripresa perché un oggetto conti come "nell'area comune". */
     private const EDGE_MARGIN = 0.01;
@@ -85,9 +85,10 @@ final class ObjectChange
      *        coordinate (vedi imagesAligned): posizioni meno precise
      * @param array|null $zone vertici in frazioni di A: si contano solo gli
      *        oggetti che vi stanno dentro (in almeno una delle due riprese)
+     * @param bool $doubtful $bToA viene da un allineamento incerto delle immagini
      * @return array{available:bool, reason?:string, confidence?:float, counts?:array, objects?:array, notes?:array, positions?:string}
      */
-    public static function compare(array $captureA, array $captureB, array $detA, array $detB, ?array $bToA = null, bool $refined = true, ?array $zone = null): array
+    public static function compare(array $captureA, array $captureB, array $detA, array $detB, ?array $bToA = null, bool $refined = true, ?array $zone = null, bool $doubtful = false): array
     {
         $geoA = Capture::resolveGeoRef($captureA);
         $geoB = Capture::resolveGeoRef($captureB);
@@ -118,7 +119,9 @@ final class ObjectChange
         if ((bool) ($detA['small_objects'] ?? false) !== (bool) ($detB['small_objects'] ?? false)) {
             $notes[] = 'Rilevamenti eseguiti con impostazioni diverse ("oggetti piccoli" solo su una delle due riprese): gli oggetti piccoli possono risultare comparsi o spariti per questo.';
         }
-        if (!$aligned) {
+        if ($bToA && $doubtful) {
+            $notes[] = 'Le due immagini si somigliano troppo poco perché l\'allineamento sia sicuro: se è sbagliato, oggetti rimasti al loro posto risultano spariti e ricomparsi. Controlla a vista che strade ed edifici coincidano.';
+        } elseif (!$aligned) {
             $notes[] = 'Posizioni dalle sole coordinate (immagini non allineate fra loro): fra fonti diverse possono differire di una decina di metri. Oggetti vicini fra loro, come le auto di un parcheggio, possono risultare rimasti al posto di un altro, o comparsi e spariti senza essersi mossi.';
         }
         // Dettaglio reale peggiore fra le due: decide quanto sono precise posizioni e misure.
@@ -240,19 +243,22 @@ final class ObjectChange
      * L'allineamento di un confronto poggia sulle immagini, e non solo sulle
      * coordinate salvate? Con il metodo "geo" la rifinitura sulle immagini non
      * ha migliorato nulla: o erano già a posto (correlazione alta), o non si
-     * somigliano abbastanza per dirlo.
+     * somigliano abbastanza per dirlo. Un allineamento incerto non conta.
      */
     public static function imagesAligned(array $registration): bool
     {
-        return !empty($registration['b_to_a'])
+        return !empty($registration['b_to_a']) && !Comparison::alignmentDoubtful($registration)
             && (($registration['method'] ?? '') !== 'geo' || (float) ($registration['confidence'] ?? 0) >= self::MIN_GEO_CONFIDENCE);
     }
 
     /** Confronto fra due riprese con gli oggetti verificati e l'impronta per refresh. */
     public static function forCaptures(array $captureA, array $captureB, array $detA, array $detB, array $registration, ?array $zone = null): array
     {
+        // Incerto dalle immagini: se le coordinate ci sono, valgono quelle.
+        $doubtful = Comparison::alignmentDoubtful($registration);
+        $bToA = $doubtful && Capture::resolveGeoRef($captureA) && Capture::resolveGeoRef($captureB) ? null : ($registration['b_to_a'] ?? null);
         $r = self::compare($captureA, $captureB, VerifiedObjects::forCapture($captureA, $detA), VerifiedObjects::forCapture($captureB, $detB),
-            $registration['b_to_a'] ?? null, self::imagesAligned($registration), $zone);
+            $bToA, self::imagesAligned($registration), $zone, $doubtful);
         return $r + ['stamp' => self::stamp((int) $captureA['id'], (int) $captureB['id'])];
     }
 

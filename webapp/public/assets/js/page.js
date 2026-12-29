@@ -13,19 +13,6 @@ const PAGE = (() => {
   const area = (m2) => (m2 >= 1e6 ? num(m2 / 1e6, 2) + ' km²' : m2 >= 10000 ? num(m2 / 10000, 1) + ' ha' : num(m2) + ' m²');
   const units = (u) => num(Math.ceil(u)) + ' unità Copernicus';
 
-  async function api(url, body, method) {
-    let res;
-    try {
-      res = await fetch(url, body ? { method: method || 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) } : undefined);
-    } catch (e) {
-      throw new Error('il server non risponde. Controlla la connessione e riprova.'); // il browser lo direbbe in inglese
-    }
-    let data;
-    try { data = await res.json(); } catch (e) { throw new Error('risposta non valida dal server (HTTP ' + res.status + ')'); }
-    if (!res.ok) throw Object.assign(new Error(data.error || 'Errore ' + res.status), { status: res.status });
-    return data;
-  }
-
   /** Tabella da righe di celle: testo o nodo. */
   function table(head, rows) {
     const t = node('table'), tr = node('tr');
@@ -114,5 +101,5 @@ const PAGE = (() => {
   }
   const bounds = (b) => [[b[1], b[0]], [b[3], b[2]]];
 
-  return { node, it, when, num, area, units, api, table, fillTable, button, busy, latest, onWidth, map, bounds };
+  return { node, it, when, num, area, units, api: apiRequest, table, fillTable, button, busy, latest, onWidth, map, bounds };
 })();

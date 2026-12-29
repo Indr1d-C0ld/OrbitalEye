@@ -26,7 +26,7 @@ try {
         'capture_a_path' => $captureA['relative_path'],
         'capture_b_path' => $captureB['relative_path'],
         'control_points' => array_values($points),
-    ]);
+    ], ComparisonRunner::TIMEOUT);
 } catch (PythonServiceException $e) {
     respond_json(['error' => $e->getMessage()], 502);
 }

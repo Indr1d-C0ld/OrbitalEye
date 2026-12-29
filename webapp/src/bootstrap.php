@@ -18,10 +18,14 @@ spl_autoload_register(function (string $class) {
 });
 
 // Sessione solo per le richieste web: cron, lavori in background e test non ne
-// hanno bisogno.
+// hanno bisogno, e un'app si presenta con il suo gettone (vedi ApiToken).
 if (PHP_SAPI !== 'cli') {
-    Auth::startSession();
-    Security::csrfToken();
+    if (Auth::useToken()) {
+        $_SESSION = [];
+    } else {
+        Auth::startSession();
+        Security::csrfToken();
+    }
     Security::sendHeaders();
 } else {
     $_SESSION = [];
@@ -46,11 +50,28 @@ function json_body(): array
     return is_array($data) ? $data : [];
 }
 
-function respond_json(array $data, int $status = 200): void
+/**
+ * Il corpo si prepara prima di mandare lo stato: un testo non UTF-8 o un numero
+ * non finito lo lasciavano vuoto con un 200, e un solo titolo rovinato rendeva
+ * illeggibile un intero elenco.
+ */
+function json_text(array $data): string
 {
+    return json_encode($data, JSON_INVALID_UTF8_SUBSTITUTE | JSON_THROW_ON_ERROR);
+}
+
+function respond_json(array $data, int $status = 200): never
+{
+    try {
+        $text = json_text($data);
+    } catch (JsonException $e) {
+        error_log('OrbitalEye: risposta non codificabile in ' . ($_SERVER['SCRIPT_NAME'] ?? '?') . ': ' . $e->getMessage());
+        $text = '{"error":"Il server non riesce a scrivere la risposta: i dati contengono un valore non valido."}';
+        $status = 500;
+    }
     http_response_code($status);
     header('Content-Type: application/json');
-    echo json_encode($data);
+    echo $text;
     exit;
 }
 

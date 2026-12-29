@@ -37,26 +37,51 @@ final class Auth
         return password_verify($password, $user['password_hash']);
     }
 
+    /** La richiesta porta il gettone di un'app (vedi ApiToken)? Allora niente cookie, sessione o CSRF. */
+    private static ?string $token = null;
+
+    /**
+     * Da bootstrap.php, prima di aprire la sessione. Con un gettone la sessione
+     * non si apre affatto, neanche se il gettone non vale: chi ne presentasse uno
+     * inventato insieme al cookie salterebbe altrimenti il controllo CSRF.
+     */
+    public static function useToken(): bool
+    {
+        self::$token = ApiToken::fromRequest();
+        return self::$token !== null;
+    }
+
     /**
      * Accesso: verifica le credenziali e apre la sessione. False se sono
      * sbagliate o se la rete deve aspettare (vedi LoginGuard).
      */
     public static function attempt(string $username, string $password): bool
     {
-        $network = Security::clientNetwork();
-        $attempt = LoginGuard::begin($network);
-        if ($attempt === null) {
+        $user = self::credentials($username, $password);
+        if (!$user) {
             return false;
+        }
+        self::open($user);
+        KnownBrowser::remember($user);
+        return true;
+    }
+
+    /** Verifica le credenziali con il freno ai tentativi: l'utente, o null. */
+    public static function credentials(string $username, string $password): ?array
+    {
+        $network = Security::clientNetwork();
+        $attempt = LoginGuard::begin(LoginGuard::source());
+        if ($attempt === null) {
+            return null;
         }
         if (!self::verify($username, $password)) {
             // Nel log di Apache, per chi vuole collegarci fail2ban. Senza il
             // nome digitato: a volte è la password, scritta nel campo sbagliato.
             error_log("OrbitalEye: accesso rifiutato da $network");
-            return false;
+            return null;
         }
-        LoginGuard::succeeded($attempt);
-        self::open(self::userByName($username));
-        return true;
+        LoginGuard::succeeded($attempt, $network);
+        return self::userByName($username);
     }
 
     private static function userByName(string $username): array
@@ -85,13 +110,22 @@ final class Auth
      *    qui l'id di una sessione di un'altra, con un suo "user_id", per
      *    entrare senza password.
      */
-    private static function fingerprint(array $user): string
+    public static function fingerprint(array $user): string
     {
         return hash_hmac('sha256', $user['id'] . '|' . $user['password_hash'], 'orbitaleye-session');
     }
 
     public static function check(): bool
     {
+        if (self::$token !== null) {
+            $device = ApiToken::authenticate(self::$token, Security::clientNetwork());
+            if (!$device) {
+                return false;
+            }
+            // Solo in memoria, per chi legge chi sta operando (vedi Custody::actor).
+            $_SESSION = ['user_id' => $device['user_id'], 'username' => $device['username'] . ' (app, ' . $device['device'] . ')', 'oe_device' => $device['id']];
+            return true;
+        }
         if (!isset($_SESSION['user_id'], $_SESSION['oe_auth']) || !is_string($_SESSION['oe_auth'])) {
             return false;
         }
@@ -154,6 +188,9 @@ final class Auth
      * con un salvataggio fallito senza che nulla lo segnali. */
     private static function wantsJson(): bool
     {
+        if (self::$token !== null) {
+            return true;
+        }
         if (str_contains($_SERVER['REQUEST_URI'] ?? '', '/api/')) {
             return true;
         }
@@ -164,7 +201,10 @@ final class Auth
     public static function requireLogin(): void
     {
         if (self::check()) {
-            Security::requireCsrf(self::wantsJson());
+            // Un gettone non lo manda il browser da solo: nessuna richiesta da forgiare.
+            if (self::$token === null) {
+                Security::requireCsrf(self::wantsJson());
+            }
             // Da qui la sessione serve solo in lettura: rilasciarla subito evita
             // che un'operazione lunga (download, confronto) blocchi tutte le
             // altre pagine della stessa sessione.
@@ -175,7 +215,7 @@ final class Auth
         if (self::wantsJson()) {
             respond_json([
                 'error' => $hasUser
-                    ? 'Sessione scaduta: ricarica la pagina e accedi di nuovo.'
+                    ? (self::$token !== null ? 'Dispositivo non più collegato: accedi di nuovo.' : 'Sessione scaduta: ricarica la pagina e accedi di nuovo.')
                     : 'Applicazione non ancora configurata.',
                 'auth_required' => true,
             ], 401);
@@ -198,7 +238,9 @@ final class Auth
         }
         $stmt = $db->prepare('SELECT * FROM users WHERE id = :id');
         $stmt->execute([':id' => $userId]);
-        self::open($stmt->fetch());
+        $user = $stmt->fetch();
+        self::open($user);
+        KnownBrowser::remember($user);
         session_write_close();
     }
 }

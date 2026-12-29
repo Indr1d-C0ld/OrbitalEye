@@ -65,6 +65,19 @@ final class Comparison
         return (int) Database::get()->lastInsertId();
     }
 
+    /**
+     * L'allineamento viene dalle sole immagini ed è incerto? Il motore segna i
+     * casi che riconosce ("doubtful"); gli altri sbagliati, nelle prove su
+     * ortofoto di anni diversi, avevano tutti una confidenza sotto 0,35 (come
+     * però anche alcuni giusti). Vale anche per i confronti già salvati.
+     * La stessa regola è in study.js (alignTile).
+     */
+    public static function alignmentDoubtful(array $registration): bool
+    {
+        return !empty($registration['doubtful'])
+            || (in_array($registration['method'] ?? '', ['orb', 'orb+ecc'], true) && (float) ($registration['confidence'] ?? 0) < 0.35);
+    }
+
     public static function saveToLibrary(int $id, bool $saved = true, ?string $title = null): void
     {
         if ($title !== null) {
@@ -99,17 +112,18 @@ final class Comparison
 
     public static function delete(int $id): void
     {
+        // Prima la riga, poi i file (vedi Capture::delete).
         $comparison = self::find($id);
+        $stmt = Database::get()->prepare('DELETE FROM comparisons WHERE id = :id');
+        $stmt->execute([':id' => $id]);
         if ($comparison) {
             self::deleteResultFiles($comparison['result_paths_json']);
         }
-        $stmt = Database::get()->prepare('DELETE FROM comparisons WHERE id = :id');
-        $stmt->execute([':id' => $id]);
     }
 
     /** Rimuove dal disco gli output di analisi (overlay, heatmap, maschera,
-     * immagine allineata) associati a un confronto. Va chiamata prima di
-     * eliminare la riga, anche quando l'eliminazione del confronto avviene
+     * immagine allineata) associati a un confronto. Va chiamata dopo aver
+     * eliminato la riga, anche quando l'eliminazione del confronto avviene
      * in cascata insieme a una delle sue riprese (vedi Capture::delete). */
     public static function deleteResultFiles(?string $resultPathsJson): void
     {

@@ -2,6 +2,7 @@
 nuvole. Ogni caso confronta una scena con sé stessa, quindi deve dare quasi
 zero, e verifica che un oggetto comparso davvero resti visibile."""
 import unittest
+from unittest import mock
 
 import numpy as np
 
@@ -13,7 +14,9 @@ from app.config import settings
 from app.core import clouds
 from app.core.diff import MIN_AUTO_THRESHOLD, apply_threshold, clean_mask, compute_diff, effective_threshold
 from app.core.sentinelhub_client import _EVALSCRIPT_RED_NIR
-from app.routers.analysis import CompareRequest, compare
+from app.routers import analysis
+from app.routers.analysis import CompareRequest, ControlPoint, SpectralViewRequest, compare, spectral_view
+from .test_registration import grid, terrain
 
 
 def scene(seed=1, size=400):
@@ -94,6 +97,86 @@ class NodataTest(unittest.TestCase):
             self.assertEqual(ratio(a, b, method, valid=valid)[0], 0.0, method)
 
 
+def store(**images):
+    for name, img in images.items():
+        cv2.imwrite(str(settings.raw_dir / f"{name}.png"), img)
+
+
+def geo(w, h, to_b):
+    return [ControlPoint(ax=ax, ay=ay, bx=bx, by=by) for ax, ay, bx, by in grid(w, h, to_b)]
+
+
+class SameSceneTest(unittest.TestCase):
+    """Il confronto intero di una scena con sé stessa, inquadrata in altro modo."""
+
+    def changed(self, **kw):
+        r = compare(CompareRequest(capture_a_path="raw/sa.png", capture_b_path="raw/sb.png", mpp_x=2, mpp_y=2, **kw))
+        return r["stats"]["changed_ratio"], r
+
+    def test_inquadratura_spostata_senza_coordinate(self):
+        big = terrain(1100, 1200)
+        store(sa=big[100:900, 100:1000], sb=big[250:1050, 300:1200])
+        ratio_, r = self.changed()
+        self.assertLess(ratio_, 0.01)
+        self.assertFalse(r["registration"]["doubtful"])
+
+    def test_b_molto_piu_larga(self):
+        big = terrain(1200, 1600)
+        store(sa=big[400:700, 600:1000], sb=big)
+        self.assertLess(self.changed(geo_points=geo(400, 300, lambda x, y: (x + 600, y + 400)))[0], 0.01)
+
+    def test_sedici_bit_con_la_stessa_scala(self):
+        # Dati a 12 bit; in B un solo riflesso supera 4095.
+        a = np.minimum(terrain(300, 300).astype(np.uint16) * 16, 4000)
+        b = a.copy()
+        b[150, 150] = 4200
+        store(sa=a, sb=b)
+        for method in ("ssim", "absdiff"):
+            self.assertLess(self.changed(align=False, diff_method=method)[0], 0.01, method)
+
+
+class CompareSlotsTest(unittest.TestCase):
+    def setUp(self):
+        store(sa=scene(size=120), sb=scene(size=120))
+        self.req = CompareRequest(capture_a_path="raw/sa.png", capture_b_path="raw/sb.png", align=False)
+
+    def test_troppi_confronti_insieme(self):
+        taken = [analysis._compare_slots.acquire(blocking=False) for _ in range(analysis.MAX_COMPARES)]
+        try:
+            self.assertTrue(all(taken))
+            with mock.patch.object(analysis, "COMPARE_WAIT_S", 0.05), self.assertRaises(HTTPException) as ctx:
+                compare(self.req)
+            self.assertEqual(ctx.exception.status_code, 503)
+        finally:
+            for _ in filter(None, taken):
+                analysis._compare_slots.release()
+
+    def test_il_posto_si_libera_anche_dopo_un_errore(self):
+        bad = self.req.model_copy(update={"capture_a_path": "raw/assente.png"})
+        with mock.patch.object(analysis, "COMPARE_WAIT_S", 0.05):
+            for _ in range(analysis.MAX_COMPARES + 1):
+                with self.assertRaises(HTTPException) as ctx:
+                    compare(bad)
+                self.assertEqual(ctx.exception.status_code, 404)
+            self.assertIn("stats", compare(self.req))
+
+
+class SpectralNodataTest(unittest.TestCase):
+    def test_zone_senza_dati_trasparenti(self):
+        nir = np.zeros((80, 80, 4), np.uint8)
+        nir[20:] = (128, 97, 10, 255)
+        tc = np.zeros((80, 80, 4), np.uint8)
+        tc[:, 20:] = (20, 40, 20, 255)
+        store(vn=nir, vt=tc, vs=nir, pn=nir[:, :, :3], pt=tc[:, :, :3])
+        for mode in ("ndvi", "ndwi", "false_color_ir", "nbr"):
+            r = spectral_view(SpectralViewRequest(true_color_path="raw/vt.png", nir_red_path="raw/vn.png", swir_path="raw/vs.png", mode=mode))
+            out = cv2.imread(str(settings.storage_root / r["relative_path"]), cv2.IMREAD_UNCHANGED)
+            self.assertEqual([int(out[y, x, 3]) for y, x in ((10, 50), (50, 10), (50, 50))], [0, 0, 255], mode)
+        # Senza trasparenza nei file la vista resta com'era.
+        r = spectral_view(SpectralViewRequest(true_color_path="raw/pt.png", nir_red_path="raw/pn.png", mode="ndvi"))
+        self.assertEqual(cv2.imread(str(settings.storage_root / r["relative_path"]), cv2.IMREAD_UNCHANGED).shape[2], 3)
+
+
 class CloudTest(unittest.TestCase):
     """Il confronto intero, dai file, come lo chiama il webapp."""
 
@@ -159,6 +242,22 @@ class CloudTest(unittest.TestCase):
         clear = clouds.clear_mask(settings.raw_dir / "b_nir.png", 10.0)
         self.assertEqual(clear[120, 120 + 66], 0)   # 62 px di nuvola + 6 di margine
         self.assertEqual(clear[120, 120 + 72], 255)
+
+    def test_margine_con_la_scala_di_b(self):
+        # A a 2 m per pixel, B a 10: il margine di 60 m sono 6 pixel di B, non 30.
+        cv2.imwrite(str(settings.raw_dir / "fine.png"), cv2.resize(self.a, (2000, 2000), interpolation=cv2.INTER_CUBIC))
+        seen = []
+        real = clouds.clear_mask
+
+        def spy(path, mpp=None):
+            seen.append(mpp)
+            return real(path, mpp)
+
+        for kw in ({"geo_points": geo(2000, 2000, lambda x, y: (x / 5, y / 5))}, {"align": False}):
+            with mock.patch.object(clouds, "clear_mask", spy):
+                compare(CompareRequest(capture_a_path="raw/fine.png", capture_b_path="raw/b.png", mpp_x=2, mpp_y=2,
+                                       cloud_b_path="raw/b_nir.png", diff_method="robust", **kw))
+            self.assertAlmostEqual(seen.pop(), 10.0, delta=0.1)
 
     def test_evalscript_chiede_le_stesse_classi_del_catalogo(self):
         self.assertIn('"SCL"', _EVALSCRIPT_RED_NIR)

@@ -164,7 +164,7 @@ require __DIR__ . '/partials/nav.php';
     <span class="grip">⠿</span> Anteprima
   </div>
   <div class="floating-preview-body">
-    <img id="an-floating-preview-img" alt="Copia di lavoro" title="Torna all'anteprima completa">
+    <img id="an-floating-preview-img" alt="Torna all'immagine" title="Torna all'anteprima completa" role="button" tabindex="0">
   </div>
 </div>
 
@@ -172,47 +172,47 @@ require __DIR__ . '/partials/nav.php';
   <h2>Sovrapposizione immagine <span class="info-tip" tabindex="0" data-tip="Carica una tua immagine (una mappa, un diagramma, un'altra foto) e sovrapponila alla copia di lavoro per confrontarla visivamente con la ripresa satellitare: resta solo nel browser finché non premi 'Salva come nuova ripresa', che la incorpora definitivamente nel file salvato.">?</span></h2>
   <div class="hint" style="margin-bottom:10px;">Caricando un'immagine si passa automaticamente a modalità <strong>🖼 Sovrapponi</strong> (pulsante in alto, sopra l'anteprima): lì agisci <strong>direttamente sull'immagine</strong> — trascina il corpo per spostarla, gli angoli (cerchi) per ridimensionarla, i quadratini a metà lato per inclinarla (skew), il cerchietto in alto per ruotarla, il cerchietto sulla guida in basso per l'opacità. Gli slider qui sotto restano per il controllo fine, sempre sincronizzati con le maniglie.</div>
   <div class="tag-row" style="margin-bottom:10px; align-items:center;">
-    <input type="file" id="an-overlay-file" accept="image/png,image/jpeg,image/webp" style="max-width:260px;">
+    <input type="file" id="an-overlay-file" aria-label="Immagine da sovrapporre" accept="image/png,image/jpeg,image/webp" style="max-width:260px;">
     <button type="button" class="btn btn-sm" id="an-overlay-remove-btn">🗑 Rimuovi sovrapposizione</button>
     <button type="button" class="btn btn-sm" id="an-overlay-reset-btn">↺ Reset trasformazioni</button>
   </div>
   <div class="grid grid-2">
     <div>
       <div class="field">
-        <label>Scala <span class="val" id="an-val-overlay-scale" style="margin-left:auto;">100%</span></label>
+        <label for="an-overlay-scale">Scala <span class="val" id="an-val-overlay-scale" style="margin-left:auto;">100%</span></label>
         <input type="range" id="an-overlay-scale" min="10" max="300" value="100">
       </div>
       <div class="field">
-        <label>Rotazione <span class="info-tip" tabindex="0" data-tip="Ruota l'immagine sovrapposta attorno al proprio centro.">?</span><span class="val" id="an-val-overlay-rotation" style="margin-left:auto;">0°</span></label>
+        <label for="an-overlay-rotation">Rotazione <span class="info-tip" tabindex="0" data-tip="Ruota l'immagine sovrapposta attorno al proprio centro.">?</span><span class="val" id="an-val-overlay-rotation" style="margin-left:auto;">0°</span></label>
         <input type="range" id="an-overlay-rotation" min="-180" max="180" value="0">
       </div>
     </div>
     <div>
       <div class="field">
-        <label>Inclinazione orizzontale <span class="info-tip" tabindex="0" data-tip="Inclina (shear) l'immagine sovrapposta lungo l'asse orizzontale: utile per correggere una prospettiva leggermente obliqua rispetto alla ripresa satellitare.">?</span><span class="val" id="an-val-overlay-skewx" style="margin-left:auto;">0°</span></label>
+        <label for="an-overlay-skewx">Inclinazione orizzontale <span class="info-tip" tabindex="0" data-tip="Inclina (shear) l'immagine sovrapposta lungo l'asse orizzontale: utile per correggere una prospettiva leggermente obliqua rispetto alla ripresa satellitare.">?</span><span class="val" id="an-val-overlay-skewx" style="margin-left:auto;">0°</span></label>
         <input type="range" id="an-overlay-skewx" min="-45" max="45" value="0">
       </div>
       <div class="field">
-        <label>Inclinazione verticale <span class="val" id="an-val-overlay-skewy" style="margin-left:auto;">0°</span></label>
+        <label for="an-overlay-skewy">Inclinazione verticale <span class="val" id="an-val-overlay-skewy" style="margin-left:auto;">0°</span></label>
         <input type="range" id="an-overlay-skewy" min="-45" max="45" value="0">
       </div>
       <div class="field">
-        <label>Opacità <span class="val" id="an-val-overlay-opacity" style="margin-left:auto;">70%</span></label>
+        <label for="an-overlay-opacity">Opacità <span class="val" id="an-val-overlay-opacity" style="margin-left:auto;">70%</span></label>
         <input type="range" id="an-overlay-opacity" min="0" max="100" value="70">
       </div>
     </div>
   </div>
   <div class="checkbox-row field" style="margin-top:10px;">
     <input type="checkbox" id="an-overlay-chromakey-enabled">
-    <label style="margin:0;">Trasparenza per colore (chroma key) <span class="info-tip" tabindex="0" data-tip="Rende trasparente il colore scelto sull'immagine sovrapposta (es. lo sfondo bianco di una mappa/diagramma), per vedere solo i tratti utili sopra la ripresa satellitare. La tolleranza allarga la gamma di colori simili resi trasparenti, con una sfumatura ai bordi per evitare un contorno netto e frastagliato.">?</span></label>
+    <label for="an-overlay-chromakey-enabled" style="margin:0;">Trasparenza per colore (chroma key) <span class="info-tip" tabindex="0" data-tip="Rende trasparente il colore scelto sull'immagine sovrapposta (es. lo sfondo bianco di una mappa/diagramma), per vedere solo i tratti utili sopra la ripresa satellitare. La tolleranza allarga la gamma di colori simili resi trasparenti, con una sfumatura ai bordi per evitare un contorno netto e frastagliato.">?</span></label>
   </div>
   <div class="grid grid-2" id="an-overlay-chromakey-fields" style="display:none;">
     <div class="field">
-      <label>Colore da rendere trasparente</label>
+      <label for="an-overlay-chromakey-color">Colore da rendere trasparente</label>
       <input type="color" id="an-overlay-chromakey-color" value="#ffffff">
     </div>
     <div class="field">
-      <label>Tolleranza <span class="val" id="an-val-overlay-chromakey-tolerance" style="margin-left:auto;">20</span></label>
+      <label for="an-overlay-chromakey-tolerance">Tolleranza <span class="val" id="an-val-overlay-chromakey-tolerance" style="margin-left:auto;">20</span></label>
       <input type="range" id="an-overlay-chromakey-tolerance" min="0" max="100" value="20">
     </div>
   </div>
@@ -224,36 +224,36 @@ require __DIR__ . '/partials/nav.php';
   <div class="grid grid-2">
     <div>
       <div class="field">
-        <label>Luminosità <span class="info-tip" tabindex="0" data-tip="Schiarisce o scurisce l'intera immagine in modo uniforme. Utile su riprese sovra/sotto-esposte per far emergere dettagli in ombra o troppo chiari.">?</span><span class="val" id="an-val-brightness" style="margin-left:auto;">100%</span></label>
+        <label for="an-brightness">Luminosità <span class="info-tip" tabindex="0" data-tip="Schiarisce o scurisce l'intera immagine in modo uniforme. Utile su riprese sovra/sotto-esposte per far emergere dettagli in ombra o troppo chiari.">?</span><span class="val" id="an-val-brightness" style="margin-left:auto;">100%</span></label>
         <input type="range" id="an-brightness" min="30" max="250" value="100">
       </div>
       <div class="field">
-        <label>Contrasto <span class="info-tip" tabindex="0" data-tip="Accentua o riduce la differenza tra zone chiare e scure. Utile per far risaltare strutture su sfondi poco differenziati (es. terreno uniforme, foschia).">?</span><span class="val" id="an-val-contrast" style="margin-left:auto;">100%</span></label>
+        <label for="an-contrast">Contrasto <span class="info-tip" tabindex="0" data-tip="Accentua o riduce la differenza tra zone chiare e scure. Utile per far risaltare strutture su sfondi poco differenziati (es. terreno uniforme, foschia).">?</span><span class="val" id="an-val-contrast" style="margin-left:auto;">100%</span></label>
         <input type="range" id="an-contrast" min="30" max="250" value="100">
       </div>
     </div>
     <div>
       <div class="field">
-        <label>Saturazione <span class="info-tip" tabindex="0" data-tip="A 0% desatura fino al bianco e nero completo: aiuta a concentrarsi su bordi/texture/ombre (i dettagli strutturali) invece che sul colore. Sopra 100% accentua l'intensità dei colori.">?</span><span class="val" id="an-val-saturate" style="margin-left:auto;">100%</span></label>
+        <label for="an-saturate">Saturazione <span class="info-tip" tabindex="0" data-tip="A 0% desatura fino al bianco e nero completo: aiuta a concentrarsi su bordi/texture/ombre (i dettagli strutturali) invece che sul colore. Sopra 100% accentua l'intensità dei colori.">?</span><span class="val" id="an-val-saturate" style="margin-left:auto;">100%</span></label>
         <input type="range" id="an-saturate" min="0" max="200" value="100">
       </div>
       <div class="field">
-        <label>Nitidezza <span class="info-tip" tabindex="0" data-tip="Accentua i bordi e i dettagli fini. Utile per rendere più leggibili i contorni di strutture in riprese leggermente sfocate. Valori alti possono introdurre aloni artificiali.">?</span><span class="val" id="an-val-sharpen" style="margin-left:auto;">0</span></label>
+        <label for="an-sharpen">Nitidezza <span class="info-tip" tabindex="0" data-tip="Accentua i bordi e i dettagli fini. Utile per rendere più leggibili i contorni di strutture in riprese leggermente sfocate. Valori alti possono introdurre aloni artificiali.">?</span><span class="val" id="an-val-sharpen" style="margin-left:auto;">0</span></label>
         <input type="range" id="an-sharpen" min="0" max="100" value="0">
       </div>
       <div class="field">
-        <label>Gamma <span class="info-tip" tabindex="0" data-tip="Schiarisce o scurisce l'immagine in modo non lineare. Valori sopra 1 schiariscono le zone scure, valori sotto 1 le scuriscono ulteriormente. Utile su riprese sovra/sotto-esposte.">?</span><span class="val" id="an-val-gamma" style="margin-left:auto;">1.0</span></label>
+        <label for="an-gamma">Gamma <span class="info-tip" tabindex="0" data-tip="Schiarisce o scurisce l'immagine in modo non lineare. Valori sopra 1 schiariscono le zone scure, valori sotto 1 le scuriscono ulteriormente. Utile su riprese sovra/sotto-esposte.">?</span><span class="val" id="an-val-gamma" style="margin-left:auto;">1.0</span></label>
         <input type="range" id="an-gamma" min="0.2" max="3" step="0.1" value="1.0">
       </div>
     </div>
   </div>
   <div class="checkbox-row field" style="margin-top:6px;">
     <input type="checkbox" id="an-include-overlay-layer">
-    <label style="margin:0;">Includi annotazioni/misurazioni/scala <span class="info-tip" tabindex="0" data-tip="Incorpora nei pixel il livello con annotazioni, misurazioni ed eventuale barra di scala (quello che vedi ora sulla copia di lavoro), così viaggia insieme all'immagine anche fuori dallo strumento (salvataggio, Telegram, X). Sempre disattivato di default: una scelta esplicita, mai automatica — non include mai le maniglie di modifica.">?</span></label>
+    <label for="an-include-overlay-layer" style="margin:0;">Includi annotazioni/misurazioni/scala <span class="info-tip" tabindex="0" data-tip="Incorpora nei pixel il livello con annotazioni, misurazioni ed eventuale barra di scala (quello che vedi ora sulla copia di lavoro), così viaggia insieme all'immagine anche fuori dallo strumento (salvataggio, Telegram, X). Sempre disattivato di default: una scelta esplicita, mai automatica — non include mai le maniglie di modifica.">?</span></label>
   </div>
   <div class="tag-row" style="margin-top:6px; align-items:center;">
     <button type="button" class="btn btn-sm" id="an-reset-btn">↺ Reset regolazioni</button>
-    <input type="text" id="an-save-label" placeholder="Etichetta (opzionale)" style="flex:1; min-width:160px;">
+    <input type="text" id="an-save-label" placeholder="Etichetta (opzionale)" aria-label="Etichetta della nuova ripresa" style="flex:1; min-width:160px;">
     <button type="button" class="btn btn-primary btn-sm" id="an-save-btn" title="Salva la copia di lavoro (con le regolazioni correnti applicate ai pixel) come nuova ripresa permanente in archivio.">💾 Salva come nuova ripresa</button>
   </div>
   <span class="hint" id="an-status"></span>
@@ -263,44 +263,44 @@ require __DIR__ . '/partials/nav.php';
   <h2>Filtri avanzati <span class="info-tip" tabindex="0" data-tip="A differenza delle regolazioni sopra (istantanee, calcolate nel browser), questi filtri richiedono di analizzare l'intera immagine (istogramma, medie canale, ecc.) e vengono elaborati dal servizio di analisi — stesso identico algoritmo usato in 'Migliora' e nei confronti, per risultati coerenti in tutta la piattaforma. Premi Applica per elaborarli; il risultato diventa la nuova base su cui continuano ad agire le regolazioni in tempo reale sopra.">?</span></h2>
   <div class="grid grid-2">
     <div>
-      <div class="checkbox-row field"><input type="checkbox" id="an-wb"><label style="margin:0;">Bilanciamento del bianco <span class="info-tip" tabindex="0" data-tip="Corregge eventuali dominanti di colore (es. dovute a condizioni atmosferiche o al sensore) tramite l'algoritmo gray-world, rendendo i colori dell'immagine più naturali e bilanciati.">?</span></label></div>
-      <div class="checkbox-row field"><input type="checkbox" id="an-denoise"><label style="margin:0;">Riduzione rumore <span class="info-tip" tabindex="0" data-tip="Attenua il rumore fotografico/di compressione, utile per pulire una ripresa rumorosa prima di esportarla o riusarla in un confronto.">?</span></label></div>
+      <div class="checkbox-row field"><input type="checkbox" id="an-wb"><label for="an-wb" style="margin:0;">Bilanciamento del bianco <span class="info-tip" tabindex="0" data-tip="Corregge eventuali dominanti di colore (es. dovute a condizioni atmosferiche o al sensore) tramite l'algoritmo gray-world, rendendo i colori dell'immagine più naturali e bilanciati.">?</span></label></div>
+      <div class="checkbox-row field"><input type="checkbox" id="an-denoise"><label for="an-denoise" style="margin:0;">Riduzione rumore <span class="info-tip" tabindex="0" data-tip="Attenua il rumore fotografico/di compressione, utile per pulire una ripresa rumorosa prima di esportarla o riusarla in un confronto.">?</span></label></div>
       <div class="grid grid-2" style="margin-bottom:4px;">
-        <select id="an-denoise-method">
+        <select id="an-denoise-method" aria-label="Metodo di riduzione del rumore">
           <option value="gaussian">Gaussiano</option>
           <option value="median">Mediano</option>
           <option value="bilateral">Bilaterale</option>
           <option value="nlmeans">Non-local means</option>
         </select>
-        <input type="range" id="an-denoise-strength" min="1" max="10" value="3">
+        <input type="range" id="an-denoise-strength" aria-label="Intensità della riduzione del rumore" min="1" max="10" value="3">
       </div>
       <div class="hint" style="margin-bottom:12px;">Gaussiano: sfocatura morbida generica. Mediano: efficace contro il rumore isolato tipo "sale e pepe". Bilaterale: riduce il rumore preservando meglio i bordi netti. Non-local means: il più efficace, anche il più lento.</div>
-      <div class="checkbox-row field"><input type="checkbox" id="an-hist-eq"><label style="margin:0;">Equalizzazione istogramma <span class="info-tip" tabindex="0" data-tip="Ridistribuisce l'intera gamma tonale dell'immagine per massimizzare il contrasto globale. Alternativa più semplice e uniforme al CLAHE: usa questa se il CLAHE introduce aloni innaturali, il CLAHE se invece serve un miglioramento più localizzato.">?</span></label></div>
+      <div class="checkbox-row field"><input type="checkbox" id="an-hist-eq"><label for="an-hist-eq" style="margin:0;">Equalizzazione istogramma <span class="info-tip" tabindex="0" data-tip="Ridistribuisce l'intera gamma tonale dell'immagine per massimizzare il contrasto globale. Alternativa più semplice e uniforme al CLAHE: usa questa se il CLAHE introduce aloni innaturali, il CLAHE se invece serve un miglioramento più localizzato.">?</span></label></div>
     </div>
     <div>
-      <div class="checkbox-row field"><input type="checkbox" id="an-clahe"><label style="margin:0;">CLAHE (contrasto adattivo) <span class="info-tip" tabindex="0" data-tip="Migliora il contrasto locale dell'immagine in modo adattivo, utile su riprese con foschia o forte variazione di illuminazione tra zone diverse della stessa immagine.">?</span></label></div>
+      <div class="checkbox-row field"><input type="checkbox" id="an-clahe"><label for="an-clahe" style="margin:0;">CLAHE (contrasto adattivo) <span class="info-tip" tabindex="0" data-tip="Migliora il contrasto locale dell'immagine in modo adattivo, utile su riprese con foschia o forte variazione di illuminazione tra zone diverse della stessa immagine.">?</span></label></div>
       <div class="field">
-        <label>Intensità (clip limit) <span class="val" id="an-val-clahe-clip" style="margin-left:auto;">2.0</span></label>
+        <label for="an-clahe-clip">Intensità (clip limit) <span class="val" id="an-val-clahe-clip" style="margin-left:auto;">2.0</span></label>
         <input type="range" id="an-clahe-clip" min="1" max="8" step="0.5" value="2.0">
       </div>
       <div class="field" style="margin-bottom:12px;">
-        <label>Località (dimensione tile) <span class="val" id="an-val-clahe-grid" style="margin-left:auto;">8</span></label>
+        <label for="an-clahe-grid">Località (dimensione tile) <span class="val" id="an-val-clahe-grid" style="margin-left:auto;">8</span></label>
         <input type="range" id="an-clahe-grid" min="2" max="16" step="1" value="8">
       </div>
-      <div class="checkbox-row field"><input type="checkbox" id="an-edge"><label style="margin:0;">Contorni <span class="info-tip" tabindex="0" data-tip="Sostituisce l'immagine con la mappa dei bordi netti (Canny): utile per isolare il profilo di strutture/edifici dal resto della scena.">?</span></label></div>
+      <div class="checkbox-row field"><input type="checkbox" id="an-edge"><label for="an-edge" style="margin:0;">Contorni <span class="info-tip" tabindex="0" data-tip="Sostituisce l'immagine con la mappa dei bordi netti (Canny): utile per isolare il profilo di strutture/edifici dal resto della scena.">?</span></label></div>
       <div class="grid grid-2" style="margin-bottom:12px;">
         <div class="field">
-          <label>Soglia bassa <span class="val" id="an-val-edge-low" style="margin-left:auto;">50</span></label>
+          <label for="an-edge-low">Soglia bassa <span class="val" id="an-val-edge-low" style="margin-left:auto;">50</span></label>
           <input type="range" id="an-edge-low" min="0" max="255" step="5" value="50">
         </div>
         <div class="field">
-          <label>Soglia alta <span class="val" id="an-val-edge-high" style="margin-left:auto;">150</span></label>
+          <label for="an-edge-high">Soglia alta <span class="val" id="an-val-edge-high" style="margin-left:auto;">150</span></label>
           <input type="range" id="an-edge-high" min="0" max="255" step="5" value="150">
         </div>
       </div>
-      <div class="checkbox-row field"><input type="checkbox" id="an-desaturate"><label style="margin:0;">Desaturazione B/N <span class="info-tip" tabindex="0" data-tip="Riduce gradualmente la saturazione del colore verso il bianco e nero. Utile per concentrarsi su bordi/texture/ombre (i cambiamenti strutturali reali) invece che su variazioni di colore dovute a stagione, angolo solare o sensore diverso, che possono distrarre o confondere la lettura.">?</span></label></div>
+      <div class="checkbox-row field"><input type="checkbox" id="an-desaturate"><label for="an-desaturate" style="margin:0;">Desaturazione B/N <span class="info-tip" tabindex="0" data-tip="Riduce gradualmente la saturazione del colore verso il bianco e nero. Utile per concentrarsi su bordi/texture/ombre (i cambiamenti strutturali reali) invece che su variazioni di colore dovute a stagione, angolo solare o sensore diverso, che possono distrarre o confondere la lettura.">?</span></label></div>
       <div class="field">
-        <label>Intensità desaturazione <span class="val" id="an-val-desaturate" style="margin-left:auto;">1.0</span></label>
+        <label for="an-desaturate-amount">Intensità desaturazione <span class="val" id="an-val-desaturate" style="margin-left:auto;">1.0</span></label>
         <input type="range" id="an-desaturate-amount" min="0" max="1" step="0.05" value="1.0">
       </div>
     </div>
@@ -331,7 +331,7 @@ require __DIR__ . '/partials/nav.php';
   <div class="hint" id="an-scale-status" style="margin-bottom:8px;"></div>
   <div class="checkbox-row field">
     <input type="checkbox" id="an-show-scale-bar">
-    <label style="margin:0;">Mostra scala in un angolo <span class="info-tip" tabindex="0" data-tip="Sovrappone alla copia di lavoro una barra graduata (come su una cartina), tarata sulla scala reale di questa ripresa/ritaglio, per farsi subito un'idea delle proporzioni. Solo a video: non viene salvata né condivisa insieme all'immagine.">?</span></label>
+    <label for="an-show-scale-bar" style="margin:0;">Mostra scala in un angolo <span class="info-tip" tabindex="0" data-tip="Sovrappone alla copia di lavoro una barra graduata (come su una cartina), tarata sulla scala reale di questa ripresa/ritaglio, per farsi subito un'idea delle proporzioni. Solo a video: non viene salvata né condivisa insieme all'immagine.">?</span></label>
   </div>
   <div id="an-measurement-list"><div class="hint">Nessuna misurazione. Passa a modalità Misura e trascina sulla copia di lavoro.</div></div>
   <div class="tag-row" style="margin-top:6px;">
@@ -342,11 +342,11 @@ require __DIR__ . '/partials/nav.php';
     <h3>Altezza e ora dalle ombre <span class="info-tip" tabindex="0" data-tip="Tecnica IMINT: altezza ≈ lunghezza dell'ombra × tan(elevazione solare). Servono la data e l'ora di acquisizione (UTC) e la posizione (presa dal centro dell'area). Per Esri l'ora non è nota: se la conosci scrivila, o ricavala dalla direzione di un'ombra, che punta sempre dalla parte opposta al sole; altrimenti l'altezza è un intervallo, calcolato per un passaggio fra le 9:30 e le 14 solari del posto, le ore tipiche dei satelliti ottici. Assume terreno pianeggiante e ombra proiettata su piano orizzontale.">?</span></h3>
     <div class="grid grid-2" style="margin-bottom:8px;">
       <div class="field">
-        <label>Data acquisizione (UTC)</label>
+        <label for="an-shadow-date">Data acquisizione (UTC)</label>
         <input type="date" id="an-shadow-date">
       </div>
       <div class="field">
-        <label>Ora acquisizione (UTC) <span id="an-shadow-elev" class="val" style="margin-left:auto;"></span></label>
+        <label for="an-shadow-time">Ora acquisizione (UTC) <span id="an-shadow-elev" class="val" style="margin-left:auto;"></span></label>
         <input type="time" id="an-shadow-time" title="Lasciala vuota se non la conosci: l'altezza sarà un intervallo">
       </div>
     </div>
@@ -359,17 +359,17 @@ require __DIR__ . '/partials/nav.php';
     <h3>Identifica velivolo dalle misure <span class="info-tip" tabindex="0" data-tip="Misura apertura alare (o diametro del rotore, per un elicottero) e lunghezza con lo strumento Misura, poi scegli qui quale misura è quale: la piattaforma propone i tipi compatibili da una tabella locale di 166 velivoli militari e civili (dimensioni dalle schede tecniche, link alla fonte per ciascuno). La compatibilità tiene conto della risoluzione della ripresa: un tipo compatibile non è un'identificazione, va confermato guardando forma delle ali, motori, impennaggi. Nessuna richiesta esterna.">?</span></h3>
     <div class="grid grid-3" style="margin-bottom:8px;">
       <div class="field">
-        <label>Apertura alare / rotore (m)</label>
+        <label for="an-id-span-sel">Apertura alare / rotore (m)</label>
         <select id="an-id-span-sel"><option value="">— misura —</option></select>
-        <input type="text" inputmode="decimal" id="an-id-span" placeholder="es. 13,1" style="margin-top:4px;">
+        <input type="text" inputmode="decimal" id="an-id-span" aria-label="Apertura alare o rotore, in metri" placeholder="es. 13,1" style="margin-top:4px;">
       </div>
       <div class="field">
-        <label>Lunghezza (m)</label>
+        <label for="an-id-length-sel">Lunghezza (m)</label>
         <select id="an-id-length-sel"><option value="">— misura —</option></select>
-        <input type="text" inputmode="decimal" id="an-id-length" placeholder="es. 19,4" style="margin-top:4px;">
+        <input type="text" inputmode="decimal" id="an-id-length" aria-label="Lunghezza, in metri" placeholder="es. 19,4" style="margin-top:4px;">
       </div>
       <div class="field">
-        <label>Cerca fra</label>
+        <label for="an-id-filter">Cerca fra</label>
         <select id="an-id-filter">
           <option value="ala_fissa">Aerei (ala fissa)</option>
           <option value="elicottero">Elicotteri</option>
@@ -378,7 +378,7 @@ require __DIR__ . '/partials/nav.php';
             <option value="<?= e($cat) ?>">Solo <?= e($cat) ?></option>
           <?php endforeach; ?>
         </select>
-        <select id="an-id-wing" style="margin-top:4px;" title="Forma delle ali, come si vede sulla ripresa: separa tipi con dimensioni simili (un jet e un turboelica di 35 m)">
+        <select id="an-id-wing" aria-label="Forma delle ali" style="margin-top:4px;" title="Forma delle ali, come si vede sulla ripresa: separa tipi con dimensioni simili (un jet e un turboelica di 35 m)">
           <option value="">Ali: qualunque forma</option>
           <?php foreach (AircraftCatalog::wings() as $wg): ?>
             <option value="<?= e($wg) ?>">Ali: <?= e($wg) ?></option>
@@ -396,7 +396,7 @@ require __DIR__ . '/partials/nav.php';
   <h2>🎯 Rilevamento automatico <span class="info-tip" tabindex="0" data-tip="Riconosce aerei, elicotteri, navi, veicoli e altri oggetti con un modello di intelligenza artificiale che gira sul tuo server (YOLO11s-OBB addestrato sul dataset DOTA): nessuna immagine lascia la piattaforma. Funziona su riprese dettagliate (fra circa 0,1 e 1–2 m/pixel, quindi Esri, non Sentinel). Per ogni velivolo misura il riquadro e propone i tipi compatibili. Il modello può sbagliare o mancare oggetti: i risultati sono da verificare. Licenze: modello AGPL-3.0 (Ultralytics), pesi addestrati su DOTA per uso di ricerca non commerciale.">?</span></h2>
   <div class="grid grid-3" style="align-items:end;">
     <div class="field">
-      <label>Confidenza minima <span class="val" id="an-detect-conf-out">0,25</span></label>
+      <label for="an-detect-conf">Confidenza minima <span class="val" id="an-detect-conf-out">0,25</span></label>
       <input type="range" id="an-detect-conf" min="0.1" max="0.9" step="0.05" value="0.25">
     </div>
     <label class="checkbox-row" style="margin:0;" title="Ingrandisce l'immagine 2× prima del rilevamento quando è sopra 0,5 m/pixel: trova meglio caccia e veicoli, ma è fino a 3–4 volte più lento.">
@@ -406,7 +406,7 @@ require __DIR__ . '/partials/nav.php';
       <input type="checkbox" id="an-detect-show" checked> Mostra sulla ripresa
     </label>
     <div class="field">
-      <label>Modello <span class="info-tip" tabindex="0" data-tip="Veloce: il modello di serie. Accurato: un modello più grande che trova gli stessi aerei con meno frammenti e doppioni (sulle riprese di prova 3 in meno su 52), ma impiega circa tre volte il tempo. Va installato a parte: python-service/tools/fetch_detector_model.sh con VARIANT=m.">?</span></label>
+      <label for="an-detect-model">Modello <span class="info-tip" tabindex="0" data-tip="Veloce: il modello di serie. Accurato: un modello più grande che trova gli stessi aerei con meno frammenti e doppioni (sulle riprese di prova 3 in meno su 52), ma impiega circa tre volte il tempo. Va installato a parte: python-service/tools/fetch_detector_model.sh con VARIANT=m.">?</span></label>
       <select id="an-detect-model"><option value="s">Veloce</option><option value="m">Accurato (circa 3× più lento)</option></select>
     </div>
   </div>
@@ -431,7 +431,7 @@ require __DIR__ . '/partials/nav.php';
   <div id="an-crop-result" style="display:none;">
     <div class="checkbox-row field" style="margin-bottom:10px;">
       <input type="checkbox" id="an-crop-include-overlay-layer">
-      <label style="margin:0;">Includi annotazioni/misurazioni/scala nel frammento <span class="info-tip" tabindex="0" data-tip="Incorpora nei pixel del frammento il livello con annotazioni, misurazioni ed eventuale barra di scala, allineato all'area ritagliata. Vale per tutte le azioni qui sotto (copia, scarica, apri motori/assistenti, salva, condividi). Sempre disattivato di default: una scelta esplicita — non include mai le maniglie di modifica.">?</span></label>
+      <label for="an-crop-include-overlay-layer" style="margin:0;">Includi annotazioni/misurazioni/scala nel frammento <span class="info-tip" tabindex="0" data-tip="Incorpora nei pixel del frammento il livello con annotazioni, misurazioni ed eventuale barra di scala, allineato all'area ritagliata. Vale per tutte le azioni qui sotto (copia, scarica, apri motori/assistenti, salva, condividi). Sempre disattivato di default: una scelta esplicita — non include mai le maniglie di modifica.">?</span></label>
     </div>
     <div class="grid grid-2">
       <div>
@@ -464,7 +464,7 @@ require __DIR__ . '/partials/nav.php';
       <div>
         <h3>Salva ritaglio <span class="info-tip" tabindex="0" data-tip="Salva il frammento (con le regolazioni correnti già applicate) come nuova ripresa permanente in archivio, associata a questo studio — riusabile in confronti futuri come qualunque altra ripresa.">?</span></h3>
         <div class="field">
-          <label>Etichetta</label>
+          <label for="an-crop-save-label">Etichetta</label>
           <input type="text" id="an-crop-save-label" style="width:100%;" value="<?= e('Ritaglio di ' . ($capture['label'] ?: ('ripresa #' . $capture['id']))) ?>">
         </div>
         <div class="tag-row">
@@ -478,7 +478,7 @@ require __DIR__ . '/partials/nav.php';
       <div>
         <h3>Condividi ritaglio <span class="info-tip" tabindex="0" data-tip="Invia il frammento su Telegram, oppure copialo nel formato scelto e apri la finestra di composizione X per incollarlo. Il frammento qui sopra resta senza scritte (per la ricerca inversa): data, fonte e scheda vengono aggiunte solo a ciò che si pubblica. Nessuna pubblicazione automatica, il ritaglio non deve essere salvato prima per poter essere condiviso.">?</span></h3>
         <div class="field">
-          <label>Didascalia</label>
+          <label for="an-crop-share-caption">Didascalia</label>
           <textarea id="an-crop-share-caption" rows="4" style="width:100%;"><?= e($cropShareDefaultCaption) ?></textarea>
         </div>
         <?php $publishPrefix = 'an-crop'; $publishKind = 'capture'; $publishTitle = $study['title']; require __DIR__ . '/partials/publish_options.php'; ?>
@@ -540,7 +540,7 @@ require __DIR__ . '/partials/nav.php';
 <div class="panel">
   <h2>Condividi <span class="info-tip" tabindex="0" data-tip="Invia la copia di lavoro (con le regolazioni correnti già applicate) su Telegram, oppure apri la finestra di composizione X e incolla/trascina l'immagine a mano. Anteprima e didascalia sono sempre modificabili prima dell'invio: nessuna pubblicazione automatica.">?</span></h2>
   <div class="field">
-    <label>Didascalia</label>
+    <label for="an-share-caption">Didascalia</label>
     <textarea id="an-share-caption" rows="4" style="width:100%;"><?= e($shareDefaultCaption) ?></textarea>
   </div>
   <?php $publishPrefix = 'an'; $publishKind = 'capture'; $publishTitle = $study['title']; require __DIR__ . '/partials/publish_options.php'; ?>
@@ -641,6 +641,7 @@ document.getElementById('custody-verify-btn').addEventListener('click', async (e
 <script nonce="<?= Security::nonce() ?>" src="assets/js/coords.js?v=<?= @filemtime(__DIR__ . '/assets/js/coords.js') ?: time() ?>"></script>
 <script nonce="<?= Security::nonce() ?>" src="assets/js/geo-bar.js?v=<?= @filemtime(__DIR__ . '/assets/js/geo-bar.js') ?: time() ?>"></script>
 <script nonce="<?= Security::nonce() ?>" src="assets/js/shadow.js?v=<?= @filemtime(__DIR__ . '/assets/js/shadow.js') ?: time() ?>"></script>
+<script nonce="<?= Security::nonce() ?>" src="assets/js/undo.js?v=<?= @filemtime(__DIR__ . '/assets/js/undo.js') ?: time() ?>"></script>
 <script nonce="<?= Security::nonce() ?>" src="assets/js/analyze.js?v=<?= @filemtime(__DIR__ . '/assets/js/analyze.js') ?: time() ?>"></script>
 
 <?php require __DIR__ . '/partials/footer.php'; ?>

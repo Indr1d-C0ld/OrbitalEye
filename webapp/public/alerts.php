@@ -8,7 +8,7 @@ Auth::requireLogin();
 // una rilevazione di cambiamento. Le richieste POST da altri siti invece
 // non portano il cookie.
 if ($_SERVER['REQUEST_METHOD'] === 'POST' && ($_POST['mark_all_read'] ?? '') === '1') {
-    Alert::markAllRead();
+    Alert::markAllRead((int) ($_POST['up_to_id'] ?? 0));
     header('Location: alerts.php');
     exit;
 }
@@ -25,7 +25,7 @@ require __DIR__ . '/partials/nav.php';
   <div style="display:flex; justify-content:space-between; align-items:center; gap:16px; flex-wrap:wrap;">
     <div class="hint">Notifiche generate dagli scaricamenti automatici pianificati (attivabili dalla pagina di uno studio, sezioni Copernicus/Esri): compare qui ogni nuovo passaggio Sentinel utilizzabile e ogni aggiornamento delle immagini Esri dell'area, con la variazione rilevata rispetto alla ripresa precedente. Quando la fonte non ha nulla di nuovo non si scarica niente. <?= AlertNotifier::enabled() ? 'Gli alert arrivano anche su Telegram.' : 'Per riceverli anche su Telegram indica una chat in <a href="settings.php#telegram-alert">Impostazioni</a>.' ?></div>
     <?php if (!empty($alerts)): ?>
-      <form method="post" style="margin:0;"><?= Security::csrfField() ?><input type="hidden" name="mark_all_read" value="1"><button type="submit" class="btn btn-sm">✓ Segna tutti come letti</button></form>
+      <form method="post" style="margin:0;"><?= Security::csrfField() ?><input type="hidden" name="mark_all_read" value="1"><input type="hidden" name="up_to_id" value="<?= max(array_map(fn($a) => (int) $a['id'], $alerts)) ?>"><button type="submit" class="btn btn-sm">✓ Segna tutti come letti</button></form>
     <?php endif; ?>
   </div>
 </div>
@@ -56,7 +56,7 @@ require __DIR__ . '/partials/nav.php';
                 <a href="analyze_capture.php?id=<?= (int)$a['capture_id'] ?>" style="margin-left:8px;">🔬 Apri ripresa</a>
               <?php endif; ?>
             </td>
-            <td class="hint"><?= format_datetime_it($a['created_at']) ?><?php if ($a['notify_state'] !== 'skip'): ?><br><span<?= $a['notify_error'] ? ' title="' . e($a['notify_error']) . '"' : '' ?>><?= ['sent' => '✈ avviso inviato', 'pending' => '✈ avviso in coda', 'failed' => '✕ avviso non consegnato'][$a['notify_state']] ?? '' ?></span><?php endif; ?></td>
+            <td class="hint"><?= format_datetime_it($a['created_at']) ?><?php if ($a['notify_state'] !== 'skip'): ?><br><span<?= $a['notify_error'] ? ' title="' . e($a['notify_error']) . '"' : '' ?>><?= ['sent' => '✈ avviso inviato', 'pending' => '✈ avviso in coda', 'hold' => '✈ avviso in coda', 'failed' => '✕ avviso non consegnato'][$a['notify_state']] ?? '' ?></span><?php endif; ?></td>
             <td>
               <?php if (!$a['is_read']): ?>
                 <button type="button" class="btn btn-sm mark-read-btn" data-id="<?= (int)$a['id'] ?>">Segna letto</button>

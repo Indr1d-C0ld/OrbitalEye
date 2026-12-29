@@ -28,6 +28,10 @@
  * dimensioni di quella attuale (o il lato indicato); i quattro campi min/max
  * restano quelli usati per il download.
  *
+ * Quando l'area cambia (disegnata, centrata su un punto o scritta) il form
+ * riceve l'evento "areachange": ciò che era stato cercato per quella di prima
+ * non vale più (vedi study.js).
+ *
  * Rotazione dell'area: i 4 campi lon/lat continuano a rappresentare il
  * rettangolo "di base" così come disegnato (non ruotato) — è il contratto
  * già usato da tutto il resto della piattaforma (validazione server,
@@ -80,7 +84,7 @@ function initMapPicker(mapDivId, fields, toggles) {
       const container = L.DomUtil.create('div', 'map-search-control');
       container.innerHTML =
         '<div class="map-search-row">' +
-        '<input type="text" class="map-search-input" placeholder="Cerca un luogo…">' +
+        '<input type="text" class="map-search-input" placeholder="Cerca un luogo…" aria-label="Cerca un luogo">' +
         '<button type="button" class="map-search-btn" title="Cerca">🔍</button>' +
         '</div><div class="map-search-results" style="display:none;"></div>';
       L.DomEvent.disableClickPropagation(container);
@@ -136,7 +140,8 @@ function initMapPicker(mapDivId, fields, toggles) {
 
   let rectLayer = null;
   let drawing = false;
-  let startLatLng = null;
+  let startLatLng = null, lastLatLng = null;
+  let before = null; // i campi prima del disegno, per annullarlo
   let drawMode = false;
   let rotationDeg = 0;
 
@@ -168,12 +173,14 @@ function initMapPicker(mapDivId, fields, toggles) {
     ].map((p) => map.unproject(rotatePoint(p), zoom));
   }
 
+  // interactive: false perché il dito cada sulla mappa e non sul rettangolo:
+  // ridisegnandolo, quello toccato spariva e con lui gli eventi del tocco. Una
+  // nuova area iniziata dentro quella di prima si fermava al primo movimento.
   function paintRect(bounds) {
     if (rectLayer) map.removeLayer(rectLayer);
     const corners = rotatedCorners(bounds, rotationDeg);
-    rectLayer = corners
-      ? L.polygon(corners, { color: '#00fff2', weight: 2, fillOpacity: 0.08 }).addTo(map)
-      : L.rectangle(bounds, { color: '#00fff2', weight: 2, fillOpacity: 0.08 }).addTo(map);
+    const style = { color: '#00fff2', weight: 2, fillOpacity: 0.08, interactive: false };
+    rectLayer = (corners ? L.polygon(corners, style) : L.rectangle(bounds, style)).addTo(map);
   }
 
   // Leaflet non riporta le longitudini in [-180, 180] quando si disegna su
@@ -269,27 +276,44 @@ function initMapPicker(mapDivId, fields, toggles) {
     });
   }
 
-  map.on('mousedown', (e) => {
-    if (!drawMode) return;
+  const FIELDS = ['minLon', 'minLat', 'maxLon', 'maxLat'];
+  function startDraw(latlng) {
     drawing = true;
-    startLatLng = e.latlng;
-  });
-  map.on('mousemove', (e) => {
+    startLatLng = lastLatLng = latlng;
+    before = FIELDS.map((k) => fieldEl(k).value);
+  }
+  function drawTo(latlng) {
     if (!drawing) return;
-    const bounds = normalizedBounds(startLatLng, e.latlng);
+    lastLatLng = latlng;
+    const bounds = normalizedBounds(startLatLng, latlng);
     paintRect(bounds);
     boundsToFields(bounds);
-  });
+  }
+  function cancelDraw() {
+    if (!drawing) return;
+    drawing = false;
+    FIELDS.forEach((k, i) => { fieldEl(k).value = before[i]; });
+    if (rectLayer) { map.removeLayer(rectLayer); rectLayer = null; }
+    repaintFromFields();
+  }
+  function endDraw() {
+    if (!drawing) return;
+    // Un tocco o un clic senza trascinare non è un'area: quella di prima resta.
+    const a = map.latLngToContainerPoint(startLatLng), b = map.latLngToContainerPoint(lastLatLng);
+    if (Math.min(Math.abs(a.x - b.x), Math.abs(a.y - b.y)) < OrbitalGestures.TAP) { cancelDraw(); return; }
+    drawing = false;
+    afterDraw();
+  }
+
+  map.on('mousedown', (e) => { if (drawMode) startDraw(e.latlng); });
+  map.on('mousemove', (e) => drawTo(e.latlng));
   // Sul documento e non solo sulla mappa: rilasciando il pulsante fuori, il
   // disegno restava aperto e l'area cambiava ancora passandoci sopra.
-  document.addEventListener('mouseup', () => {
-    if (drawing) afterDraw();
-    drawing = false;
-  });
+  document.addEventListener('mouseup', endDraw);
 
   // Touch: un dito disegna l'area (solo in modalità "Disegna"); il pinch a
-  // due dita resta gestito nativamente da Leaflet per lo zoom della mappa
-  // (qui intercettiamo solo il tocco singolo, ignorando i multi-touch).
+  // due dita è di Leaflet, per lo zoom, e annulla il disegno appena iniziato:
+  // prima l'area dello studio veniva sostituita da quella del primo dito.
   // Ascoltiamo direttamente sul contenitore invece che su map.on(...): gli
   // eventi touch non vengono normalizzati automaticamente da Leaflet come i
   // 'mousedown/mousemove/mouseup' sintetici dei semplici tap.
@@ -298,22 +322,8 @@ function initMapPicker(mapDivId, fields, toggles) {
     const rect = mapContainer.getBoundingClientRect();
     return map.containerPointToLatLng(L.point(touch.clientX - rect.left, touch.clientY - rect.top));
   }
-  mapContainer.addEventListener('touchstart', (e) => {
-    if (!drawMode || e.touches.length !== 1) return;
-    e.preventDefault();
-    drawing = true;
-    startLatLng = touchToLatLng(e.touches[0]);
-  }, { passive: false });
-  mapContainer.addEventListener('touchmove', (e) => {
-    if (!drawing || e.touches.length !== 1) return;
-    e.preventDefault();
-    const bounds = normalizedBounds(startLatLng, touchToLatLng(e.touches[0]));
-    paintRect(bounds);
-    boundsToFields(bounds);
-  }, { passive: false });
-  mapContainer.addEventListener('touchend', () => {
-    if (drawing) afterDraw();
-    drawing = false;
+  OrbitalGestures.onDrag(mapContainer, {
+    enabled: () => drawMode, point: touchToLatLng, start: startDraw, move: drawTo, end: endDraw, cancel: cancelDraw,
   });
 
   // Area disegnata: niente più segno del centro scritto, e i campi del
@@ -321,9 +331,10 @@ function initMapPicker(mapDivId, fields, toggles) {
   function afterDraw() {
     if (centerMarker) { map.removeLayer(centerMarker); centerMarker = null; }
     sizeEdited = false;
-    ['minLon', 'minLat', 'maxLon', 'maxLat'].forEach((k) => markField(k, false));
+    FIELDS.forEach((k) => markField(k, false));
     say('');
     syncCenterFromFields();
+    areaChanged();
   }
 
   // ---------- Coordinate in qualunque formato e centro da un punto ----------
@@ -340,7 +351,7 @@ function initMapPicker(mapDivId, fields, toggles) {
     'MGRS (33SVB1234567890, centro del quadrato); link di Google Maps, OpenStreetMap, Bing o geo:. Gli stessi formati valgono nei quattro campi, ' +
     'dove una coppia incollata riempie l\'angolo (Min o Max) del campo.">?</span></label>' +
     '<div style="display:flex; gap:8px; align-items:center; flex-wrap:wrap;">' +
-    '<input type="text" class="coord-center-input" style="flex:1 1 260px; min-width:0;" autocomplete="off" spellcheck="false" ' +
+    '<input type="text" class="coord-center-input" aria-label="Centro dell\'area" style="flex:1 1 260px; min-width:0;" autocomplete="off" spellcheck="false" ' +
     'placeholder="es. 37.4077, 14.9129 · 37°24\'28&quot;N 14°54\'46&quot;E · 33S VB 12345 67890 · link di Google Maps">' +
     '<label class="hint" style="display:flex; gap:6px; align-items:center; margin:0;" title="Lato dell\'area in km. Lascialo com\'è per tenere le dimensioni dell\'area attuale; cambialo per un\'area quadrata di questo lato.">' +
     'Lato <input type="number" class="coord-center-size" min="0.05" max="500" step="any" style="width:80px;"> km</label>' +
@@ -374,6 +385,14 @@ function initMapPicker(mapDivId, fields, toggles) {
     }
   }
   sizeInput.addEventListener('input', () => { sizeEdited = true; });
+
+  let announced = ''; // l'ultima area comunicata alla pagina
+  function areaChanged() {
+    const b = fieldsToBounds(), key = b ? b.toBBoxString() : '';
+    if (key === announced) return;
+    announced = key;
+    if (form) form.dispatchEvent(new CustomEvent('areachange'));
+  }
 
   function setCorner(prefix, lat, lon) {
     fieldEl(prefix + 'Lat').value = lat.toFixed(6);
@@ -429,6 +448,7 @@ function initMapPicker(mapDivId, fields, toggles) {
   ['minLon', 'minLat', 'maxLon', 'maxLat'].forEach((key) => {
     fieldEl(key).addEventListener('change', () => {
       const err = normalizeField(key);
+      areaChanged();
       if (err) { say(err, true); return; }
       if (centerMarker) { map.removeLayer(centerMarker); centerMarker = null; }
       showBounds(false);
@@ -464,9 +484,10 @@ function initMapPicker(mapDivId, fields, toggles) {
     setCorner('max', maxLat, maxLon);
     sizeEdited = false;
     if (centerMarker) map.removeLayer(centerMarker);
-    centerMarker = L.circleMarker([r.lat, r.lon], { radius: 4, color: '#00fff2', weight: 2, fillOpacity: 1 }).addTo(map);
+    centerMarker = L.circleMarker([r.lat, r.lon], { radius: 4, color: '#00fff2', weight: 2, fillOpacity: 1, interactive: false }).addTo(map);
     centerInput.value = r.lat.toFixed(6) + ', ' + r.lon.toFixed(6);
     showBounds(true);
+    areaChanged();
     say('Centro ' + OrbitalCoords.format(r.lat, r.lon) + (r.format !== 'coordinate' ? ' — da ' + r.format : '') + (r.note ? ' (' + r.note + ')' : '')
       + ' · area ' + (w / 1000).toFixed(2).replace('.', ',') + ' × ' + (h / 1000).toFixed(2).replace('.', ',') + ' km');
   }
@@ -494,6 +515,7 @@ function initMapPicker(mapDivId, fields, toggles) {
 
   const initialBounds = fieldsToBounds();
   if (initialBounds) {
+    announced = initialBounds.toBBoxString();
     paintRect(initialBounds);
     map.fitBounds(initialBounds, { maxZoom: 14, animate: false });
     syncCenterFromFields();

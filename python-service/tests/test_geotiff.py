@@ -141,6 +141,61 @@ class GeoTiffTest(unittest.TestCase):
         nir = decode(r["nir_bytes"])[h // 2, 3 * w // 4, 1] / info["nir_gain"]
         self.assertAlmostEqual((green - nir) / (green + nir), (700 - 4000) / 4700, delta=0.02)
 
+    # Riflettanze di blu, verde, rosso e infrarosso: suolo e vegetazione.
+    SOIL, PLANT = (0.10, 0.12, 0.16, 0.25), (0.03, 0.06, 0.04, 0.38)
+
+    def bands_file(self, name, encode, names, tags=None, scale=None, offset=None):
+        data = np.zeros((4, 200, 200), np.uint16)
+        for k in range(4):
+            data[k, :, :100], data[k, :, 100:] = encode(self.SOIL[k]), encode(self.PLANT[k])
+        path = self.make(data, name=name, transform=from_origin(584_000.0, 4_539_000.0, 10.0, 10.0), tags=tags)
+        with rasterio.open(path, "r+") as dst:
+            for i, band in enumerate(names, 1):
+                dst.set_band_description(i, band)
+            if scale:
+                dst.scales, dst.offsets = [scale] * 4, [offset] * 4
+        return path
+
+    def assert_indices(self, r):
+        nir_red = decode(r["nir_bytes"])
+        h, w = nir_red.shape[:2]
+        ndvi = compute_ndvi(nir_red).astype(float) / 127.5 - 1
+        for column, (_, green, red, nir) in ((w // 4, self.SOIL), (3 * w // 4, self.PLANT)):
+            self.assertAlmostEqual(ndvi[h // 2, column], (nir - red) / (nir + red), delta=0.03)
+            g = decode(r["bytes"])[h // 2, column, 1] / TRUE_COLOR_GAIN
+            n = nir_red[h // 2, column, 1] / r["geotiff"]["nir_gain"]
+            self.assertAlmostEqual((g - n) / (g + n), (green - nir) / (green + nir), delta=0.03)
+
+    def test_scarto_radiometrico_tolto_dagli_indici(self):
+        sentinel = lambda v: round(v * 10000) + 1000  # noqa: E731
+        landsat = lambda v: round((v + 0.2) / 2.75e-5)  # noqa: E731
+        s2 = ["B02", "B03", "B04", "B08"]
+        for name, path, kw in (
+                ("dichiarato", self.bands_file("d", sentinel, s2, scale=1e-4, offset=-0.1), {}),
+                ("baseline", self.bands_file("b", sentinel, s2, tags={"PROCESSING_BASELINE": "05.10"}), {}),
+                ("landsat dichiarato", self.bands_file("l", landsat, ["blue", "green", "red", "nir"], scale=2.75e-5, offset=-0.2), {}),
+                ("landsat dai nomi", self.bands_file("n", landsat, ["SR_B2", "SR_B3", "SR_B4", "SR_B5"]), {"bands": [3, 2, 1], "nir_band": 4})):
+            with self.subTest(name):
+                r = gt.read_geotiff(path, **kw)
+                self.assert_indices(r)
+                self.assertGreater(r["geotiff"]["offset_removed"], 0)
+
+    def test_senza_scarto_non_si_toglie_nulla(self):
+        plain = lambda v: round(v * 10000)  # noqa: E731
+        s2 = ["B02", "B03", "B04", "B08"]
+        for name, path in (("vecchia baseline", self.bands_file("v", plain, s2, tags={"PROCESSING_BASELINE": "03.01"})),
+                           ("nessuna indicazione", self.bands_file("z", plain, s2))):
+            with self.subTest(name):
+                r = gt.read_geotiff(path)
+                self.assert_indices(r)
+                self.assertFalse({"offset_removed", "index_note"} & set(r["geotiff"]))
+
+    def test_scarto_sospetto_dichiarato(self):
+        # Sembra Sentinel-2 recente ma non lo dice: non si corregge alla cieca.
+        r = gt.read_geotiff(self.bands_file("s", lambda v: round(v * 10000) + 1000, ["B02", "B03", "B04", "B08"]))
+        self.assertIn("scarto di 1000", r["geotiff"]["index_note"])
+        self.assertNotIn("offset_removed", r["geotiff"])
+
     def test_sedici_bit_senza_infrarosso_usa_i_percentili(self):
         rng = np.random.default_rng(1)
         data = rng.integers(3000, 5000, (3, 200, 200)).astype(np.uint16)

@@ -24,7 +24,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && !Security::csrfValid()) {
         header('Location: index.php');
         exit;
     }
-    $wait = LoginGuard::wait(Security::clientNetwork());
+    $wait = LoginGuard::wait(LoginGuard::source());
     $error = $wait > 0
         ? 'Troppi tentativi falliti. Riprova tra ' . (int) ceil($wait / 60) . ' minuti.'
         : 'Credenziali non valide.';

@@ -13,7 +13,7 @@ $pp = e($publishPrefix);
 <div class="publish-options" data-prefix="<?= $pp ?>" style="margin:8px 0;">
   <div class="grid grid-2" style="margin-bottom:4px;">
     <div class="field" style="margin-bottom:6px;">
-      <label>Formato <span class="info-tip" tabindex="0" data-tip="Scheda: l'immagine con una fascia in basso che riporta titolo, data reale e sensore, barra di scala, freccia del nord e attribuzione richiesta dalla fonte — lo stesso formato per Telegram, per la copia da incollare su X e per l'anteprima. Striscia: solo data e fonte in sovrimpressione. Le coordinate compaiono solo se attivi il riquadro dei dati tecnici.">?</span></label>
+      <label for="<?= $pp ?>-publish-format">Formato <span class="info-tip" tabindex="0" data-tip="Scheda: l'immagine con una fascia in basso che riporta titolo, data reale e sensore, barra di scala, freccia del nord e attribuzione richiesta dalla fonte — lo stesso formato per Telegram, per la copia da incollare su X e per l'anteprima. Striscia: solo data e fonte in sovrimpressione. Le coordinate compaiono solo se attivi il riquadro dei dati tecnici.">?</span></label>
       <select id="<?= $pp ?>-publish-format">
         <option value="card">Scheda di pubblicazione</option>
         <?php if ($publishKind === 'comparison'): ?><option value="pair">Scheda con Prima e Dopo affiancate</option><?php endif; ?>
@@ -22,7 +22,7 @@ $pp = e($publishPrefix);
       </select>
     </div>
     <div class="field publish-title-field" style="margin-bottom:6px;">
-      <label>Titolo della scheda</label>
+      <label for="<?= $pp ?>-publish-title">Titolo della scheda</label>
       <input type="text" id="<?= $pp ?>-publish-title" value="<?= e($publishTitle) ?>" maxlength="120">
     </div>
   </div>

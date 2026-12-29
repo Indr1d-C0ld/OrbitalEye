@@ -249,7 +249,10 @@ h3 { font-size: 13px; color: var(--text-secondary); }
     flex-shrink: 0;
 }
 .floating-preview-header .grip { opacity: 0.6; }
+/* Il dito sull'intestazione la sposta: senza, scorreva la pagina. */
+.floating-preview-header { touch-action: none; }
 .floating-preview-body {
+    position: relative;
     flex: 1 1 auto;
     min-height: 0;
     min-width: 0;
@@ -285,8 +288,21 @@ h3 { font-size: 13px; color: var(--text-secondary); }
     padding: 0;
     z-index: 1;
 }
+.floating-preview-body::after {
+    content: '↑ Torna all\'immagine';
+    position: absolute;
+    left: 0;
+    right: 0;
+    bottom: 0;
+    padding: 3px 4px;
+    font-size: 10px;
+    text-align: center;
+    color: var(--cyan);
+    background: rgba(4,10,16,0.82);
+    pointer-events: none;
+}
 @media (max-width: 1000px) {
-    .floating-preview { width: 130px; height: 110px; right: 12px; bottom: 12px; }
+    .floating-preview { width: 150px; height: 130px; right: 12px; bottom: 12px; }
 }
 
 /* ---------- Navigazione mobile (hamburger + drawer) ---------- */
@@ -426,7 +442,7 @@ input:focus, textarea:focus, select:focus {
     border-color: var(--cyan);
     box-shadow: 0 0 0 1px rgba(0,255,242,0.3);
 }
-label { display: flex; align-items: center; gap: 6px; font-size: 11px; color: var(--text-secondary); text-transform: uppercase; letter-spacing: 0.06em; margin-bottom: 6px; }
+label, .field-title { display: flex; align-items: center; gap: 6px; font-size: 11px; color: var(--text-secondary); text-transform: uppercase; letter-spacing: 0.06em; margin-bottom: 6px; }
 .field { margin-bottom: 16px; }
 .hint { color: var(--text-muted); font-size: 11px; margin-top: 5px; }
 
@@ -548,6 +564,9 @@ label { display: flex; align-items: center; gap: 6px; font-size: 11px; color: va
 }
 .viewer-stage img { display: block; width: 100%; height: auto; pointer-events: none; }
 .viewer-stage canvas { position: absolute; top: 0; left: 0; width: 100%; height: 100%; cursor: crosshair; touch-action: none; }
+/* Immagine intera e nessun disegno in corso: il dito fa scorrere la pagina
+   (vedi OrbitalGestures.pageScroll); il pinch resta dell'immagine. */
+.zoom-viewport.page-scroll, .zoom-viewport.page-scroll canvas, .ab-pane.page-scroll { touch-action: pan-y; }
 
 .stage-toolbar {
     display: flex;
@@ -769,7 +788,7 @@ code.k { color: var(--amber); }
 .ab-content { position: absolute; left: 0; top: 0; transform-origin: 0 0; will-change: transform; }
 .ab-content > img { position: absolute; left: 0; top: 0; width: 100%; height: 100%; max-width: none; object-fit: fill; transform-origin: 0 0; }
 .ab-content > img.pixels { image-rendering: pixelated; }
-.ab-line { position: absolute; top: 0; bottom: 0; width: 44px; margin-left: -22px; cursor: ew-resize; z-index: 5; }
+.ab-line { position: absolute; top: 0; bottom: 0; width: 44px; margin-left: -22px; cursor: ew-resize; z-index: 5; touch-action: none; }
 .ab-line::before { content: ''; position: absolute; top: 0; bottom: 0; left: 21px; width: 2px; background: var(--cyan); box-shadow: 0 0 8px #000; }
 .ab-line::after {
     content: '\2194'; position: absolute; top: calc(50% - 15px); left: 7px; width: 30px; height: 30px; border-radius: 50%;
@@ -894,3 +913,17 @@ code.k { color: var(--amber); }
 #report-form .checkbox-row { text-transform: none; letter-spacing: normal; margin-bottom: 4px; }
 .rating-row { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 4px 0; font-size: 13px; }
 .rating-row select { width: 80px; flex: none; }
+
+/* ---------- Bersagli per il dito ---------- */
+/* In fondo al file: queste misure valgono anche dove un componente ha le sue. */
+@media (hover: none) and (pointer: coarse) {
+    /* flex:none: accanto a un'etichetta lunga la casella si stringeva a 13px. */
+    input[type=checkbox], input[type=radio], .checkbox-row input { width: 22px; height: 22px; min-height: 0; flex: none; }
+    .checkbox-row { min-height: 40px; }
+    .field > input[type=range] { width: 100%; }
+    .mode-toggle .mode-btn, .viewer-tabs button, .tab-btn { min-height: 40px; }
+    .link-btn { min-height: 36px; padding: 6px 4px; }
+    .info-tip { width: 26px; height: 26px; font-size: 13px; }
+    .floating-preview-header { min-height: 36px; }
+    .floating-preview .close-btn { width: 36px; height: 36px; top: 0; right: 0; }
+}

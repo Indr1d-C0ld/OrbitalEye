@@ -24,6 +24,28 @@ final class Study
         return $row ?: null;
     }
 
+    /**
+     * Area [ovest, sud, est, nord] in gradi, controllata: un'area invertita o
+     * fuori scala falserebbe in silenzio misure, ombre ed export.
+     *
+     * @return float[]
+     * @throws InvalidArgumentException messaggio pronto per l'utente
+     */
+    public static function validBbox(mixed $bbox): array
+    {
+        if (!is_array($bbox) || count($bbox) !== 4 || array_filter($bbox, fn($v) => !is_numeric($v) || !is_finite((float) $v))) {
+            throw new InvalidArgumentException('Coordinate non valide: servono quattro numeri decimali (es. 16.0123).');
+        }
+        [$minLon, $minLat, $maxLon, $maxLat] = $bbox = array_map('floatval', array_values($bbox));
+        if ($minLon >= $maxLon || $minLat >= $maxLat) {
+            throw new InvalidArgumentException('Area non valida: "Min Lon" deve essere minore di "Max Lon" e "Min Lat" minore di "Max Lat" (hai forse invertito due valori?).');
+        }
+        if ($minLon < -180 || $maxLon > 180 || $minLat < -90 || $maxLat > 90) {
+            throw new InvalidArgumentException('Area fuori range: longitudine tra -180 e 180, latitudine tra -90 e 90.');
+        }
+        return $bbox;
+    }
+
     public static function create(string $title, ?string $areaName, ?array $bbox, ?string $notes): int
     {
         $stmt = Database::get()->prepare(
@@ -36,6 +58,29 @@ final class Study
             ':n' => $notes,
         ]);
         return (int) Database::get()->lastInsertId();
+    }
+
+    /**
+     * Cambia solo i campi indicati: un'app che corregge le note non deve
+     * rimandare, e magari riscrivere, tutto il resto. @return bool falso se non c'è
+     */
+    public static function update(int $id, array $fields): bool
+    {
+        if (!self::find($id)) {
+            return false;
+        }
+        $set = [];
+        $values = [':id' => $id];
+        foreach (['title', 'area_name', 'notes'] as $column) {
+            if (array_key_exists($column, $fields)) {
+                $set[] = "$column = :$column";
+                $values[":$column"] = $fields[$column];
+            }
+        }
+        if ($set) {
+            Database::get()->prepare('UPDATE studies SET ' . implode(', ', $set) . ", updated_at = datetime('now') WHERE id = :id")->execute($values);
+        }
+        return true;
     }
 
     public static function touch(int $id): void

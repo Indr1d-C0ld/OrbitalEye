@@ -1,6 +1,7 @@
 <?php
 require __DIR__ . '/../src/bootstrap.php';
 Auth::requireLogin();
+Security::requireExportAllowed();
 
 $id = (int) ($_GET['id'] ?? 0);
 $capture = $id ? Capture::find($id) : null;

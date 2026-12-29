@@ -108,66 +108,66 @@ final class TileImporter
      * Lavoro in background 'import_tiles' (vedi Job).
      *
      * @param array $p study_id, upload_id, filename; facoltativi zoom, label,
-     *   capture_date, attribution.
+     *   capture_date, attribution. Se l'import non riesce il file caricato
+     *   resta (un giorno, vedi purgeStale): se era il servizio di analisi a
+     *   essere spento, non serve rimandare gigabyte.
      * @return array{capture_id:int, relative_path:string, width:int, height:int}
      */
     public static function run(array $p, ?callable $progress = null): array
     {
         $progress = $progress ?? fn() => null;
         $path = self::uploadPath((string) ($p['upload_id'] ?? ''));
-        try {
-            $studyId = (int) ($p['study_id'] ?? 0);
-            if (!$studyId || !Study::find($studyId)) {
-                throw new RuntimeException('Studio non trovato');
-            }
-            self::assertComplete($path, $p['size'] ?? null);
-            $captureDate = TileSources::captureDate($p['capture_date'] ?? null);
-            $zoom = isset($p['zoom']) && $p['zoom'] !== '' ? (int) $p['zoom'] : null;
-
-            $progress(15, 'Lettura dei tasselli e composizione dell\'immagine…');
-            $client = new PythonServiceClient();
-            $result = $client->post('/fetch/tiles/import', array_filter([
-                'relative_path' => 'imports/' . basename($path),
-                'zoom' => $zoom,
-            ], fn($v) => $v !== null), self::FETCH_TIMEOUT);
-
-            $progress(90, 'Salvataggio della ripresa…');
-            $filename = mb_substr(basename((string) ($p['filename'] ?? 'archivio')), 0, 120);
-            $attribution = trim(mb_substr(trim((string) ($p['attribution'] ?? '')) ?: (string) ($result['attribution'] ?? ''), 0, 200));
-            $label = trim(mb_substr(trim((string) ($p['label'] ?? '')), 0, 200))
-                ?: ImageryAttribution::tileCaptureLabel($filename, $captureDate, (int) $result['zoom']);
-            $captureId = Capture::create(
-                $studyId,
-                $label,
-                'tiles',
-                $captureDate,
-                $result['relative_path'],
-                (int) $result['width'],
-                (int) $result['height'],
-                array_filter([
-                    'bbox' => $result['bbox'],
-                    'attribution' => $attribution !== '' ? $attribution : null,
-                    'source' => 'tile-archive',
-                    'tile_archive' => [
-                        'filename' => $filename,
-                        'format' => $result['format'],
-                        'zoom' => (int) $result['zoom'],
-                        'zooms' => $result['zooms'],
-                        'tiles' => (int) $result['tiles'],
-                        'missing' => (int) $result['missing'],
-                    ],
-                    'fetched_at' => date('c'),
-                ], fn($v) => $v !== null)
-            );
-            Study::touch($studyId);
-            return [
-                'capture_id' => $captureId,
-                'relative_path' => $result['relative_path'],
-                'width' => (int) $result['width'],
-                'height' => (int) $result['height'],
-            ];
-        } finally {
-            @unlink($path);
+        $studyId = (int) ($p['study_id'] ?? 0);
+        if (!$studyId || !Study::find($studyId)) {
+            throw new RuntimeException('Studio non trovato');
         }
+        self::assertComplete($path, $p['size'] ?? null);
+        $captureDate = TileSources::captureDate($p['capture_date'] ?? null);
+        $zoom = isset($p['zoom']) && $p['zoom'] !== '' ? (int) $p['zoom'] : null;
+
+        $progress(15, 'Lettura dei tasselli e composizione dell\'immagine…');
+        $client = new PythonServiceClient();
+        $result = $client->post('/fetch/tiles/import', array_filter([
+            'relative_path' => 'imports/' . basename($path),
+            'zoom' => $zoom,
+        ], fn($v) => $v !== null), self::FETCH_TIMEOUT);
+
+        $progress(90, 'Salvataggio della ripresa…');
+        $filename = mb_substr(basename((string) ($p['filename'] ?? 'archivio')), 0, 120);
+        $attribution = trim(mb_substr(trim((string) ($p['attribution'] ?? '')) ?: (string) ($result['attribution'] ?? ''), 0, 200));
+        $label = trim(mb_substr(trim((string) ($p['label'] ?? '')), 0, 200))
+            ?: ImageryAttribution::tileCaptureLabel($filename, $captureDate, (int) $result['zoom']);
+        $captureId = CaptureFetcher::register(
+            $result,
+            $studyId,
+            $label,
+            'tiles',
+            $captureDate,
+            $result['relative_path'],
+            (int) $result['width'],
+            (int) $result['height'],
+            array_filter([
+                'bbox' => $result['bbox'],
+                'attribution' => $attribution !== '' ? $attribution : null,
+                'source' => 'tile-archive',
+                'tile_archive' => [
+                    'filename' => $filename,
+                    'format' => $result['format'],
+                    'zoom' => (int) $result['zoom'],
+                    'zooms' => $result['zooms'],
+                    'tiles' => (int) $result['tiles'],
+                    'missing' => (int) $result['missing'],
+                ],
+                'fetched_at' => date('c'),
+            ], fn($v) => $v !== null)
+        );
+        @unlink($path);
+        Study::touch($studyId);
+        return [
+            'capture_id' => $captureId,
+            'relative_path' => $result['relative_path'],
+            'width' => (int) $result['width'],
+            'height' => (int) $result['height'],
+        ];
     }
 }

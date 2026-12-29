@@ -22,6 +22,13 @@ if (!is_file($full)) {
     respond_json(['error' => 'File di anteprima non trovato (potrebbe essere scaduto: riapplica i filtri)'], 404);
 }
 
+// Un doppio clic su "salva" creava due riprese dello stesso file.
+$saved = Database::get()->prepare('SELECT id FROM captures WHERE relative_path = :p AND study_id = :s ORDER BY id LIMIT 1');
+$saved->execute([':p' => $relativePath, ':s' => (int) $sourceCapture['study_id']]);
+if ($existingId = (int) $saved->fetchColumn()) {
+    respond_json(['id' => $existingId, 'relative_path' => $relativePath, 'url' => storage_url($relativePath), 'existing' => true]);
+}
+
 // Eredita la scala reale (metri/pixel) dalla ripresa sorgente: né i filtri
 // di enhancing né gli indici spettrali (NDVI/NDWI/falso colore IR, unico
 // altro chiamante di questo endpoint) ridimensionano l'immagine. Senza

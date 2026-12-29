@@ -90,7 +90,7 @@ require __DIR__ . '/partials/nav.php';
 
   <?php if ($latestComparison): ?>
     <div style="margin-top:14px; padding-top:14px; border-top:1px solid var(--line);">
-      <label style="display:flex; align-items:center; gap:6px;">Riepilogo di studio <span class="info-tip" tabindex="0" data-tip="Condivide l'ultimo confronto salvato di questo studio (immagine overlay) con una didascalia che riassume conteggi e ultima variazione rilevata. Anteprima e didascalia sono sempre modificabili prima dell'invio.">?</span></label>
+      <label for="study-share-caption" style="display:flex; align-items:center; gap:6px;">Riepilogo di studio <span class="info-tip" tabindex="0" data-tip="Condivide l'ultimo confronto salvato di questo studio (immagine overlay) con una didascalia che riassume conteggi e ultima variazione rilevata. Anteprima e didascalia sono sempre modificabili prima dell'invio.">?</span></label>
       <textarea id="study-share-caption" rows="4" style="width:100%; margin-top:6px;"><?= e($studySummaryCaption) ?></textarea>
       <?php $publishPrefix = 'study'; $publishKind = 'comparison'; $publishTitle = $study['title']; require __DIR__ . '/partials/publish_options.php'; ?>
       <?php $esriNoticeVisible = $summaryImagery && $summaryImagery['is_esri']; require __DIR__ . '/partials/esri_share_notice.php'; ?>
@@ -119,22 +119,22 @@ require __DIR__ . '/partials/nav.php';
       <form id="upload-form">
         <input type="hidden" name="study_id" value="<?= (int)$studyId ?>">
         <div class="field">
-          <label>File immagine (PNG / JPEG / WEBP)</label>
-          <input type="file" name="image" accept="image/png,image/jpeg,image/webp" required>
+          <label for="up-image">File immagine (PNG / JPEG / WEBP)</label>
+          <input id="up-image" type="file" name="image" accept="image/png,image/jpeg,image/webp" required>
         </div>
         <div class="grid grid-2">
           <div class="field">
-            <label>Etichetta</label>
-            <input type="text" name="label" placeholder="es. Prima — Gen 2024">
+            <label for="up-label">Etichetta</label>
+            <input id="up-label" type="text" name="label" placeholder="es. Prima — Gen 2024">
           </div>
           <div class="field">
-            <label>Data ripresa</label>
-            <input type="date" name="capture_date">
+            <label for="up-capture-date">Data ripresa</label>
+            <input id="up-capture-date" type="date" name="capture_date">
           </div>
         </div>
         <div class="field">
-          <label>Fonte / attribuzione <span class="info-tip" tabindex="0" data-tip="Chi ha prodotto l'immagine e con quale licenza (es. &quot;Regione Toscana, ortofoto 2024, CC BY 4.0&quot;). Verrà citata nelle didascalie e sull'immagine quando la condividi. Facoltativo.">?</span></label>
-          <input type="text" name="attribution" maxlength="200" placeholder="es. Regione Toscana — ortofoto 2024 (CC BY 4.0)">
+          <label for="up-attribution">Fonte / attribuzione <span class="info-tip" tabindex="0" data-tip="Chi ha prodotto l'immagine e con quale licenza (es. &quot;Regione Toscana, ortofoto 2024, CC BY 4.0&quot;). Verrà citata nelle didascalie e sull'immagine quando la condividi. Facoltativo.">?</span></label>
+          <input id="up-attribution" type="text" name="attribution" maxlength="200" placeholder="es. Regione Toscana — ortofoto 2024 (CC BY 4.0)">
         </div>
         <button class="btn btn-primary" type="submit">Carica</button>
         <span class="hint" id="upload-status"></span>
@@ -143,40 +143,40 @@ require __DIR__ . '/partials/nav.php';
       <form id="geotiff-form" class="chunked-form" data-kind="geotiff" data-job="import_geotiff" style="margin-top:16px; padding-top:16px; border-top:1px solid var(--line);">
         <input type="hidden" name="study_id" value="<?= (int)$studyId ?>">
         <div class="field">
-          <label>Importa un GeoTIFF <span class="info-tip" tabindex="0" data-tip="Un raster georiferito (ortofoto, prodotto satellitare, esportazione di QGIS) in qualunque sistema di coordinate. Diventa una ripresa con la sua posizione esatta; il file originale resta conservato, con la sua impronta. Fino a 2 GB; oltre 25 megapixel la copia di lavoro si riduce.">?</span></label>
-          <input type="file" name="archive" accept=".tif,.tiff,.gtiff,image/tiff" required>
+          <label for="gt-archive">Importa un GeoTIFF <span class="info-tip" tabindex="0" data-tip="Un raster georiferito (ortofoto, prodotto satellitare, esportazione di QGIS) in qualunque sistema di coordinate. Diventa una ripresa con la sua posizione esatta; il file originale resta conservato, con la sua impronta. Fino a 2 GB; oltre 25 megapixel la copia di lavoro si riduce.">?</span></label>
+          <input id="gt-archive" type="file" name="archive" accept=".tif,.tiff,.gtiff,image/tiff" required>
         </div>
         <?php if (!empty($study['bbox_json'])): ?>
         <div class="checkbox-row field"><input type="checkbox" name="crop" value="1" id="geotiff-crop" checked><label for="geotiff-crop" style="margin:0;">Solo l'area dello studio <span class="info-tip" tabindex="0" data-tip="Ritaglia la copia di lavoro sull'area dello studio, così un file molto esteso conserva il suo dettaglio. L'originale resta intero.">?</span></label></div>
         <?php endif; ?>
         <div class="grid grid-2">
           <div class="field">
-            <label>Etichetta</label>
-            <input type="text" name="label" maxlength="200" placeholder="dal nome del file">
+            <label for="gt-label">Etichetta</label>
+            <input id="gt-label" type="text" name="label" maxlength="200" placeholder="dal nome del file">
           </div>
           <div class="field">
-            <label>Data dell'immagine</label>
-            <input type="date" name="capture_date">
+            <label for="gt-capture-date">Data dell'immagine</label>
+            <input id="gt-capture-date" type="date" name="capture_date">
           </div>
         </div>
         <div class="field">
-          <label>Fonte / attribuzione</label>
-          <input type="text" name="attribution" maxlength="200" placeholder="dai metadati, se ci sono">
+          <label for="gt-attribution">Fonte / attribuzione</label>
+          <input id="gt-attribution" type="text" name="attribution" maxlength="200" placeholder="dai metadati, se ci sono">
         </div>
         <details class="field">
           <summary class="hint">Bande e sistema di coordinate</summary>
           <div class="grid grid-3" style="margin-top:8px;">
             <div class="field">
-              <label>Bande R,G,B <span class="info-tip" tabindex="0" data-tip="Quali bande usare come rosso, verde e blu, contando da 1. Vuoto: quelle dichiarate dal file, o le prime tre.">?</span></label>
-              <input type="text" name="bands" placeholder="auto (es. 3,2,1)">
+              <label for="gt-bands">Bande R,G,B <span class="info-tip" tabindex="0" data-tip="Quali bande usare come rosso, verde e blu, contando da 1. Vuoto: quelle dichiarate dal file, o le prime tre.">?</span></label>
+              <input id="gt-bands" type="text" name="bands" placeholder="auto (es. 3,2,1)">
             </div>
             <div class="field">
-              <label>Banda infrarossa <span class="info-tip" tabindex="0" data-tip="Vicino infrarosso, per NDVI, NDWI e falso colore. Vuoto: quella dichiarata dal file, o la quarta di quattro.">?</span></label>
-              <input type="number" name="nir_band" min="1" max="99" placeholder="auto">
+              <label for="gt-nir-band">Banda infrarossa <span class="info-tip" tabindex="0" data-tip="Vicino infrarosso, per NDVI, NDWI e falso colore. Vuoto: quella dichiarata dal file, o la quarta di quattro.">?</span></label>
+              <input id="gt-nir-band" type="number" name="nir_band" min="1" max="99" placeholder="auto">
             </div>
             <div class="field">
-              <label>Codice EPSG <span class="info-tip" tabindex="0" data-tip="Serve solo se il file ha una posizione ma non dice in quale sistema di coordinate (es. 32632 = UTM 32N, 3003 = Gauss-Boaga ovest).">?</span></label>
-              <input type="text" name="epsg" placeholder="dal file">
+              <label for="gt-epsg">Codice EPSG <span class="info-tip" tabindex="0" data-tip="Serve solo se il file ha una posizione ma non dice in quale sistema di coordinate (es. 32632 = UTM 32N, 3003 = Gauss-Boaga ovest).">?</span></label>
+              <input id="gt-epsg" type="text" name="epsg" placeholder="dal file">
             </div>
           </div>
         </details>
@@ -198,7 +198,7 @@ require __DIR__ . '/partials/nav.php';
             </div>
             <div class="mode-toggle" style="gap:6px; align-items:center;">
               <span class="hint" title="Ruota l'area da scaricare: il servizio scarica automaticamente una zona di raccolta più ampia e ritaglia poi la ripresa già ruotata come mostrato in anteprima sulla mappa.">↻ Rotazione</span>
-              <input type="range" id="sh-map-rotation" name="rotation" min="-180" max="180" value="0" step="1" style="width:100px;">
+              <input type="range" id="sh-map-rotation" name="rotation" min="-180" max="180" value="0" step="1" style="width:100px;" aria-label="Rotazione dell'area, in gradi">
               <span class="hint" id="sh-map-rotation-out">0°</span>
               <button type="button" class="btn btn-sm" id="sh-map-rotation-reset" title="Azzera la rotazione">↺</button>
             </div>
@@ -211,10 +211,10 @@ require __DIR__ . '/partials/nav.php';
         </div>
 
         <div class="grid grid-4">
-          <div class="field"><label>Min Lon</label><input type="text" id="sh-min-lon" name="min_lon" value="<?= $study['bbox_json'] ? e((string)json_decode($study['bbox_json'],true)[0]) : '' ?>" required></div>
-          <div class="field"><label>Min Lat</label><input type="text" id="sh-min-lat" name="min_lat" value="<?= $study['bbox_json'] ? e((string)json_decode($study['bbox_json'],true)[1]) : '' ?>" required></div>
-          <div class="field"><label>Max Lon</label><input type="text" id="sh-max-lon" name="max_lon" value="<?= $study['bbox_json'] ? e((string)json_decode($study['bbox_json'],true)[2]) : '' ?>" required></div>
-          <div class="field"><label>Max Lat</label><input type="text" id="sh-max-lat" name="max_lat" value="<?= $study['bbox_json'] ? e((string)json_decode($study['bbox_json'],true)[3]) : '' ?>" required></div>
+          <div class="field"><label for="sh-min-lon">Min Lon</label><input type="text" id="sh-min-lon" name="min_lon" value="<?= $study['bbox_json'] ? e((string)json_decode($study['bbox_json'],true)[0]) : '' ?>" required></div>
+          <div class="field"><label for="sh-min-lat">Min Lat</label><input type="text" id="sh-min-lat" name="min_lat" value="<?= $study['bbox_json'] ? e((string)json_decode($study['bbox_json'],true)[1]) : '' ?>" required></div>
+          <div class="field"><label for="sh-max-lon">Max Lon</label><input type="text" id="sh-max-lon" name="max_lon" value="<?= $study['bbox_json'] ? e((string)json_decode($study['bbox_json'],true)[2]) : '' ?>" required></div>
+          <div class="field"><label for="sh-max-lat">Max Lat</label><input type="text" id="sh-max-lat" name="max_lat" value="<?= $study['bbox_json'] ? e((string)json_decode($study['bbox_json'],true)[3]) : '' ?>" required></div>
         </div>
         <div class="field">
           <label>Satellite <span class="info-tip" tabindex="0" data-tip="Sentinel-2 è un satellite ottico: fotografie a colori (e infrarosso per gli indici spettrali), ma solo di giorno e senza nuvole. Sentinel-1 è un radar: vede di notte e attraverso le nuvole; superfici lisce come piste e piazzali risultano scure, edifici e oggetti metallici (velivoli compresi) punti chiari. Entrambi a ~10 m per pixel: servono aree di qualche chilometro.">?</span></label>
@@ -224,11 +224,11 @@ require __DIR__ . '/partials/nav.php';
           </div>
         </div>
         <div class="grid grid-3">
-          <div class="field"><label>Da data</label><input type="date" name="date_from" value="<?= e(date('Y-m-d', strtotime('-30 days'))) ?>" max="<?= e(date('Y-m-d')) ?>" required></div>
-          <div class="field"><label>A data</label><input type="date" name="date_to" value="<?= e(date('Y-m-d')) ?>" max="<?= e(date('Y-m-d')) ?>" required></div>
+          <div class="field"><label for="sh-date-from">Da data</label><input id="sh-date-from" type="date" name="date_from" value="<?= e(date('Y-m-d', strtotime('-30 days'))) ?>" max="<?= e(date('Y-m-d')) ?>" required></div>
+          <div class="field"><label for="sh-date-to">A data</label><input id="sh-date-to" type="date" name="date_to" value="<?= e(date('Y-m-d')) ?>" max="<?= e(date('Y-m-d')) ?>" required></div>
           <div class="field s2-only">
-            <label>Nuvole max sull'area (%) <span class="info-tip" tabindex="0" data-tip="Calcolate sulla tua area, non sull'intero tassello di 110 km: un passaggio con il 60% di nuvole sul tassello può avere l'area perfettamente sgombra, e viceversa.">?</span></label>
-            <input type="number" name="max_cloud_coverage" value="20" min="0" max="100">
+            <label for="sh-max-cloud-coverage">Nuvole max sull'area (%) <span class="info-tip" tabindex="0" data-tip="Calcolate sulla tua area, non sull'intero tassello di 110 km: un passaggio con il 60% di nuvole sul tassello può avere l'area perfettamente sgombra, e viceversa.">?</span></label>
+            <input id="sh-max-cloud-coverage" type="number" name="max_cloud_coverage" value="20" min="0" max="100">
           </div>
         </div>
         <div class="tag-row">
@@ -245,19 +245,19 @@ require __DIR__ . '/partials/nav.php';
           </label>
           <div class="schedule-fields grid grid-2" style="display:none; margin-top:10px;">
             <div class="field">
-              <label>Ogni</label>
+              <label for="sh-schedule-interval-value">Ogni</label>
               <div style="display:flex; gap:6px; align-items:center;">
-                <input type="number" class="schedule-interval-value" value="1" min="1" style="width:70px;">
-                <select class="schedule-interval-unit">
+                <input id="sh-schedule-interval-value" type="number" class="schedule-interval-value" value="1" min="1" style="width:70px;">
+                <select class="schedule-interval-unit" aria-label="Unità dell'intervallo">
                   <option value="1">giorni</option>
                   <option value="7">settimane</option>
                 </select>
               </div>
             </div>
             <div class="field">
-              <label title="Il primo passaggio si cerca in questo periodo; poi ogni controllo cerca solo i passaggi successivi all'ultimo scaricato.">Primo passaggio: ultimi</label>
+              <label for="sh-schedule-window-days" title="Il primo passaggio si cerca in questo periodo; poi ogni controllo cerca solo i passaggi successivi all'ultimo scaricato.">Primo passaggio: ultimi</label>
               <div style="display:flex; gap:6px; align-items:center;">
-                <input type="number" class="schedule-window-days" value="30" min="1" max="365" style="width:70px;"> <span class="hint">giorni</span>
+                <input id="sh-schedule-window-days" type="number" class="schedule-window-days" value="30" min="1" max="365" style="width:70px;"> <span class="hint">giorni</span>
               </div>
             </div>
           </div>
@@ -285,7 +285,7 @@ require __DIR__ . '/partials/nav.php';
             </div>
             <div class="mode-toggle" style="gap:6px; align-items:center;">
               <span class="hint" title="Ruota l'area da scaricare: il servizio scarica automaticamente una zona di raccolta più ampia e ritaglia poi la ripresa già ruotata come mostrato in anteprima sulla mappa.">↻ Rotazione</span>
-              <input type="range" id="esri-map-rotation" name="rotation" min="-180" max="180" value="0" step="1" style="width:100px;">
+              <input type="range" id="esri-map-rotation" name="rotation" min="-180" max="180" value="0" step="1" style="width:100px;" aria-label="Rotazione dell'area, in gradi">
               <span class="hint" id="esri-map-rotation-out">0°</span>
               <button type="button" class="btn btn-sm" id="esri-map-rotation-reset" title="Azzera la rotazione">↺</button>
             </div>
@@ -298,10 +298,10 @@ require __DIR__ . '/partials/nav.php';
         </div>
 
         <div class="grid grid-4">
-          <div class="field"><label>Min Lon</label><input type="text" id="esri-min-lon" name="min_lon" value="<?= $study['bbox_json'] ? e((string)json_decode($study['bbox_json'],true)[0]) : '' ?>" required></div>
-          <div class="field"><label>Min Lat</label><input type="text" id="esri-min-lat" name="min_lat" value="<?= $study['bbox_json'] ? e((string)json_decode($study['bbox_json'],true)[1]) : '' ?>" required></div>
-          <div class="field"><label>Max Lon</label><input type="text" id="esri-max-lon" name="max_lon" value="<?= $study['bbox_json'] ? e((string)json_decode($study['bbox_json'],true)[2]) : '' ?>" required></div>
-          <div class="field"><label>Max Lat</label><input type="text" id="esri-max-lat" name="max_lat" value="<?= $study['bbox_json'] ? e((string)json_decode($study['bbox_json'],true)[3]) : '' ?>" required></div>
+          <div class="field"><label for="esri-min-lon">Min Lon</label><input type="text" id="esri-min-lon" name="min_lon" value="<?= $study['bbox_json'] ? e((string)json_decode($study['bbox_json'],true)[0]) : '' ?>" required></div>
+          <div class="field"><label for="esri-min-lat">Min Lat</label><input type="text" id="esri-min-lat" name="min_lat" value="<?= $study['bbox_json'] ? e((string)json_decode($study['bbox_json'],true)[1]) : '' ?>" required></div>
+          <div class="field"><label for="esri-max-lon">Max Lon</label><input type="text" id="esri-max-lon" name="max_lon" value="<?= $study['bbox_json'] ? e((string)json_decode($study['bbox_json'],true)[2]) : '' ?>" required></div>
+          <div class="field"><label for="esri-max-lat">Max Lat</label><input type="text" id="esri-max-lat" name="max_lat" value="<?= $study['bbox_json'] ? e((string)json_decode($study['bbox_json'],true)[3]) : '' ?>" required></div>
         </div>
         <div class="tag-row">
           <button class="btn btn-primary" type="submit">Scarica l'immagine attuale</button>
@@ -317,19 +317,19 @@ require __DIR__ . '/partials/nav.php';
           </label>
           <div class="schedule-fields grid grid-2" style="display:none; margin-top:10px;">
             <div class="field">
-              <label>Ogni</label>
+              <label for="esri-schedule-interval-value">Ogni</label>
               <div style="display:flex; gap:6px; align-items:center;">
-                <input type="number" class="schedule-interval-value" value="1" min="1" style="width:70px;">
-                <select class="schedule-interval-unit">
+                <input id="esri-schedule-interval-value" type="number" class="schedule-interval-value" value="1" min="1" style="width:70px;">
+                <select class="schedule-interval-unit" aria-label="Unità dell'intervallo">
                   <option value="1">giorni</option>
                   <option value="7">settimane</option>
                 </select>
               </div>
             </div>
             <div class="field">
-              <label title="Percentuale di pixel cambiati sotto la quale una nuova ripresa è considerata identica alla precedente e viene scartata automaticamente.">Soglia duplicato</label>
+              <label for="esri-schedule-threshold" title="Percentuale di pixel cambiati sotto la quale una nuova ripresa è considerata identica alla precedente e viene scartata automaticamente.">Soglia duplicato</label>
               <div style="display:flex; gap:6px; align-items:center;">
-                <input type="number" class="schedule-threshold" value="0.5" min="0" max="100" step="0.1" style="width:70px;"> <span class="hint">% variazione minima</span>
+                <input id="esri-schedule-threshold" type="number" class="schedule-threshold" value="0.5" min="0" max="100" step="0.1" style="width:70px;"> <span class="hint">% variazione minima</span>
               </div>
             </div>
           </div>
@@ -358,7 +358,7 @@ require __DIR__ . '/partials/nav.php';
             </div>
             <div class="mode-toggle" style="gap:6px; align-items:center;">
               <span class="hint" title="Ruota l'area da scaricare: il servizio scarica automaticamente una zona di raccolta più ampia e ritaglia poi la ripresa già ruotata come mostrato in anteprima sulla mappa.">↻ Rotazione</span>
-              <input type="range" id="tiles-map-rotation" name="rotation" min="-180" max="180" value="0" step="1" style="width:100px;">
+              <input type="range" id="tiles-map-rotation" name="rotation" min="-180" max="180" value="0" step="1" style="width:100px;" aria-label="Rotazione dell'area, in gradi">
               <span class="hint" id="tiles-map-rotation-out">0°</span>
               <button type="button" class="btn btn-sm" id="tiles-map-rotation-reset" title="Azzera la rotazione">↺</button>
             </div>
@@ -371,13 +371,13 @@ require __DIR__ . '/partials/nav.php';
         </div>
 
         <div class="grid grid-4">
-          <div class="field"><label>Min Lon</label><input type="text" id="tiles-min-lon" name="min_lon" value="<?= $study['bbox_json'] ? e((string)json_decode($study['bbox_json'],true)[0]) : '' ?>" required></div>
-          <div class="field"><label>Min Lat</label><input type="text" id="tiles-min-lat" name="min_lat" value="<?= $study['bbox_json'] ? e((string)json_decode($study['bbox_json'],true)[1]) : '' ?>" required></div>
-          <div class="field"><label>Max Lon</label><input type="text" id="tiles-max-lon" name="max_lon" value="<?= $study['bbox_json'] ? e((string)json_decode($study['bbox_json'],true)[2]) : '' ?>" required></div>
-          <div class="field"><label>Max Lat</label><input type="text" id="tiles-max-lat" name="max_lat" value="<?= $study['bbox_json'] ? e((string)json_decode($study['bbox_json'],true)[3]) : '' ?>" required></div>
+          <div class="field"><label for="tiles-min-lon">Min Lon</label><input type="text" id="tiles-min-lon" name="min_lon" value="<?= $study['bbox_json'] ? e((string)json_decode($study['bbox_json'],true)[0]) : '' ?>" required></div>
+          <div class="field"><label for="tiles-min-lat">Min Lat</label><input type="text" id="tiles-min-lat" name="min_lat" value="<?= $study['bbox_json'] ? e((string)json_decode($study['bbox_json'],true)[1]) : '' ?>" required></div>
+          <div class="field"><label for="tiles-max-lon">Max Lon</label><input type="text" id="tiles-max-lon" name="max_lon" value="<?= $study['bbox_json'] ? e((string)json_decode($study['bbox_json'],true)[2]) : '' ?>" required></div>
+          <div class="field"><label for="tiles-max-lat">Max Lat</label><input type="text" id="tiles-max-lat" name="max_lat" value="<?= $study['bbox_json'] ? e((string)json_decode($study['bbox_json'],true)[3]) : '' ?>" required></div>
         </div>
         <div class="field">
-          <label>Fonte</label>
+          <label for="tiles-source">Fonte</label>
           <select name="tile_source_id" id="tiles-source">
             <?php foreach ($tileSources as $ts): ?>
               <option value="<?= e($ts['id']) ?>" data-max-zoom="<?= (int) $ts['max_zoom'] ?>" data-tile-px="<?= (int) $ts['tile_px'] ?>"<?= $ts['needs_date'] ? ' data-dates="' . e($ts['dates'] ?: 'non dichiarate') . '"' : '' ?>><?= e($ts['name']) ?></option>
@@ -386,12 +386,12 @@ require __DIR__ . '/partials/nav.php';
         </div>
         <div class="grid grid-2">
           <div class="field">
-            <label>Zoom <span class="info-tip" tabindex="0" data-tip="Automatico: il livello più dettagliato che sta nei limiti di una ripresa (25 megapixel, 600 tasselli). Se la fonte a quel livello non ha immagini si scende da soli, e la ripresa indica lo zoom ottenuto.">?</span></label>
+            <label for="tiles-zoom">Zoom <span class="info-tip" tabindex="0" data-tip="Automatico: il livello più dettagliato che sta nei limiti di una ripresa (25 megapixel, 600 tasselli). Se la fonte a quel livello non ha immagini si scende da soli, e la ripresa indica lo zoom ottenuto.">?</span></label>
             <select name="zoom" id="tiles-zoom"><option value="">Automatico</option></select>
           </div>
           <div class="field">
-            <label>Data dell'immagine <span class="info-tip" tabindex="0" data-tip="Le fonti a tasselli non dichiarano quando è stata scattata la foto, e il mosaico può mescolare epoche diverse. Se la conosci indicala: serve a ordinare le riprese e a dire il vero nelle pubblicazioni. Altrimenti la ripresa resta con data non nota.">?</span></label>
-            <input type="date" name="capture_date">
+            <label for="tiles-capture-date">Data dell'immagine <span class="info-tip" tabindex="0" data-tip="Le fonti a tasselli non dichiarano quando è stata scattata la foto, e il mosaico può mescolare epoche diverse. Se la conosci indicala: serve a ordinare le riprese e a dire il vero nelle pubblicazioni. Altrimenti la ripresa resta con data non nota.">?</span></label>
+            <input id="tiles-capture-date" type="date" name="capture_date">
           </div>
         </div>
         <div class="hint" id="tiles-dates" style="margin-bottom:6px;"></div>
@@ -407,25 +407,25 @@ require __DIR__ . '/partials/nav.php';
       <form id="tiles-import-form" class="chunked-form" data-kind="tiles" data-job="import_tiles" style="margin-top:16px; padding-top:16px; border-top:1px solid var(--line);">
         <input type="hidden" name="study_id" value="<?= (int)$studyId ?>">
         <div class="field">
-          <label>Importa un archivio di tasselli (MBTiles, o ZIP con cartelle z/x/y) <span class="info-tip" tabindex="0" data-tip="Il risultato di MapTilesDownloader (o di Sestante): nel formato MBTiles o repo, oppure la cartella output compressa in ZIP. Diventa una ripresa georiferita con tutta l'area dell'archivio. Fino a 2 GB.">?</span></label>
-          <input type="file" name="archive" accept=".mbtiles,.sqlite,.db,.zip" required>
+          <label for="ti-archive">Importa un archivio di tasselli (MBTiles, o ZIP con cartelle z/x/y) <span class="info-tip" tabindex="0" data-tip="Il risultato di MapTilesDownloader (o di Sestante): nel formato MBTiles o repo, oppure la cartella output compressa in ZIP. Diventa una ripresa georiferita con tutta l'area dell'archivio. Fino a 2 GB.">?</span></label>
+          <input id="ti-archive" type="file" name="archive" accept=".mbtiles,.sqlite,.db,.zip" required>
         </div>
         <div class="grid grid-2">
           <div class="field">
-            <label>Etichetta</label>
-            <input type="text" name="label" maxlength="200" placeholder="dal nome del file">
+            <label for="ti-label">Etichetta</label>
+            <input id="ti-label" type="text" name="label" maxlength="200" placeholder="dal nome del file">
           </div>
           <div class="field">
-            <label>Data dell'immagine</label>
-            <input type="date" name="capture_date">
+            <label for="ti-capture-date">Data dell'immagine</label>
+            <input id="ti-capture-date" type="date" name="capture_date">
           </div>
           <div class="field">
-            <label>Zoom <span class="info-tip" tabindex="0" data-tip="Il livello da usare, se l'archivio ne ha diversi. Vuoto: il più dettagliato.">?</span></label>
-            <input type="number" name="zoom" min="0" max="<?= TileSources::MAX_ZOOM ?>" placeholder="auto">
+            <label for="ti-zoom">Zoom <span class="info-tip" tabindex="0" data-tip="Il livello da usare, se l'archivio ne ha diversi. Vuoto: il più dettagliato.">?</span></label>
+            <input id="ti-zoom" type="number" name="zoom" min="0" max="<?= TileSources::MAX_ZOOM ?>" placeholder="auto">
           </div>
           <div class="field">
-            <label>Fonte / attribuzione</label>
-            <input type="text" name="attribution" maxlength="200" placeholder="dai metadati, se ci sono">
+            <label for="ti-attribution">Fonte / attribuzione</label>
+            <input id="ti-attribution" type="text" name="attribution" maxlength="200" placeholder="dai metadati, se ci sono">
           </div>
         </div>
         <button class="btn btn-primary" type="submit">Importa</button>
@@ -539,54 +539,54 @@ require __DIR__ . '/partials/nav.php';
   <div class="hint" style="margin-bottom:12px;">Applica filtri di enhancing a <strong id="enhance-target-label"></strong> senza eseguire un confronto — utile per pulire/valutare una ripresa da sola, o per ottenerne una versione migliorata da scaricare o riusare in un confronto.</div>
   <div class="grid grid-2">
     <div>
-      <div class="checkbox-row field"><input type="checkbox" id="eh-wb"><label style="margin:0;">Bilanciamento del bianco <span class="info-tip" tabindex="0" data-tip="Corregge eventuali dominanti di colore (es. dovute a condizioni atmosferiche o al sensore) tramite l'algoritmo gray-world, rendendo i colori dell'immagine più naturali e bilanciati.">?</span></label></div>
-      <div class="checkbox-row field"><input type="checkbox" id="eh-denoise"><label style="margin:0;">Riduzione rumore <span class="info-tip" tabindex="0" data-tip="Attenua il rumore fotografico/di compressione, utile per pulire una ripresa rumorosa prima di esportarla o riusarla in un confronto.">?</span></label></div>
+      <div class="checkbox-row field"><input type="checkbox" id="eh-wb"><label for="eh-wb" style="margin:0;">Bilanciamento del bianco <span class="info-tip" tabindex="0" data-tip="Corregge eventuali dominanti di colore (es. dovute a condizioni atmosferiche o al sensore) tramite l'algoritmo gray-world, rendendo i colori dell'immagine più naturali e bilanciati.">?</span></label></div>
+      <div class="checkbox-row field"><input type="checkbox" id="eh-denoise"><label for="eh-denoise" style="margin:0;">Riduzione rumore <span class="info-tip" tabindex="0" data-tip="Attenua il rumore fotografico/di compressione, utile per pulire una ripresa rumorosa prima di esportarla o riusarla in un confronto.">?</span></label></div>
       <div class="grid grid-2" style="margin-bottom:4px;">
-        <select id="eh-denoise-method">
+        <select id="eh-denoise-method" aria-label="Metodo di riduzione del rumore">
           <option value="gaussian">Gaussiano</option>
           <option value="median">Mediano</option>
           <option value="bilateral">Bilaterale</option>
           <option value="nlmeans">Non-local means</option>
         </select>
-        <input type="range" id="eh-denoise-strength" min="1" max="10" value="3">
+        <input type="range" id="eh-denoise-strength" aria-label="Intensità della riduzione del rumore" min="1" max="10" value="3">
       </div>
       <div class="hint" style="margin-bottom:12px;">Gaussiano: sfocatura morbida generica. Mediano: efficace contro il rumore isolato tipo "sale e pepe". Bilaterale: riduce il rumore preservando meglio i bordi netti. Non-local means: il più efficace, anche il più lento. Lo slider a destra ne regola l'intensità (valori alti = più filtro, rischio di perdere dettagli reali).</div>
-      <div class="checkbox-row field"><input type="checkbox" id="eh-clahe"><label style="margin:0;">CLAHE (contrasto adattivo) <span class="info-tip" tabindex="0" data-tip="Migliora il contrasto locale dell'immagine in modo adattivo, utile su riprese con foschia o forte variazione di illuminazione tra zone diverse della stessa immagine.">?</span></label></div>
+      <div class="checkbox-row field"><input type="checkbox" id="eh-clahe"><label for="eh-clahe" style="margin:0;">CLAHE (contrasto adattivo) <span class="info-tip" tabindex="0" data-tip="Migliora il contrasto locale dell'immagine in modo adattivo, utile su riprese con foschia o forte variazione di illuminazione tra zone diverse della stessa immagine.">?</span></label></div>
       <div class="field">
-        <label>Intensità (clip limit) <span class="val" id="eh-val-clahe-clip" style="margin-left:auto;">2.0</span></label>
+        <label for="eh-clahe-clip">Intensità (clip limit) <span class="val" id="eh-val-clahe-clip" style="margin-left:auto;">2.0</span></label>
         <input type="range" id="eh-clahe-clip" min="1" max="8" step="0.5" value="2.0">
       </div>
       <div class="field" style="margin-bottom:12px;">
-        <label>Località (dimensione tile) <span class="val" id="eh-val-clahe-grid" style="margin-left:auto;">8</span></label>
+        <label for="eh-clahe-grid">Località (dimensione tile) <span class="val" id="eh-val-clahe-grid" style="margin-left:auto;">8</span></label>
         <input type="range" id="eh-clahe-grid" min="2" max="16" step="1" value="8">
       </div>
     </div>
     <div>
-      <div class="checkbox-row field"><input type="checkbox" id="eh-hist-eq"><label style="margin:0;">Equalizzazione istogramma <span class="info-tip" tabindex="0" data-tip="Ridistribuisce l'intera gamma tonale dell'immagine per massimizzare il contrasto globale. Alternativa più semplice e uniforme al CLAHE: usa questa se il CLAHE introduce aloni innaturali, il CLAHE se invece serve un miglioramento più localizzato. Di norma non servono entrambe insieme.">?</span></label></div>
-      <div class="checkbox-row field"><input type="checkbox" id="eh-edge"><label style="margin:0;">Contorni (Canny) <span class="info-tip" tabindex="0" data-tip="Sostituisce l'immagine con la mappa dei bordi netti: utile per isolare il profilo di strutture/edifici dal resto della scena.">?</span></label></div>
+      <div class="checkbox-row field"><input type="checkbox" id="eh-hist-eq"><label for="eh-hist-eq" style="margin:0;">Equalizzazione istogramma <span class="info-tip" tabindex="0" data-tip="Ridistribuisce l'intera gamma tonale dell'immagine per massimizzare il contrasto globale. Alternativa più semplice e uniforme al CLAHE: usa questa se il CLAHE introduce aloni innaturali, il CLAHE se invece serve un miglioramento più localizzato. Di norma non servono entrambe insieme.">?</span></label></div>
+      <div class="checkbox-row field"><input type="checkbox" id="eh-edge"><label for="eh-edge" style="margin:0;">Contorni (Canny) <span class="info-tip" tabindex="0" data-tip="Sostituisce l'immagine con la mappa dei bordi netti: utile per isolare il profilo di strutture/edifici dal resto della scena.">?</span></label></div>
       <div class="grid grid-2" style="margin-bottom:12px;">
         <div class="field">
-          <label>Soglia bassa <span class="val" id="eh-val-edge-low" style="margin-left:auto;">50</span></label>
+          <label for="eh-edge-low">Soglia bassa <span class="val" id="eh-val-edge-low" style="margin-left:auto;">50</span></label>
           <input type="range" id="eh-edge-low" min="0" max="255" step="5" value="50">
         </div>
         <div class="field">
-          <label>Soglia alta <span class="val" id="eh-val-edge-high" style="margin-left:auto;">150</span></label>
+          <label for="eh-edge-high">Soglia alta <span class="val" id="eh-val-edge-high" style="margin-left:auto;">150</span></label>
           <input type="range" id="eh-edge-high" min="0" max="255" step="5" value="150">
         </div>
       </div>
-      <div class="checkbox-row field"><input type="checkbox" id="eh-gamma-enabled"><label style="margin:0;">Correzione gamma <span class="info-tip" tabindex="0" data-tip="Schiarisce o scurisce l'immagine in modo non lineare. Valori sopra 1 schiariscono le zone scure, valori sotto 1 le scuriscono ulteriormente. Utile su riprese sovra/sotto-esposte.">?</span></label></div>
+      <div class="checkbox-row field"><input type="checkbox" id="eh-gamma-enabled"><label for="eh-gamma-enabled" style="margin:0;">Correzione gamma <span class="info-tip" tabindex="0" data-tip="Schiarisce o scurisce l'immagine in modo non lineare. Valori sopra 1 schiariscono le zone scure, valori sotto 1 le scuriscono ulteriormente. Utile su riprese sovra/sotto-esposte.">?</span></label></div>
       <div class="field">
-        <label>Gamma <span class="val" id="eh-val-gamma" style="margin-left:auto;">1.0</span></label>
+        <label for="eh-gamma">Gamma <span class="val" id="eh-val-gamma" style="margin-left:auto;">1.0</span></label>
         <input type="range" id="eh-gamma" min="0.2" max="3" step="0.1" value="1.0">
       </div>
-      <div class="checkbox-row field"><input type="checkbox" id="eh-sharpen"><label style="margin:0;">Sharpening <span class="info-tip" tabindex="0" data-tip="Accentua i bordi e i dettagli fini dell'immagine, utile per rendere più leggibili i contorni di strutture in riprese leggermente sfocate.">?</span></label></div>
+      <div class="checkbox-row field"><input type="checkbox" id="eh-sharpen"><label for="eh-sharpen" style="margin:0;">Sharpening <span class="info-tip" tabindex="0" data-tip="Accentua i bordi e i dettagli fini dell'immagine, utile per rendere più leggibili i contorni di strutture in riprese leggermente sfocate.">?</span></label></div>
       <div class="field">
-        <label>Intensità sharpen <span class="info-tip" tabindex="0" data-tip="Quanto applicare l'accentuazione dei bordi: valori alti possono introdurre aloni artificiali attorno ai contorni.">?</span><span class="val" id="eh-val-sharpen" style="margin-left:auto;">1.0</span></label>
+        <label for="eh-sharpen-amount">Intensità sharpen <span class="info-tip" tabindex="0" data-tip="Quanto applicare l'accentuazione dei bordi: valori alti possono introdurre aloni artificiali attorno ai contorni.">?</span><span class="val" id="eh-val-sharpen" style="margin-left:auto;">1.0</span></label>
         <input type="range" id="eh-sharpen-amount" min="0" max="3" step="0.1" value="1.0">
       </div>
-      <div class="checkbox-row field"><input type="checkbox" id="eh-desaturate"><label style="margin:0;">Desaturazione B/N <span class="info-tip" tabindex="0" data-tip="Riduce gradualmente la saturazione del colore verso il bianco e nero. Utile per concentrarsi su bordi/texture/ombre (i cambiamenti strutturali reali) invece che su variazioni di colore dovute a stagione, angolo solare o sensore diverso, che possono distrarre o confondere la lettura.">?</span></label></div>
+      <div class="checkbox-row field"><input type="checkbox" id="eh-desaturate"><label for="eh-desaturate" style="margin:0;">Desaturazione B/N <span class="info-tip" tabindex="0" data-tip="Riduce gradualmente la saturazione del colore verso il bianco e nero. Utile per concentrarsi su bordi/texture/ombre (i cambiamenti strutturali reali) invece che su variazioni di colore dovute a stagione, angolo solare o sensore diverso, che possono distrarre o confondere la lettura.">?</span></label></div>
       <div class="field">
-        <label>Intensità desaturazione <span class="val" id="eh-val-desaturate" style="margin-left:auto;">1.0</span></label>
+        <label for="eh-desaturate-amount">Intensità desaturazione <span class="val" id="eh-val-desaturate" style="margin-left:auto;">1.0</span></label>
         <input type="range" id="eh-desaturate-amount" min="0" max="1" step="0.05" value="1.0">
         <div class="hint">0 = colore originale invariato, 1 = bianco e nero completo. Valori intermedi attenuano le dominanti cromatiche senza eliminarle del tutto.</div>
       </div>
@@ -606,7 +606,7 @@ require __DIR__ . '/partials/nav.php';
       <h3>Con filtri applicati</h3>
       <div class="viewer-stage"><img id="enhance-img-after" style="width:100%; display:block;" alt=""></div>
       <div style="display:flex; gap:8px; margin-top:10px; flex-wrap:wrap;">
-        <input type="text" id="enhance-save-label" placeholder="Etichetta (opzionale)" style="flex:1; min-width:160px;">
+        <input type="text" id="enhance-save-label" placeholder="Etichetta (opzionale)" aria-label="Etichetta della nuova ripresa" style="flex:1; min-width:160px;">
         <button class="btn btn-primary btn-sm" type="button" id="enhance-save-btn" title="Salva l'anteprima come nuova ripresa permanente in archivio, riusabile in qualunque confronto futuro.">💾 Salva come nuova ripresa</button>
       </div>
     </div>
@@ -625,7 +625,7 @@ require __DIR__ . '/partials/nav.php';
       <h3 id="spectral-result-title">Risultato</h3>
       <div class="viewer-stage"><img id="spectral-img-after" style="width:100%; display:block;" alt=""></div>
       <div style="display:flex; gap:8px; margin-top:10px; flex-wrap:wrap;">
-        <input type="text" id="spectral-save-label" placeholder="Etichetta (opzionale)" style="flex:1; min-width:160px;">
+        <input type="text" id="spectral-save-label" placeholder="Etichetta (opzionale)" aria-label="Etichetta della nuova ripresa" style="flex:1; min-width:160px;">
         <button class="btn btn-primary btn-sm" type="button" id="spectral-save-btn" title="Salva il risultato come nuova ripresa permanente in archivio.">💾 Salva come nuova ripresa</button>
       </div>
     </div>
@@ -654,7 +654,7 @@ require __DIR__ . '/partials/nav.php';
         <button type="button" class="btn btn-sm cp-zoom-btn" data-target="a" data-zoom="4">400%</button>
       </div>
       <div class="field" style="margin-bottom:6px;">
-        <label style="margin:0;">Zoom <span class="val" id="cp-zoom-val-a" style="margin-left:auto;">100%</span></label>
+        <label for="cp-zoom-slider-a" style="margin:0;">Zoom <span class="val" id="cp-zoom-val-a" style="margin-left:auto;">100%</span></label>
         <input type="range" id="cp-zoom-slider-a" min="10" max="800" step="1" value="100">
       </div>
       <div class="cp-scroll" id="cp-scroll-a" style="overflow:auto; max-height:420px; border:1px solid var(--border-color, #333); position:relative;">
@@ -672,7 +672,7 @@ require __DIR__ . '/partials/nav.php';
         <button type="button" class="btn btn-sm cp-zoom-btn" data-target="b" data-zoom="4">400%</button>
       </div>
       <div class="field" style="margin-bottom:6px;">
-        <label style="margin:0;">Zoom <span class="val" id="cp-zoom-val-b" style="margin-left:auto;">100%</span></label>
+        <label for="cp-zoom-slider-b" style="margin:0;">Zoom <span class="val" id="cp-zoom-val-b" style="margin-left:auto;">100%</span></label>
         <input type="range" id="cp-zoom-slider-b" min="10" max="800" step="1" value="100">
       </div>
       <div class="cp-scroll" id="cp-scroll-b" style="overflow:auto; max-height:420px; border:1px solid var(--border-color, #333); position:relative;">
@@ -716,7 +716,7 @@ require __DIR__ . '/partials/nav.php';
         </div>
       </div>
       <div class="field">
-        <label>Metodo diff <span class="info-tip" tabindex="0" data-tip="Automatico: robusto per le riprese ad alta risoluzione (sotto 1,5 m/pixel), SSIM per Sentinel. Robusto: uniforma i colori delle due riprese e confronta colore e luminosità a celle di 2 m; non risente della trama del terreno né di scarti di qualche metro fra le fonti, vede velivoli, edifici, cantieri, ma non oggetti più piccoli di qualche metro. SSIM: confronta la struttura locale pixel per pixel; adatto a Sentinel, sotto il metro segna come cambiata quasi tutta l'area fra epoche diverse. Differenza assoluta: confronta i pixel direttamente, veloce ma sensibile a luce e colore.">?</span></label>
+        <label for="opt-diff-method">Metodo diff <span class="info-tip" tabindex="0" data-tip="Automatico: robusto per le riprese ad alta risoluzione (sotto 1,5 m/pixel), SSIM per Sentinel. Robusto: uniforma i colori delle due riprese e confronta colore e luminosità a celle di 2 m; non risente della trama del terreno né di scarti di qualche metro fra le fonti, vede velivoli, edifici, cantieri, ma non oggetti più piccoli di qualche metro. SSIM: confronta la struttura locale pixel per pixel; adatto a Sentinel, sotto il metro segna come cambiata quasi tutta l'area fra epoche diverse. Differenza assoluta: confronta i pixel direttamente, veloce ma sensibile a luce e colore.">?</span></label>
         <select id="opt-diff-method">
           <?php foreach (ComparisonRunner::DIFF_METHODS as $value => $label): ?>
             <option value="<?= e($value) ?>" <?= $defaults['default_diff_method'] === $value ? 'selected' : '' ?>><?= e($label) ?></option>
@@ -724,30 +724,30 @@ require __DIR__ . '/partials/nav.php';
         </select>
       </div>
       <div class="field">
-        <label>Soglia threshold <span class="info-tip" tabindex="0" data-tip="Valore (0-255) sopra il quale una differenza tra le due immagini viene considerata un cambiamento reale. Più alta = meno falsi positivi ma rischio di perdere cambi sottili. Più bassa = più sensibile ma più rumore.">?</span><span class="val" id="val-threshold" style="margin-left:auto;"><?= e($defaults['default_threshold']) ?></span></label>
+        <label for="opt-threshold">Soglia threshold <span class="info-tip" tabindex="0" data-tip="Valore (0-255) sopra il quale una differenza tra le due immagini viene considerata un cambiamento reale. Più alta = meno falsi positivi ma rischio di perdere cambi sottili. Più bassa = più sensibile ma più rumore.">?</span><span class="val" id="val-threshold" style="margin-left:auto;"><?= e($defaults['default_threshold']) ?></span></label>
         <input type="range" id="opt-threshold" min="1" max="255" value="<?= e($defaults['default_threshold']) ?>">
         <div class="hint">Più alta = meno sensibile (meno falsi positivi, rischio di perdere cambi sottili).</div>
       </div>
       <div class="checkbox-row field">
         <input type="checkbox" id="opt-otsu">
-        <label style="margin:0;">Soglia automatica (Otsu) — ignora lo slider sopra <span class="info-tip" tabindex="0" data-tip="Calcola automaticamente la soglia migliore analizzando la distribuzione delle differenze nell'immagine, invece di usare il valore fisso impostato sopra. Utile quando non sai quale soglia impostare.">?</span></label>
+        <label for="opt-otsu" style="margin:0;">Soglia automatica (Otsu) — ignora lo slider sopra <span class="info-tip" tabindex="0" data-tip="Calcola automaticamente la soglia migliore analizzando la distribuzione delle differenze nell'immagine, invece di usare il valore fisso impostato sopra. Utile quando non sai quale soglia impostare.">?</span></label>
       </div>
       <div class="field">
-        <label>Area minima blob (px²) <span class="info-tip" tabindex="0" data-tip="Scarta le zone di cambiamento più piccole di questo numero di pixel². Aumentala per eliminare rumore fotografico e micro-variazioni; abbassala se rischi di perdere piccoli dettagli rilevanti.">?</span><span class="val" id="val-minarea" style="margin-left:auto;"><?= e($defaults['default_min_blob_area']) ?></span></label>
+        <label for="opt-minarea">Area minima blob (px²) <span class="info-tip" tabindex="0" data-tip="Scarta le zone di cambiamento più piccole di questo numero di pixel². Aumentala per eliminare rumore fotografico e micro-variazioni; abbassala se rischi di perdere piccoli dettagli rilevanti.">?</span><span class="val" id="val-minarea" style="margin-left:auto;"><?= e($defaults['default_min_blob_area']) ?></span></label>
         <input type="range" id="opt-minarea" min="0" max="2000" step="10" value="<?= e($defaults['default_min_blob_area']) ?>">
         <div class="hint">Scarta le regioni di cambiamento più piccole di questa area (riduce falsi positivi da rumore).</div>
       </div>
       <div class="field">
-        <label>Pulizia morfologica (kernel) <span class="info-tip" tabindex="0" data-tip="Dimensione del filtro usato per ripulire la maschera delle differenze: rimuove i puntini isolati (rumore) e richiude piccoli buchi dentro le aree di cambiamento reale, per ottenere regioni più compatte e leggibili.">?</span><span class="val" id="val-morph" style="margin-left:auto;"><?= e($defaults['default_morph_kernel']) ?></span></label>
+        <label for="opt-morph">Pulizia morfologica (kernel) <span class="info-tip" tabindex="0" data-tip="Dimensione del filtro usato per ripulire la maschera delle differenze: rimuove i puntini isolati (rumore) e richiude piccoli buchi dentro le aree di cambiamento reale, per ottenere regioni più compatte e leggibili.">?</span><span class="val" id="val-morph" style="margin-left:auto;"><?= e($defaults['default_morph_kernel']) ?></span></label>
         <input type="range" id="opt-morph" min="1" max="15" step="2" value="<?= e($defaults['default_morph_kernel']) ?>">
       </div>
       <div class="field">
-        <label>Opacità overlay <span class="info-tip" tabindex="0" data-tip="Trasparenza del colore usato per evidenziare le zone di cambiamento nell'immagine overlay. Valori più alti rendono l'evidenziazione più marcata.">?</span><span class="val" id="val-alpha" style="margin-left:auto;"><?= e($defaults['default_overlay_alpha']) ?></span></label>
+        <label for="opt-alpha">Opacità overlay <span class="info-tip" tabindex="0" data-tip="Trasparenza del colore usato per evidenziare le zone di cambiamento nell'immagine overlay. Valori più alti rendono l'evidenziazione più marcata.">?</span><span class="val" id="val-alpha" style="margin-left:auto;"><?= e($defaults['default_overlay_alpha']) ?></span></label>
         <input type="range" id="opt-alpha" min="0.05" max="0.9" step="0.05" value="<?= e($defaults['default_overlay_alpha']) ?>">
       </div>
       <?php if ($studyZones = array_filter(StudyZone::forStudy($studyId), fn($z) => count($z['polygon'] ?? []) >= 3)): ?>
       <div class="field">
-        <label>Solo in una zona <span class="info-tip" tabindex="0" data-tip="Limita differenze, conteggi e oggetti a una zona di conteggio dello studio, di qualunque forma: un piazzale, un molo, un isolato. La ripresa A deve avere le coordinate. L'allineamento e i colori si calcolano comunque su tutta l'area comune.">?</span></label>
+        <label for="opt-zone">Solo in una zona <span class="info-tip" tabindex="0" data-tip="Limita differenze, conteggi e oggetti a una zona di conteggio dello studio, di qualunque forma: un piazzale, un molo, un isolato. La ripresa A deve avere le coordinate. L'allineamento e i colori si calcolano comunque su tutta l'area comune.">?</span></label>
         <select id="opt-zone">
           <option value="">Tutta l'area comune</option>
           <?php foreach ($studyZones as $z): ?><option value="<?= (int) $z['id'] ?>"><?= e($z['name']) ?></option><?php endforeach; ?>
@@ -756,15 +756,15 @@ require __DIR__ . '/partials/nav.php';
       <?php endif; ?>
       <div class="checkbox-row field">
         <input type="checkbox" id="opt-objects" checked>
-        <label style="margin:0;">Confronta anche gli oggetti (velivoli, navi, veicoli) <span class="info-tip" tabindex="0" data-tip="Usa il rilevamento automatico su entrambe le riprese (lo esegue se manca) e confronta gli oggetti trovati per posizione geografica, categoria e dimensioni: comparsi, spariti, rimasti. Non risente di ombre, colori o trama del terreno. Solo per riprese georiferite più dettagliate di 2 m/pixel; un oggetto spostato di qualche decina di metri risulta sparito da un posto e comparso in un altro.">?</span></label>
+        <label for="opt-objects" style="margin:0;">Confronta anche gli oggetti (velivoli, navi, veicoli) <span class="info-tip" tabindex="0" data-tip="Usa il rilevamento automatico su entrambe le riprese (lo esegue se manca) e confronta gli oggetti trovati per posizione geografica, categoria e dimensioni: comparsi, spariti, rimasti. Non risente di ombre, colori o trama del terreno. Solo per riprese georiferite più dettagliate di 2 m/pixel; un oggetto spostato di qualche decina di metri risulta sparito da un posto e comparso in un altro.">?</span></label>
       </div>
       <div class="checkbox-row field">
         <input type="checkbox" id="opt-mask-clouds" checked>
-        <label style="margin:0;">Escludi le nuvole (Sentinel-2) <span class="info-tip" tabindex="0" data-tip="Lascia fuori dal confronto le zone coperte da nuvole, veli e ombre di nuvole in una delle due riprese, secondo la classificazione di Copernicus: nell'overlay sono velate di grigio, e il risultato dice quanta area è rimasta esclusa. Vale per le riprese Sentinel-2 scaricate da questa versione in poi; per Esri le nuvole non sono note.">?</span></label>
+        <label for="opt-mask-clouds" style="margin:0;">Escludi le nuvole (Sentinel-2) <span class="info-tip" tabindex="0" data-tip="Lascia fuori dal confronto le zone coperte da nuvole, veli e ombre di nuvole in una delle due riprese, secondo la classificazione di Copernicus: nell'overlay sono velate di grigio, e il risultato dice quanta area è rimasta esclusa. Vale per le riprese Sentinel-2 scaricate da questa versione in poi; per Esri le nuvole non sono note.">?</span></label>
       </div>
       <div class="checkbox-row field" id="opt-align-row">
         <input type="checkbox" id="opt-align" checked>
-        <label style="margin:0;">Allinea automaticamente le due riprese prima del confronto <span class="info-tip" tabindex="0" data-tip="Corregge piccoli disallineamenti tra le due riprese (rotazione, traslazione, scala) prima di confrontarle, tramite riconoscimento automatico dei punti in comune (motore ORB+ECC). Consigliato quasi sempre: senza allineamento, anche un piccolo scostamento nell'inquadratura genera falsi cambiamenti lungo tutti i bordi degli oggetti.">?</span></label>
+        <label for="opt-align" style="margin:0;">Allinea automaticamente le due riprese prima del confronto <span class="info-tip" tabindex="0" data-tip="Corregge piccoli disallineamenti tra le due riprese (rotazione, traslazione, scala) prima di confrontarle, tramite riconoscimento automatico dei punti in comune (motore ORB+ECC). Consigliato quasi sempre: senza allineamento, anche un piccolo scostamento nell'inquadratura genera falsi cambiamenti lungo tutti i bordi degli oggetti.">?</span></label>
       </div>
       <div class="field">
         <label>Modalità di allineamento <span class="info-tip" tabindex="0" data-tip="Automatico: se entrambe le riprese sono georiferite (scaricate da Copernicus o Esri, o derivate da queste) le allinea dalle coordinate geografiche, il metodo più affidabile fra fonti ed epoche diverse, e poi rifinisce confrontando le immagini; altrimenti cerca punti in comune nelle immagini (ORB+ECC). Solo dalle immagini: sempre il secondo metodo. Manuale: indichi tu coppie di punti corrispondenti — per le immagini caricate senza coordinate, quando il resto non basta.">?</span></label>
@@ -781,41 +781,41 @@ require __DIR__ . '/partials/nav.php';
     </div>
     <div>
       <h3>Enhancement pre-analisi (applicato a entrambe le riprese)</h3>
-      <div class="checkbox-row field"><input type="checkbox" id="opt-wb"><label style="margin:0;">Bilanciamento del bianco (gray-world) <span class="info-tip" tabindex="0" data-tip="Corregge eventuali dominanti di colore causate da condizioni atmosferiche o sensori diversi tra le due riprese, per renderle più comparabili prima del confronto.">?</span></label></div>
-      <div class="checkbox-row field"><input type="checkbox" id="opt-denoise"><label style="margin:0;">Riduzione rumore <span class="info-tip" tabindex="0" data-tip="Attenua il rumore fotografico/di compressione prima del confronto, riducendo i falsi positivi causati da variazioni casuali di singoli pixel piuttosto che da cambiamenti reali.">?</span></label></div>
+      <div class="checkbox-row field"><input type="checkbox" id="opt-wb"><label for="opt-wb" style="margin:0;">Bilanciamento del bianco (gray-world) <span class="info-tip" tabindex="0" data-tip="Corregge eventuali dominanti di colore causate da condizioni atmosferiche o sensori diversi tra le due riprese, per renderle più comparabili prima del confronto.">?</span></label></div>
+      <div class="checkbox-row field"><input type="checkbox" id="opt-denoise"><label for="opt-denoise" style="margin:0;">Riduzione rumore <span class="info-tip" tabindex="0" data-tip="Attenua il rumore fotografico/di compressione prima del confronto, riducendo i falsi positivi causati da variazioni casuali di singoli pixel piuttosto che da cambiamenti reali.">?</span></label></div>
       <div class="grid grid-2" style="margin-bottom:4px;">
-        <select id="opt-denoise-method">
+        <select id="opt-denoise-method" aria-label="Metodo di riduzione del rumore">
           <option value="gaussian">Gaussiano</option>
           <option value="median">Mediano</option>
           <option value="bilateral">Bilaterale</option>
           <option value="nlmeans">Non-local means</option>
         </select>
-        <input type="range" id="opt-denoise-strength" min="1" max="10" value="3">
+        <input type="range" id="opt-denoise-strength" aria-label="Intensità della riduzione del rumore" min="1" max="10" value="3">
       </div>
       <div class="hint" style="margin-bottom:12px;">Gaussiano: sfocatura morbida generica. Mediano: efficace contro il rumore isolato tipo "sale e pepe". Bilaterale: riduce il rumore preservando meglio i bordi netti. Non-local means: il più efficace, anche il più lento. Lo slider a destra ne regola l'intensità (valori alti = più filtro, rischio di perdere dettagli reali).</div>
-      <div class="checkbox-row field"><input type="checkbox" id="opt-clahe"><label style="margin:0;">CLAHE (contrasto adattivo) <span class="info-tip" tabindex="0" data-tip="Migliora il contrasto locale dell'immagine in modo adattivo, utile su riprese con foschia o forte variazione di illuminazione tra zone diverse della stessa immagine.">?</span></label></div>
+      <div class="checkbox-row field"><input type="checkbox" id="opt-clahe"><label for="opt-clahe" style="margin:0;">CLAHE (contrasto adattivo) <span class="info-tip" tabindex="0" data-tip="Migliora il contrasto locale dell'immagine in modo adattivo, utile su riprese con foschia o forte variazione di illuminazione tra zone diverse della stessa immagine.">?</span></label></div>
       <div class="field">
-        <label>Intensità (clip limit) <span class="info-tip" tabindex="0" data-tip="Quanto il contrasto locale può essere amplificato in ogni zona: valori alti = più contrasto ma rischio di aloni/rumore amplificato, valori bassi = effetto più delicato.">?</span><span class="val" id="val-clahe-clip" style="margin-left:auto;">2.0</span></label>
+        <label for="opt-clahe-clip">Intensità (clip limit) <span class="info-tip" tabindex="0" data-tip="Quanto il contrasto locale può essere amplificato in ogni zona: valori alti = più contrasto ma rischio di aloni/rumore amplificato, valori bassi = effetto più delicato.">?</span><span class="val" id="val-clahe-clip" style="margin-left:auto;">2.0</span></label>
         <input type="range" id="opt-clahe-clip" min="1" max="8" step="0.5" value="2.0">
       </div>
       <div class="field" style="margin-bottom:12px;">
-        <label>Località (dimensione tile) <span class="info-tip" tabindex="0" data-tip="Dimensione delle zone in cui l'immagine viene divisa per calcolare il contrasto locale: valori bassi (tile più piccole) = effetto più localizzato/dettagliato, valori alti = più simile a un'equalizzazione globale.">?</span><span class="val" id="val-clahe-grid" style="margin-left:auto;">8</span></label>
+        <label for="opt-clahe-grid">Località (dimensione tile) <span class="info-tip" tabindex="0" data-tip="Dimensione delle zone in cui l'immagine viene divisa per calcolare il contrasto locale: valori bassi (tile più piccole) = effetto più localizzato/dettagliato, valori alti = più simile a un'equalizzazione globale.">?</span><span class="val" id="val-clahe-grid" style="margin-left:auto;">8</span></label>
         <input type="range" id="opt-clahe-grid" min="2" max="16" step="1" value="8">
       </div>
-      <div class="checkbox-row field"><input type="checkbox" id="opt-hist-eq"><label style="margin:0;">Equalizzazione istogramma <span class="info-tip" tabindex="0" data-tip="Ridistribuisce l'intera gamma tonale dell'immagine per massimizzare il contrasto globale. Alternativa più semplice e uniforme al CLAHE: usa questa se il CLAHE introduce aloni innaturali, il CLAHE se invece serve un miglioramento più localizzato. Di norma non servono entrambe insieme.">?</span></label></div>
-      <div class="checkbox-row field"><input type="checkbox" id="opt-gamma-enabled"><label style="margin:0;">Correzione gamma <span class="info-tip" tabindex="0" data-tip="Schiarisce o scurisce l'immagine in modo non lineare. Valori sopra 1 schiariscono le zone scure, valori sotto 1 le scuriscono ulteriormente. Utile su riprese sovra/sotto-esposte.">?</span></label></div>
+      <div class="checkbox-row field"><input type="checkbox" id="opt-hist-eq"><label for="opt-hist-eq" style="margin:0;">Equalizzazione istogramma <span class="info-tip" tabindex="0" data-tip="Ridistribuisce l'intera gamma tonale dell'immagine per massimizzare il contrasto globale. Alternativa più semplice e uniforme al CLAHE: usa questa se il CLAHE introduce aloni innaturali, il CLAHE se invece serve un miglioramento più localizzato. Di norma non servono entrambe insieme.">?</span></label></div>
+      <div class="checkbox-row field"><input type="checkbox" id="opt-gamma-enabled"><label for="opt-gamma-enabled" style="margin:0;">Correzione gamma <span class="info-tip" tabindex="0" data-tip="Schiarisce o scurisce l'immagine in modo non lineare. Valori sopra 1 schiariscono le zone scure, valori sotto 1 le scuriscono ulteriormente. Utile su riprese sovra/sotto-esposte.">?</span></label></div>
       <div class="field">
-        <label>Gamma <span class="val" id="val-gamma" style="margin-left:auto;">1.0</span></label>
+        <label for="opt-gamma">Gamma <span class="val" id="val-gamma" style="margin-left:auto;">1.0</span></label>
         <input type="range" id="opt-gamma" min="0.2" max="3" step="0.1" value="1.0">
       </div>
-      <div class="checkbox-row field"><input type="checkbox" id="opt-sharpen"><label style="margin:0;">Sharpening <span class="info-tip" tabindex="0" data-tip="Accentua i bordi e i dettagli fini dell'immagine, utile per rendere più leggibili i contorni di strutture in riprese leggermente sfocate.">?</span></label></div>
+      <div class="checkbox-row field"><input type="checkbox" id="opt-sharpen"><label for="opt-sharpen" style="margin:0;">Sharpening <span class="info-tip" tabindex="0" data-tip="Accentua i bordi e i dettagli fini dell'immagine, utile per rendere più leggibili i contorni di strutture in riprese leggermente sfocate.">?</span></label></div>
       <div class="field">
-        <label>Intensità sharpen <span class="info-tip" tabindex="0" data-tip="Quanto applicare l'accentuazione dei bordi: valori alti possono introdurre aloni artificiali attorno ai contorni.">?</span><span class="val" id="val-sharpen" style="margin-left:auto;">1.0</span></label>
+        <label for="opt-sharpen-amount">Intensità sharpen <span class="info-tip" tabindex="0" data-tip="Quanto applicare l'accentuazione dei bordi: valori alti possono introdurre aloni artificiali attorno ai contorni.">?</span><span class="val" id="val-sharpen" style="margin-left:auto;">1.0</span></label>
         <input type="range" id="opt-sharpen-amount" min="0" max="3" step="0.1" value="1.0">
       </div>
-      <div class="checkbox-row field"><input type="checkbox" id="opt-desaturate"><label style="margin:0;">Desaturazione B/N <span class="info-tip" tabindex="0" data-tip="Riduce gradualmente la saturazione del colore verso il bianco e nero su entrambe le riprese prima del confronto. Utile per concentrarsi su bordi/texture/ombre (i cambiamenti strutturali reali) invece che su variazioni di colore dovute a stagione, angolo solare o sensore diverso tra le due riprese, che possono generare falsi positivi cromatici.">?</span></label></div>
+      <div class="checkbox-row field"><input type="checkbox" id="opt-desaturate"><label for="opt-desaturate" style="margin:0;">Desaturazione B/N <span class="info-tip" tabindex="0" data-tip="Riduce gradualmente la saturazione del colore verso il bianco e nero su entrambe le riprese prima del confronto. Utile per concentrarsi su bordi/texture/ombre (i cambiamenti strutturali reali) invece che su variazioni di colore dovute a stagione, angolo solare o sensore diverso tra le due riprese, che possono generare falsi positivi cromatici.">?</span></label></div>
       <div class="field">
-        <label>Intensità desaturazione <span class="val" id="val-desaturate" style="margin-left:auto;">1.0</span></label>
+        <label for="opt-desaturate-amount">Intensità desaturazione <span class="val" id="val-desaturate" style="margin-left:auto;">1.0</span></label>
         <input type="range" id="opt-desaturate-amount" min="0" max="1" step="0.05" value="1.0">
         <div class="hint">0 = colore originale invariato, 1 = bianco e nero completo.</div>
       </div>
@@ -830,7 +830,7 @@ require __DIR__ . '/partials/nav.php';
   <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:10px;">
     <h2 style="margin:0;">Report differenze</h2>
     <div style="display:flex; flex-wrap:wrap; gap:8px; align-items:center;">
-      <input type="text" id="result-title" placeholder="Titolo del confronto (opzionale)" style="width:260px; max-width:100%; display:inline-block;">
+      <input type="text" id="result-title" placeholder="Titolo del confronto (opzionale)" aria-label="Titolo del confronto" style="width:260px; max-width:100%; display:inline-block;">
       <a class="btn btn-sm" id="comparison-viewer-link" href="#" title="Le due riprese allineate, a tutta pagina">⧉ Visore A/B a tutta pagina</a>
       <a class="btn btn-sm" id="export-comparison-btn" href="#" title="Scarica uno ZIP con riprese originali, immagini di risultato e report">⬇ Esporta pacchetto</a>
       <details class="menu" id="comparison-gis">
@@ -869,7 +869,7 @@ require __DIR__ . '/partials/nav.php';
   </div>
 
   <div style="margin:12px 0; padding:12px; border:1px solid var(--line); border-radius:4px;">
-    <label style="display:flex; align-items:center; gap:6px;">Condividi la vista corrente <span class="info-tip" tabindex="0" data-tip="Condivide l'immagine attualmente selezionata sopra (overlay/heatmap/maschera/contorni/originali — non disponibile per il visore A/B, che non è un'immagine salvata). Anteprima e didascalia sono sempre modificabili prima dell'invio, mai una pubblicazione automatica.">?</span></label>
+    <label for="cmp-share-caption" style="display:flex; align-items:center; gap:6px;">Condividi la vista corrente <span class="info-tip" tabindex="0" data-tip="Condivide l'immagine attualmente selezionata sopra (overlay/heatmap/maschera/contorni/originali — non disponibile per il visore A/B, che non è un'immagine salvata). Anteprima e didascalia sono sempre modificabili prima dell'invio, mai una pubblicazione automatica.">?</span></label>
     <textarea id="cmp-share-caption" rows="4" style="width:100%; margin-top:6px;"></textarea>
     <?php $publishPrefix = 'cmp'; $publishKind = 'comparison'; $publishTitle = $study['title']; require __DIR__ . '/partials/publish_options.php'; ?>
     <div id="cmp-esri-notice" style="display:none;"><?php $esriNoticeVisible = true; require __DIR__ . '/partials/esri_share_notice.php'; ?></div>

@@ -23,6 +23,12 @@
     sidebar.querySelectorAll('.nav a').forEach((a) => a.addEventListener('click', () => setOpen(false)));
 })();
 
+// Il "?" sta spesso dentro l'etichetta di una casella: leggere la spiegazione
+// non deve spuntarla, né portare via il fuoco che la tiene aperta sul telefono.
+document.addEventListener('click', (e) => {
+    if (e.target.closest('label .info-tip')) e.preventDefault();
+});
+
 // ---------- Pannelli collassabili ----------
 // Ogni .panel il cui primo figlio è un h2 diventa collassabile cliccando
 // l'intestazione (tranne quelli con data-no-collapse, es. il pannello di
@@ -77,15 +83,15 @@
     });
 })();
 
+let deleting = false; // una alla volta: un secondo tocco chiedeva di eliminare ciò che non c'era già più
 async function deleteEntity(type, id, redirectTo, confirmMessage) {
-    if (!confirm(confirmMessage || 'Confermi l\'eliminazione? L\'operazione non è reversibile.')) return;
-    const res = await fetch('api/delete.php', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ type, id }),
-    });
-    if (!res.ok) {
-        alert('Eliminazione fallita.');
+    if (deleting || !confirm(confirmMessage || 'Confermi l\'eliminazione? L\'operazione non è reversibile.')) return;
+    deleting = true;
+    try {
+        await apiRequest('api/delete.php', { type, id });
+    } catch (err) {
+        deleting = false;
+        alert('Eliminazione non riuscita: ' + err.message);
         return;
     }
     if (redirectTo) {

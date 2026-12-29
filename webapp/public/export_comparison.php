@@ -1,6 +1,7 @@
 <?php
 require __DIR__ . '/../src/bootstrap.php';
 Auth::requireLogin();
+Security::requireExportAllowed();
 
 set_time_limit(0); // impronte e ZIP di file da centinaia di MB
 $id = (int) ($_GET['id'] ?? 0);

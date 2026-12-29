@@ -134,6 +134,29 @@ test('oggetti: con l\'allineamento basta che A sia georiferita', function () {
     assert_same(['unchanged:plane'], oc_statuses($r));
 });
 
+test('allineamento incerto: lo segna il motore, o la confidenza bassa di uno trovato dalle immagini', function () {
+    $doubtful = fn(string $m, float $c, array $more = []) => Comparison::alignmentDoubtful(['method' => $m, 'confidence' => $c] + $more);
+    assert_same([true, true, false, false, false], [
+        $doubtful('orb+ecc', 0.3, ['doubtful' => true]), $doubtful('orb', 0.13), $doubtful('orb+ecc', 0.6),
+        $doubtful('geo', 0.1), $doubtful('manual-affine', 1.0),
+    ]);
+    assert_same(false, Comparison::alignmentDoubtful([]), 'confronti senza dati di allineamento');
+});
+
+test('oggetti: con un allineamento incerto valgono le coordinate, e se mancano lo si dice', function () {
+    $wrong = ['method' => 'orb', 'confidence' => 0.1, 'b_to_a' => [[1, 0, 0.2], [0, 1, 0], [0, 0, 1]]];
+    $det = fn() => oc_det([oc_obj('plane', 0.4, 0.4)]);
+    $r = ObjectChange::forCaptures(oc_capture(901, OC_BBOX), oc_capture(902, OC_BBOX), $det(), $det(), $wrong);
+    assert_same(['unchanged:plane'], oc_statuses($r));
+    assert_same('coordinates', $r['positions']);
+    $noGeo = ['id' => 903, 'width' => 1000, 'height' => 1000, 'meta_json' => '{}'];
+    $r = ObjectChange::forCaptures(oc_capture(901, OC_BBOX), $noGeo, $det(), $det(), $wrong);
+    assert_true((bool) array_filter($r['notes'], fn($n) => str_contains($n, 'si somigliano troppo poco')), 'avviso');
+    // Lo stesso allineamento, ma sicuro, si usa com'è.
+    $r = ObjectChange::forCaptures(oc_capture(901, OC_BBOX), oc_capture(902, OC_BBOX), $det(), $det(), ['confidence' => 0.9] + $wrong);
+    assert_same(['appeared:plane', 'disappeared:plane'], oc_statuses($r));
+});
+
 test('oggetti: rilevamenti malformati ignorati, matrice non valida ignorata', function () {
     $bad = oc_det([
         ['class' => 'plane', 'confidence' => 0.9],                          // senza centro

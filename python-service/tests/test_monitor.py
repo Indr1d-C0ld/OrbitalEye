@@ -115,6 +115,21 @@ class IndexChangeTest(unittest.TestCase):
         water = index_change.analyse(soil, {**concrete, "swir": None}, full, None)["stats"]["water"]
         self.assertEqual(water["after"]["share"], 1.0)
 
+    def test_campo_diventato_piazzale(self):
+        """Il cemento chiaro ha l'NDWI positivo dell'acqua: la vegetazione
+        persa e la severità lo saltavano, proprio dove si costruisce."""
+        field = self.scene(0.06, 0.04, 0.38, 0.40, 0.09)
+        concrete = self.scene(0.36, 0.34, 0.30, 0.32, 0.33)
+        concrete["swir"][:, :, 1] = round(0.36 * 255)
+        out = index_change.analyse(field, concrete, np.full((20, 20), 255, np.uint8), None)["stats"]
+        self.assertEqual(out["vegetation"]["lost"]["share"], 1.0)
+        self.assertEqual(sum(c["share"] for c in out["burn"]["classes"]), 1.0)
+        # L'acqua vera resta fuori da entrambe.
+        water = self.scene(0.08, 0.06, 0.02, 0.02, 0.01)
+        water["swir"][:, :, 1] = 3
+        out = index_change.analyse(field, water, np.full((20, 20), 255, np.uint8), None)["stats"]
+        self.assertEqual((out["water"]["appeared"]["share"], out["vegetation"]["lost"]["share"]), (1.0, 0.0))
+
     def test_neve_non_e_un_incendio(self):
         snow = self.scene(0.8 / 2.5, 0.32, 0.75, 0.75, 0.08)
         snow["tc"][:] = 255  # satura nel vero colore
@@ -456,6 +471,66 @@ class DamageTest(unittest.TestCase):
         o = radar_damage.plan([36, 36, 36.1, 36.1], "2023-02-06", 100, 100, post_months=6, today=self.NOW, search=s)["orbits"][0]
         self.assertEqual((len(o["post"]), o["control"]), (12, 12))
         self.assertGreater(o["post"][-1], "2023-07-28")
+
+    BOX = [16.0, 41.0, 16.0072, 41.0054]
+
+    def short_plan(self, orbits=((1, 4), (2, 0))):
+        """Un anno di passaggi ogni 12 giorni e 30 giorni dopo l'evento: con
+        questi inizi cadono due passaggi dopo, e tre nei 30 giorni prima."""
+        groups = []
+        for number, shift in orbits:
+            first = datetime(2022, 1, 1, tzinfo=timezone.utc) + timedelta(days=shift)
+            groups.append(passes(number, [(first + timedelta(days=12 * i)).strftime("%Y-%m-%d") for i in range(60)]))
+        return radar_damage.plan(self.BOX, "2023-02-06", 60, 60, post_months=1, today=self.NOW, search=self.search(*groups))
+
+    def test_controllo_con_gli_stessi_passaggi_del_dopo(self):
+        plans = [self.short_plan(((1, shift),))["orbits"][0] for shift in range(12)]
+        self.assertEqual({len(o["post"]) for o in plans}, {2, 3})
+        for o in plans:
+            self.assertEqual(o["control"], len(o["post"]))
+            # Gli ultimi prima dell'evento, e nessuno perso per strada.
+            self.assertLess(o["pre"][-1][:10], "2023-02-06")
+            self.assertGreaterEqual(len(o["pre"]), 30)
+
+    def noise(self, seed=4):
+        """Solo il rumore del radar, indipendente a ogni passaggio."""
+        rng = np.random.default_rng(seed)
+        return lambda bbox, when, w, h: np.stack([rng.gamma(5, m / 5, (h, w)) for m in (0.15, 0.03)]).astype(np.float32)
+
+    def test_poco_dopo_l_evento_il_rumore_non_diventa_danno(self):
+        # Con tre passaggi di controllo contro due la soglia proposta era la
+        # più bassa, e un quinto della città risultava danneggiato.
+        shifts = [s for s in range(12) if len(self.short_plan(((1, s),))["orbits"][0]["post"]) == 2]
+        p = self.short_plan(((1, shifts[0]), (2, shifts[1]), (3, shifts[2])))
+        s = radar_damage.run(self.BOX, p, 10, 10, use_mask=False, fetch=self.noise())["stats"]
+        flagged = next(t["share"] for t in s["thresholds"] if t["threshold"] == s["suggested"])
+        self.assertLess(flagged, 0.02)
+
+    def test_avviso_con_pochi_passaggi_dopo(self):
+        p = self.short_plan()
+        self.assertIn("Pochi passaggi", p["post_note"])
+        out = radar_damage.run(self.BOX, p, 10, 10, use_mask=False, fetch=self.noise())
+        self.assertIn("Pochi passaggi", out["stats"]["post_note"])
+        self.assertIsNone(radar_damage.post_note([4, 5]))
+
+    def test_passaggio_dopo_non_letto(self):
+        # Anche il controllo ne usa uno di meno: resta a parità di passaggi.
+        p = radar_damage.plan(self.BOX, "2023-02-06", 60, 60, today=self.NOW, search=self.search(
+            passes(1, [(datetime(2022, 1, 1) + timedelta(days=12 * i)).strftime("%Y-%m-%d") for i in range(60)])))
+        orbit = p["orbits"][0]
+        noise, lost = self.noise(), orbit["post"][1]
+        sizes = []
+        real = radar_damage.welch
+
+        def spy(pre, post):
+            sizes.append((int(pre.n.max()), int(post.n.max())))
+            return real(pre, post)
+
+        with mock.patch.object(radar_damage, "welch", spy):
+            radar_damage.run(self.BOX, p, 10, 10, use_mask=False,
+                             fetch=lambda b, d, w, h: radar_damage.DamageError("rete") if d == lost else noise(b, d, w, h))
+        n = len(orbit["post"]) - 1
+        self.assertEqual(sizes, [(len(orbit["pre"]), n), (len(orbit["pre"]) - n, n)])
 
     def test_date_impossibili(self):
         for event in ("0001-01-01", "2013-05-05"):

@@ -37,7 +37,7 @@ require __DIR__ . '/partials/nav.php';
   <?php foreach ($publications as $p):
       $st = $statusLabel[$p['status']] ?? [$p['status'], ''];
       $open = in_array($p['status'], ['pending', 'sending'], true); ?>
-    <div class="pub-item" id="pub-<?= (int)$p['id'] ?>" data-id="<?= (int)$p['id'] ?>" style="border-top:1px solid var(--line); padding:12px 0;">
+    <div class="pub-item" id="pub-<?= (int)$p['id'] ?>" data-id="<?= (int)$p['id'] ?>"<?= $p['uncertain'] ? ' data-uncertain="1"' : '' ?> style="border-top:1px solid var(--line); padding:12px 0;">
       <div style="display:flex; justify-content:space-between; gap:10px; flex-wrap:wrap; align-items:baseline;">
         <div>
           <strong>#<?= (int)$p['id'] ?> · <?= e($kindLabel[$p['kind']] ?? $p['kind']) ?></strong>
@@ -99,16 +99,19 @@ document.querySelectorAll('.pub-item').forEach((item) => {
   const buttons = item.querySelectorAll('.pub-approve, .pub-reject');
   async function decide(action) {
     const caption = item.querySelector('.pub-caption').value;
-    if (action === 'approve' && !confirm('Pubblicare sul canale la pubblicazione #' + id + '? Diventerà pubblica.')) return;
+    const resend = !!item.dataset.uncertain;
+    if (action === 'approve' && resend && !confirm('Dell\'invio precedente non si conosce l\'esito: la pubblicazione #' + id + ' può essere già sul canale. Hai controllato, e vuoi inviarla di nuovo?')) return;
+    if (action === 'approve' && !resend && !confirm('Pubblicare sul canale la pubblicazione #' + id + '? Diventerà pubblica.')) return;
     if (action === 'reject' && !confirm('Scartare la pubblicazione #' + id + '? Le immagini preparate vengono eliminate.')) return;
     buttons.forEach((b) => (b.disabled = true));
     status.textContent = action === 'approve' ? 'Pubblicazione in corso…' : 'Scarto…';
     try {
       const res = await fetch('api/publications.php', {
         method: 'POST', headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ action, id, caption }),
+        body: JSON.stringify({ action, id, caption, resend }),
       });
       const data = await res.json();
+      if (data.uncertain) item.dataset.uncertain = '1';
       if (!res.ok) throw new Error(data.error || 'Errore');
       location.reload();
     } catch (err) {
