@@ -79,7 +79,7 @@ if ($sourceCapture) {
     $meta += $derived;
 }
 
-$captureId = Capture::create(
+$captureId = CaptureStore::create(
     $studyId,
     $label,
     'upload',

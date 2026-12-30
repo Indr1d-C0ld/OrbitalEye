@@ -204,7 +204,7 @@ final class Custody
         return ['sha256' => $sha, 'size_bytes' => (int) filesize($full)];
     }
 
-    /** Impronte di una ripresa appena salvata (vedi Capture::create). */
+    /** Impronte di una ripresa appena salvata (vedi CaptureStore::create). */
     public static function recordCreation(int $captureId): void
     {
         $capture = Capture::find($captureId);

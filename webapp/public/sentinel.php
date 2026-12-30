@@ -139,8 +139,6 @@ window.SENTINEL = <?= js_json([
     'maps' => array_map(fn($m) => ['id' => $m['id'], 'title' => $m['title']], $maps),
 ]) ?>;
 </script>
-<?php foreach (['assets/leaflet/leaflet.js', 'assets/js/page.js', 'assets/js/series-chart.js', 'assets/js/sentinel.js'] as $src): ?>
-<script nonce="<?= Security::nonce() ?>" src="<?= $src ?>?v=<?= @filemtime(__DIR__ . '/' . $src) ?: time() ?>"></script>
-<?php endforeach; ?>
+<?= page_scripts('leaflet/leaflet.js', 'js/page.js', 'js/series-chart.js', 'js/sentinel.js') ?>
 
 <?php require __DIR__ . '/partials/footer.php'; ?>

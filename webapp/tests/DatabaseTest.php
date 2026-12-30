@@ -70,7 +70,7 @@ test('registro WAL: un database occupato resta com\'era e si riprova, e si può 
     $busy->exec('COMMIT');
     $use->invoke(null, $db, true);
     assert_same('wal', $mode($db));
-    assert_true(filesize($file) > 0, 'un database in WAL non è mai un file vuoto (vedi FirstRun::databaseLost)');
+    assert_true(filesize($file) > 0, 'un database in WAL non è mai un file vuoto (vedi Database::isLost)');
     unset($busy);
     $use->invoke(null, $db, false);
     assert_same('delete', $mode($db));

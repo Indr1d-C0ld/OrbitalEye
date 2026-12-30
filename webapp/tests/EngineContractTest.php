@@ -12,15 +12,34 @@ test('contratto: campo sconosciuto, mancante, di tipo sbagliato o fuori dai limi
     assert_same(['x.larghezza: il servizio non ha questo campo'], $wrong('/fetch/esri', $esri + ['larghezza' => 3]));
     assert_same(['x.bbox: manca'], $wrong('/fetch/esri', ['width' => 512]));
     assert_same(['x.bbox: 2 elementi, ne servono da 4 a 4'], $wrong('/fetch/esri', ['bbox' => [1, 2]]));
-    assert_same(['x.width: atteso integer, mandato "512"'], $wrong('/fetch/esri', ['width' => '512'] + $esri));
+    assert_same(['x.width: atteso integer, trovato "512"'], $wrong('/fetch/esri', ['width' => '512'] + $esri));
     assert_same(1, count($wrong('/fetch/wayback', $esri + ['release' => 0])));
     assert_same([], $wrong('/fetch/tiles', ['template' => 'https://x/{z}', 'bbox' => $esri['bbox'], 'zoom' => null]), 'null dove si può');
     assert_same(1, count($wrong('/fetch/tiles', ['template' => 'https://x/{z}', 'bbox' => $esri['bbox'], 'time' => '3 marzo'])));
     $compare = ['capture_a_path' => 'a', 'capture_b_path' => 'b'];
     assert_same(['x.diff_method: "auto" non è fra ssim, absdiff, robust'], $wrong('/analysis/compare', $compare + ['diff_method' => 'auto']));
     // Un filtro senza parametri scritto [] diventa una lista, che il servizio rifiuta.
-    assert_same(['x.enhance_a[0].params: atteso object, mandato []'], $wrong('/analysis/compare', $compare + ['enhance_a' => [['filter' => 'clahe', 'params' => []]]]));
+    assert_same(['x.enhance_a[0].params: atteso object, trovato []'], $wrong('/analysis/compare', $compare + ['enhance_a' => [['filter' => 'clahe', 'params' => []]]]));
     assert_same(['x.enhance_a[0].params.grid: il filtro clahe non ha questo parametro'], $wrong('/analysis/compare', $compare + ['enhance_a' => [['filter' => 'clahe', 'params' => ['grid' => 8]]]]));
+});
+
+test('contratto: una risposta finta può essere incompleta, non inventata', function () {
+    $schema = EngineContract::contract()['answers'];
+    assert_same(array_keys(EngineContract::contract()['requests']), array_keys($schema));
+    $wrong = fn(string $path, array $answer) => EngineContract::differences(json_decode(json_encode($answer)), $schema[$path], 'x', true);
+    assert_same([], $wrong('/analysis/enhance', ['relative_path' => 'processed/a.png']));
+    assert_same(['x.percorso: il servizio non ha questo campo'], $wrong('/analysis/enhance', ['percorso' => 'processed/a.png']));
+    assert_same(['x.passes[0].aoi_cloud: atteso number, trovato "3%"'], $wrong('/fetch/catalog/sentinel2', ['passes' => [['aoi_cloud' => '3%']]]));
+    assert_same([], $wrong('/fetch/catalog/sentinel2', ['passes' => [['aoi_cloud' => null]]]));
+    assert_same([], $wrong('/analysis/compare', ['stats' => [], 'regions' => []]), 'un oggetto vuoto in PHP');
+    assert_same(1, count($wrong('/analysis/compare', ['stats' => ['indices' => ['water' => ['appeared' => 0.2]]]])));
+    $found = EngineContract::$found;
+    try {
+        cs_stub(fn() => ['percorso' => 'x'], fn() => (new PythonServiceClient())->post('/fetch/usage', []));
+        assert_same(['risposta di /fetch/usage.percorso: il servizio non ha questo campo'], EngineContract::$found);
+    } finally {
+        EngineContract::$found = $found;
+    }
 });
 
 /** Due riprese georiferite dello stesso studio, con file veri. */
@@ -78,7 +97,7 @@ test('filtri: anteprima e copia salvata, che eredita area, rotazione, scala e da
 
 test('indici: la richiesta porta la banda giusta, e i fuochi hanno coordinate e superficie', function () {
     $s = cu_study();
-    $c = Capture::find(Capture::create($s, 'S2', 'sentinelhub', '2026-08-01', 'raw/ec.png', 100, 100,
+    $c = Capture::find(CaptureStore::create($s, 'S2', 'sentinelhub', '2026-08-01', 'raw/ec.png', 100, 100,
         ['bbox' => [14.0, 37.0, 14.01, 37.01], 'nir_relative_path' => 'raw/ec_nir.png', 'nir_gain' => 1.2, 'swir_relative_path' => 'raw/ec_swir.png']));
     foreach (array_keys(SpectralView::MODES) as $mode) {
         $view = cs_stub(fn(string $path, array $p) => ['relative_path' => 'processed/v.png']
@@ -130,11 +149,16 @@ test('radar e versione storica di Esri: scaricate con ciò che le identifica', f
 
 test('passaggi, costo di una serie e di una mappa dei danni: richieste accettate', function () {
     $study = sr_study();
-    $got = cs_stub(fn(string $path, array $p) => ['path' => $path, 'sent' => $p], fn() => [
+    $sent = [];
+    $got = cs_stub(function (string $path, array $p) use (&$sent): array {
+        $sent[$path] = $p;
+        return ['/sources/passes' => ['passes' => []], '/monitor/series/estimate' => ['units' => 1.5], '/monitor/damage/plan' => ['units' => 1.5, 'passes' => 7]][$path];
+    }, fn() => [
         SatellitePasses::compute($study, ['days' => '99', 'start_day' => '-2', 'groups' => ['free', 'radar', 'inventato']]),
         AreaSeries::estimate(AreaSeries::validate($study, ['sensors' => ['s2', 's1'], 'years' => 3])),
         DamageMap::plan($study, ['event' => '2023-02-06']),
     ]);
-    assert_same([['free', 'radar'], 10], [$got[0]['sent']['groups'], (int) $got[0]['sent']['days']]);
-    assert_same(['/monitor/series/estimate', '/monitor/damage/plan'], [$got[1]['path'], $got[2]['path']]);
+    assert_same(['/sources/passes', '/monitor/series/estimate', '/monitor/damage/plan'], array_keys($sent));
+    assert_same([['free', 'radar'], 10], [$sent['/sources/passes']['groups'], (int) $sent['/sources/passes']['days']]);
+    assert_same([1.5, 7], [$got[1]['units'], $got[2]['passes']]);
 });

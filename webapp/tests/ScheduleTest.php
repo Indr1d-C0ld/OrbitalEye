@@ -28,7 +28,7 @@ function st_due(int $id): bool
 /** Ripresa Esri di base e pianificazione che la sorveglia. */
 function st_esri(string $date): array
 {
-    $capture = Capture::create(test_study(), 'Base', 'raw/st.jpg', $date, 'esri', 1024, 1024, [
+    $capture = CaptureStore::create(test_study(), 'Base', 'raw/st.jpg', $date, 'esri', 1024, 1024, [
         'bbox' => ST_BBOX,
         'esri_imagery' => ['dominant_date' => $date, 'acquisitions' => [['date' => $date, 'sensor' => 'WV03', 'coverage' => 1.0]]],
     ]);

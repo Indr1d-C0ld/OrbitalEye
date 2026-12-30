@@ -112,7 +112,7 @@ final class Comparison
 
     public static function delete(int $id): void
     {
-        // Prima la riga, poi i file (vedi Capture::delete).
+        // Prima la riga, poi i file (vedi CaptureStore::delete).
         $comparison = self::find($id);
         $stmt = Database::get()->prepare('DELETE FROM comparisons WHERE id = :id');
         $stmt->execute([':id' => $id]);
@@ -124,7 +124,7 @@ final class Comparison
     /** Rimuove dal disco gli output di analisi (overlay, heatmap, maschera,
      * immagine allineata) associati a un confronto. Va chiamata dopo aver
      * eliminato la riga, anche quando l'eliminazione del confronto avviene
-     * in cascata insieme a una delle sue riprese (vedi Capture::delete). */
+     * in cascata insieme a una delle sue riprese (vedi CaptureStore::delete). */
     public static function deleteResultFiles(?string $resultPathsJson): void
     {
         if (!$resultPathsJson) {

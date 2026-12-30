@@ -1,0 +1,14 @@
+{
+  "_": "Casi che DetectionReviews.match (detection-reviews.js) e DetectionReview::match (PHP) devono risolvere allo stesso modo. Oggetti e verifiche: [centro x, centro y, metà lato]; matched: indice dell'oggetto → indice della verifica.",
+  "cases": [
+    { "name": "la verifica segue l'oggetto spostato di poco", "objects": [[0.501, 0.5, 0.025]], "reviews": [[0.5, 0.5, 0.025]], "matched": { "0": 0 } },
+    { "name": "un veicolo sotto l'ala non è l'aereo", "objects": [[0.5, 0.5, 0.025]], "reviews": [[0.505, 0.505, 0.009]], "matched": {} },
+    { "name": "raggi nel rapporto massimo, centri vicini", "objects": [[0.5, 0.5, 0.025]], "reviews": [[0.5, 0.502, 0.0101]], "matched": { "0": 0 } },
+    { "name": "oltre il 60% del raggio minore è un altro oggetto", "objects": [[0.5, 0.5, 0.02]], "reviews": [[0.5125, 0.5, 0.02]], "matched": {} },
+    { "name": "due oggetti vicini e una verifica: al più vicino", "objects": [[0.51, 0.5, 0.02], [0.502, 0.5, 0.02]], "reviews": [[0.5, 0.5, 0.02]], "matched": { "1": 0 } },
+    { "name": "uno a uno: la seconda verifica va all'altro oggetto", "objects": [[0.5, 0.5, 0.02], [0.51, 0.5, 0.02]], "reviews": [[0.503, 0.5, 0.02], [0.501, 0.5, 0.02]], "matched": { "0": 1, "1": 0 } },
+    { "name": "un oggetto minuscolo ha comunque un raggio minimo", "objects": [[0.3, 0.3, 0.0005]], "reviews": [[0.302, 0.3, 0.004]], "matched": { "0": 0 } },
+    { "name": "oltre il bordo: contano i punti riportati nell'immagine", "objects": [[0.0, 0.5, 0.04]], "reviews": [[0.02, 0.5, 0.04]], "matched": { "0": 0 } },
+    { "name": "nessuna verifica", "objects": [[0.5, 0.5, 0.02]], "reviews": [], "matched": {} }
+  ]
+}

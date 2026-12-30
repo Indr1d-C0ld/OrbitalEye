@@ -1,8 +1,7 @@
 <?php
 
 /**
- * Creazione dell'unico account e protezione dalle installazioni "rimaste senza
- * database".
+ * Creazione dell'unico account.
  *
  * Finché non c'è un account, setup.php è aperto a chiunque raggiunga
  * l'indirizzo. Il codice di installazione, scritto in un file fuori dalla
@@ -60,26 +59,5 @@ final class FirstRun
             @unlink(self::codeFile());
         }
         return $created;
-    }
-
-    /**
-     * Il database non c'è (o è un file vuoto), ma lo storage contiene riprese: è un'installazione
-     * già in uso che ha perso il database (disco non montato, percorso
-     * sbagliato, file spostato). Crearne uno vuoto nasconderebbe il guasto e
-     * riaprirebbe la registrazione.
-     */
-    public static function databaseLost(string $dbPath, string $storageRoot): bool
-    {
-        if (@filesize($dbPath) > 0) {
-            return false;
-        }
-        foreach (['raw', 'results'] as $dir) {
-            foreach (@scandir("$storageRoot/$dir") ?: [] as $name) {
-                if ($name[0] !== '.') {
-                    return true;
-                }
-            }
-        }
-        return false;
     }
 }

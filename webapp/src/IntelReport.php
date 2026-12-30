@@ -15,45 +15,6 @@
  */
 final class IntelReport
 {
-    /** ICD 203, tabella delle espressioni di probabilità. */
-    public const PROBABILITY = [
-        'almost_none' => ['quasi certamente no', '1-5%'],
-        'very_unlikely' => ['molto improbabile', '5-20%'],
-        'unlikely' => ['improbabile', '20-45%'],
-        'even' => ['circa alla pari', '45-55%'],
-        'likely' => ['probabile', '55-80%'],
-        'very_likely' => ['molto probabile', '80-95%'],
-        'almost_certain' => ['quasi certo', '95-99%'],
-        'fact' => ['osservato direttamente', '—'],
-    ];
-    public const CONFIDENCE = [
-        'high' => ['alta', 'fonti solide e concordi, poche ipotesi'],
-        'moderate' => ['media', 'fonti credibili, ma non bastano o si prestano ad altre letture'],
-        'low' => ['bassa', 'fonti scarse, frammentarie o di dubbia qualità'],
-    ];
-    /** Traffic Light Protocol 2.0 (FIRST): a chi si può far leggere. */
-    public const TLP = [
-        'TLP:CLEAR' => 'nessun limite di diffusione',
-        'TLP:GREEN' => 'solo nella propria comunità, non in pubblico',
-        'TLP:AMBER' => 'solo nella propria organizzazione e ai suoi clienti, a chi serve',
-        'TLP:AMBER+STRICT' => 'solo nella propria organizzazione, a chi serve',
-        'TLP:RED' => 'solo ai destinatari indicati',
-    ];
-    /** Affidabilità della fonte e credibilità dell'informazione (codice Admiralty). */
-    public const RELIABILITY = ['A' => 'completamente affidabile', 'B' => 'di solito affidabile', 'C' => 'abbastanza affidabile', 'D' => 'di solito non affidabile', 'E' => 'inaffidabile', 'F' => 'non giudicabile'];
-    public const CREDIBILITY = ['1' => 'confermata da altre fonti', '2' => 'probabilmente vera', '3' => 'forse vera', '4' => 'dubbia', '5' => 'improbabile', '6' => 'non giudicabile'];
-    public const SECTIONS = [
-        'timeline' => 'Cronologia',
-        'objects' => 'Arrivi e partenze di velivoli e navi',
-        'captures' => 'Riprese usate e impronte dei file',
-        'series' => 'Anomalie nelle serie Sentinel',
-        'damage' => 'Danni dal radar',
-        'hotspots' => 'Punti di calore',
-        'aircraft' => 'Aerei con transponder',
-        'ships' => 'Navi dal radar',
-        'limits' => 'Metodi e limiti',
-    ];
-    public const TEXTS = ['question' => 'Domanda', 'summary' => 'In breve', 'gaps' => 'Che cosa non sappiamo', 'outlook' => 'Che cosa tenere d\'occhio'];
     public const MAX_JUDGMENTS = 20;
     public const MAX_FIGURES = 20;
 
@@ -81,7 +42,7 @@ final class IntelReport
     private static function blank(): array
     {
         return ['tlp' => 'TLP:AMBER', 'reference' => '', 'author' => '', 'area' => '', 'from' => null, 'to' => null, 'question' => '', 'summary' => '', 'gaps' => '', 'outlook' => '',
-            'judgments' => [], 'captures' => [], 'comparisons' => [], 'ratings' => [], 'sections' => array_keys(self::SECTIONS), 'coordinates' => false];
+            'judgments' => [], 'captures' => [], 'comparisons' => [], 'ratings' => [], 'sections' => array_keys(ReportVocabulary::SECTIONS), 'coordinates' => false];
     }
 
     /** Nuova bozza, già compilata con ciò che lo studio contiene. */
@@ -126,44 +87,31 @@ final class IntelReport
                 throw new InvalidArgumentException('Un giudizio ha il campo "Si basa su" ma non il testo: scrivilo o togli il giudizio. Niente è stato salvato.');
             }
             if ($said !== '') {
-                $judgments[] = ['text' => $said, 'probability' => $pick($j['probability'] ?? '', self::PROBABILITY, 'likely'), 'confidence' => $pick($j['confidence'] ?? '', self::CONFIDENCE, 'moderate'),
+                $judgments[] = ['text' => $said, 'probability' => $pick($j['probability'] ?? '', ReportVocabulary::PROBABILITY, 'likely'), 'confidence' => $pick($j['confidence'] ?? '', ReportVocabulary::CONFIDENCE, 'moderate'),
                     'basis' => $basis];
             }
         }
         $ratings = [];
         foreach (is_array($p['ratings'] ?? null) ? $p['ratings'] : [] as $kind => $code) {
-            if (is_string($code) && preg_match('/^[A-F][1-6]$/', $code) && isset(self::ratingDefaults()[$kind])) {
+            if (is_string($code) && preg_match('/^[A-F][1-6]$/', $code) && isset(ReportVocabulary::ratingDefaults()[$kind])) {
                 $ratings[$kind] = $code;
             }
         }
         $content = [
-            'tlp' => $pick($p['tlp'] ?? '', self::TLP, 'TLP:AMBER'), 'reference' => $text($p['reference'] ?? '', 80), 'author' => $text($p['author'] ?? '', 80), 'area' => $text($p['area'] ?? '', 160),
+            'tlp' => $pick($p['tlp'] ?? '', ReportVocabulary::TLP, 'TLP:AMBER'), 'reference' => $text($p['reference'] ?? '', 80), 'author' => $text($p['author'] ?? '', 80), 'area' => $text($p['area'] ?? '', 160),
             'from' => iso_date($p['from'] ?? null), 'to' => iso_date($p['to'] ?? null),
             'judgments' => $judgments, 'captures' => $own($p['captures'] ?? [], 'captures'), 'comparisons' => $own($p['comparisons'] ?? [], 'comparisons'), 'ratings' => $ratings,
-            'sections' => array_values(array_intersect(array_keys(self::SECTIONS), is_array($p['sections'] ?? null) ? $p['sections'] : [])), 'coordinates' => !empty($p['coordinates']),
+            'sections' => array_values(array_intersect(array_keys(ReportVocabulary::SECTIONS), is_array($p['sections'] ?? null) ? $p['sections'] : [])), 'coordinates' => !empty($p['coordinates']),
         ];
         if ($content['from'] && $content['to'] && $content['from'] > $content['to']) {
             throw new InvalidArgumentException('Il periodo finisce prima di cominciare.');
         }
-        foreach (array_keys(self::TEXTS) as $k) {
+        foreach (array_keys(ReportVocabulary::TEXTS) as $k) {
             $content[$k] = $text($p[$k] ?? '', 8000);
         }
         Database::get()->prepare("UPDATE reports SET title = :t, content_json = :c, updated_at = datetime('now') WHERE id = :id")
             ->execute([':t' => $title, ':c' => json_encode($content), ':id' => $id]);
         return self::find($id);
-    }
-
-    /**
-     * Giudizio di partenza su ciascuna fonte, che l'analista può cambiare: di
-     * un'agenzia pubblica si conosce il sensore e il trattamento; in una foto
-     * caricata a mano no.
-     */
-    public static function ratingDefaults(): array
-    {
-        return [
-            'sentinel' => ['Copernicus Sentinel', 'A2'], 'esri' => ['Esri World Imagery', 'B2'], 'custom' => ['Altre fonti con attribuzione', 'C3'], 'upload' => ['Immagini caricate senza fonte', 'F6'],
-            'firms' => ['NASA FIRMS', 'A2'], 'adsb' => ['Transponder (adsb.lol)', 'B3'],
-        ];
     }
 
     public static function delete(int $id): void

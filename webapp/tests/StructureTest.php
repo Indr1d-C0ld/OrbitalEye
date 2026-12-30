@@ -1,5 +1,5 @@
 <?php
-// Dipendenze fra le classi: i cicli rimasti sono questi, e non devono crescere.
+// Dipendenze fra le classi: vanno in una direzione sola.
 
 /** Classi di src/ che ciascuna nomina, commenti esclusi: file => [file => true]. */
 function class_dependencies(string $dir): array
@@ -51,18 +51,10 @@ function class_cycles(array $uses): array
     return array_keys($cycles);
 }
 
-test('struttura: fra le classi non nascono altri cicli', function () {
+test('struttura: nessun ciclo fra le classi', function () {
     // Se la prova fallisce, la classe nuova chiama qualcosa che la chiama a sua
     // volta: di solito basta spostare la parte comune in una classe a sé.
-    // Se un gruppo si è rimpicciolito, aggiornare l'elenco.
-    assert_same([
-        'ApiToken Auth KnownBrowser LoginGuard',
-        'Capture Custody EsriImageryMetadata EsriWayback ImageryAttribution',
-        'Database FirstRun',
-        'Detection DetectionReview VisualLibrary',
-        'Hotspots ScheduledDownload SourceWatch',
-        'IntelReport ReportDocument',
-    ], class_cycles(class_dependencies(__DIR__ . '/../src')));
+    assert_same([], class_cycles(class_dependencies(__DIR__ . '/../src')));
 });
 
 test('struttura: Geo, CaptureMeta ed EnhancementSteps non dipendono da nessuna classe', function () {

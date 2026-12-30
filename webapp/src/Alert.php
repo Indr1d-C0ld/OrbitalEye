@@ -9,6 +9,9 @@
  */
 final class Alert
 {
+    /** Errori di fila dopo i quali un lavoro automatico (scaricamenti, serie, fonti) avvisa. */
+    public const AFTER_FAILURES = 3;
+
     public static function create(int $studyId, ?int $captureId, ?int $scheduleId, string $message, bool $notify = true, bool $hold = false): int
     {
         // $notify = false per ciò che l'analista ha appena fatto con le sue mani;

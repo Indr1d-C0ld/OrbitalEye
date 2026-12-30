@@ -180,7 +180,7 @@ final class ScheduleRunner
             } catch (Throwable $e) {
                 // Di solito è un guasto di pochi minuti: si riprova al giro dopo.
                 // Se dura si scarica comunque e si confronta per pixel.
-                if ($failures + 1 < ScheduledDownload::ALERT_AFTER_FAILURES) {
+                if ($failures + 1 < Alert::AFTER_FAILURES) {
                     $this->log('  Metadati Esri non leggibili (' . $e->getMessage() . '): riprovo al prossimo giro.');
                     ScheduledDownload::recordRun($id, 'error', null, 'metadati Esri: ' . $e->getMessage());
                     return;
@@ -294,7 +294,7 @@ final class ScheduleRunner
         $threshold = (float) $sched['duplicate_threshold'];
         if ($changedRatio < $threshold) {
             $this->log(sprintf('  Duplicato (variazione %.4f%% < soglia %.4f%%): scarto.', $changedRatio * 100, $threshold * 100));
-            Capture::delete($newCaptureId);
+            CaptureStore::delete($newCaptureId);
             ScheduledDownload::recordRun($id, 'duplicate', (int) $prevCapture['id']);
         } else {
             $this->log(sprintf('  Ripresa diversa (variazione %.4f%% >= soglia %.4f%%): tenuta, genero alert.', $changedRatio * 100, $threshold * 100));

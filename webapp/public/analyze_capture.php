@@ -638,14 +638,13 @@ document.getElementById('custody-verify-btn').addEventListener('click', async (e
   e.target.disabled = false;
 });
 </script>
-<script nonce="<?= Security::nonce() ?>" src="assets/js/coords.js?v=<?= @filemtime(__DIR__ . '/assets/js/coords.js') ?: time() ?>"></script>
-<script nonce="<?= Security::nonce() ?>" src="assets/js/geo-bar.js?v=<?= @filemtime(__DIR__ . '/assets/js/geo-bar.js') ?: time() ?>"></script>
-<script nonce="<?= Security::nonce() ?>" src="assets/js/shadow.js?v=<?= @filemtime(__DIR__ . '/assets/js/shadow.js') ?: time() ?>"></script>
-<script nonce="<?= Security::nonce() ?>" src="assets/js/undo.js?v=<?= @filemtime(__DIR__ . '/assets/js/undo.js') ?: time() ?>"></script>
-<script nonce="<?= Security::nonce() ?>" src="assets/js/zoom-pan.js?v=<?= @filemtime(__DIR__ . '/assets/js/zoom-pan.js') ?: time() ?>"></script>
-<script nonce="<?= Security::nonce() ?>" src="assets/js/enhance-steps.js?v=<?= @filemtime(__DIR__ . '/assets/js/enhance-steps.js') ?: time() ?>"></script>
-<script nonce="<?= Security::nonce() ?>" src="assets/js/image-adjust.js?v=<?= @filemtime(__DIR__ . '/assets/js/image-adjust.js') ?: time() ?>"></script>
-<script nonce="<?= Security::nonce() ?>" src="assets/js/measure.js?v=<?= @filemtime(__DIR__ . '/assets/js/measure.js') ?: time() ?>"></script>
-<script nonce="<?= Security::nonce() ?>" src="assets/js/analyze.js?v=<?= @filemtime(__DIR__ . '/assets/js/analyze.js') ?: time() ?>"></script>
+<?= page_scripts(
+    // Calcoli, senza pagina.
+    'js/text.js', 'js/coords.js', 'js/geo-bar.js', 'js/shadow.js', 'js/undo.js', 'js/zoom-pan.js', 'js/enhance-steps.js',
+    'js/image-adjust.js', 'js/measure.js', 'js/annotation-shapes.js', 'js/annotation-layer.js', 'js/overlay-geometry.js', 'js/detection-reviews.js',
+    // Parti della pagina, che analyze.js mette insieme.
+    'js/share-block.js', 'js/image-overlay.js', 'js/working-copy.js', 'js/shadow-panel.js', 'js/aircraft-id.js', 'js/detection-panel.js',
+    'js/crop-panel.js', 'js/floating-preview.js', 'js/analyze.js',
+) ?>
 
 <?php require __DIR__ . '/partials/footer.php'; ?>

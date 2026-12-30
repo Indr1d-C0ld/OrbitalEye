@@ -101,7 +101,7 @@ function pd_rows_map(array $rows): array
 /** Ripresa Esri di prova, 1000×800 su ~0,9 × 0,9 km. */
 function pd_capture(int $width = 1000, int $height = 800): int
 {
-    return Capture::create(test_study(), 'Base', 'esri', '2024-01-27', 'raw/inesistente.jpg', $width, $height, [
+    return CaptureStore::create(test_study(), 'Base', 'esri', '2024-01-27', 'raw/inesistente.jpg', $width, $height, [
         'bbox' => [14.90, 37.40, 14.91, 37.408],
         'fetched_at' => '2026-10-14T22:59:14+02:00',
         'wayback' => ['release_date' => '2024-03-07'],
@@ -170,7 +170,7 @@ test('riquadro: provenienza, area del ritaglio, elaborazioni e oggetti nel ritag
 test('riquadro di un confronto: date, allineamento, metodo, variazione, ruotata', function () {
     $sid = test_study();
     $a = pd_capture();
-    $b = Capture::create($sid, 'Dopo', 'sentinelhub', '2026-10-01', 'raw/x.jpg', 1000, 800, [
+    $b = CaptureStore::create($sid, 'Dopo', 'sentinelhub', '2026-10-01', 'raw/x.jpg', 1000, 800, [
         'bbox' => [14.90, 37.40, 14.91, 37.408], 'rotation' => 30, 'rotation_model' => Geo::ROTATION_MODEL,
         's2_pass' => ['datetime' => '2026-10-01T09:50:31Z', 'platform' => 'Sentinel-2B', 'relative_orbit' => 79, 'aoi_cloud' => 0.02],
     ]);

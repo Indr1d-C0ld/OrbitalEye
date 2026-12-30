@@ -5,8 +5,9 @@ from datetime import datetime
 from fastapi import APIRouter, Depends, HTTPException
 from pydantic import Field
 
+from .. import answers
 from ..config import settings
-from ..contract import EngineRequest
+from ..contract import EngineRequest, replies_with
 from ..core import quota
 from ..core.esri_client import EsriError, fetch_world_imagery
 from ..core.sentinelhub_client import (
@@ -44,6 +45,7 @@ class SentinelHubFetchRequest(EngineRequest):
 
 
 @router.post("/sentinelhub")
+@replies_with(answers.Sentinel2Image)
 def fetch_sentinelhub(req: SentinelHubFetchRequest):
     """Vero colore, coppia Rosso+NIR e terna a onde corte dello stesso
     passaggio, chieste insieme: una dopo l'altra non starebbero nel tempo per
@@ -111,6 +113,7 @@ class EsriFetchRequest(EngineRequest):
 
 
 @router.post("/esri")
+@replies_with(answers.EsriImage)
 def fetch_esri(req: EsriFetchRequest):
     try:
         jpg_bytes, adjusted_bbox, (real_w, real_h) = fetch_world_imagery(bbox=req.bbox, width=req.width, height=req.height)
@@ -149,6 +152,7 @@ class Sentinel1FetchRequest(EngineRequest):
 
 
 @router.post("/sentinel1")
+@replies_with(answers.Sentinel1Image)
 def fetch_s1(req: Sentinel1FetchRequest):
     try:
         png_bytes = fetch_sentinel1(req.bbox, req.pass_datetime, req.width, req.height)
@@ -178,6 +182,7 @@ class WaybackFetchRequest(EngineRequest):
 
 
 @router.post("/wayback")
+@replies_with(answers.WaybackImage)
 def fetch_esri_wayback(req: WaybackFetchRequest):
     try:
         jpg_bytes, bbox, (w, h), zoom = fetch_wayback(req.release, req.bbox, req.width, req.height)
@@ -224,6 +229,7 @@ def _store_tile_image(result: dict) -> dict:
 
 
 @router.post("/tiles")
+@replies_with(answers.TileImage)
 def fetch_tile_source(req: TilesFetchRequest):
     try:
         result = fetch_tiles(req.template, req.bbox, req.zoom, req.max_zoom, req.tile_px, req.time)
@@ -237,6 +243,7 @@ class ServiceRequest(EngineRequest):
 
 
 @router.post("/ogc/layers")
+@replies_with(answers.ServiceLayers)
 def ogc_layers(req: ServiceRequest):
     """Livelli di un servizio WMS o WMTS. I modelli possono contenere la
     chiave dell'indirizzo: il webapp li tiene per sé."""
@@ -252,6 +259,7 @@ class TilesImportRequest(EngineRequest):
 
 
 @router.post("/tiles/import")
+@replies_with(answers.TileArchiveImage)
 def import_tile_archive(req: TilesImportRequest):
     if not req.relative_path.startswith("imports/"):
         raise HTTPException(status_code=400, detail="Percorso non consentito")
@@ -264,6 +272,7 @@ def import_tile_archive(req: TilesImportRequest):
 
 
 @router.post("/usage")
+@replies_with(answers.CopernicusUsage)
 def copernicus_usage():
     """Quota Copernicus usata da OrbitalEye nel mese (vedi quota.py)."""
     return quota.usage()
@@ -276,6 +285,7 @@ class CatalogRequest(EngineRequest):
 
 
 @router.post("/catalog/sentinel2")
+@replies_with(answers.Sentinel2Passes)
 def catalog_s2(req: CatalogRequest):
     try:
         return search_sentinel2(req.bbox, req.date_from, req.date_to)
@@ -284,6 +294,7 @@ def catalog_s2(req: CatalogRequest):
 
 
 @router.post("/catalog/sentinel1")
+@replies_with(answers.Sentinel1Passes)
 def catalog_s1(req: CatalogRequest):
     try:
         return search_sentinel1(req.bbox, req.date_from, req.date_to)

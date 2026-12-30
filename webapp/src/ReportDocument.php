@@ -77,7 +77,7 @@ final class ReportDocument
         $kinds = [];
         $parts = [];
         $figures = 0;
-        foreach (IntelReport::TEXTS as $key => $name) {
+        foreach (ReportVocabulary::TEXTS as $key => $name) {
             if (in_array($key, ['question', 'summary'], true) && $c[$key] !== '') {
                 $parts[] = "<section><h2>$name</h2>" . self::paragraphs($c[$key]) . '</section>';
             }
@@ -85,8 +85,8 @@ final class ReportDocument
         if ($c['judgments']) {
             $html = '<section><h2>Giudizi</h2><ol class="judgments">';
             foreach ($c['judgments'] as $j) {
-                [$p, $range] = IntelReport::PROBABILITY[$j['probability']] ?? IntelReport::PROBABILITY['likely'];
-                [$f] = IntelReport::CONFIDENCE[$j['confidence']] ?? IntelReport::CONFIDENCE['moderate'];
+                [$p, $range] = ReportVocabulary::PROBABILITY[$j['probability']] ?? ReportVocabulary::PROBABILITY['likely'];
+                [$f] = ReportVocabulary::CONFIDENCE[$j['confidence']] ?? ReportVocabulary::CONFIDENCE['moderate'];
                 $html .= '<li>' . self::paragraphs($j['text']) . '<div class="tags"><span class="tag">' . ucfirst($p) . ($range !== '—' ? " ($range)" : '') . "</span><span class=\"tag\">Fiducia $f</span></div>"
                     . ($j['basis'] !== '' ? '<div class="basis"><strong>Si basa su:</strong> ' . nl2br($e($j['basis'])) . '</div>' : '') . '</li>';
             }
@@ -94,7 +94,7 @@ final class ReportDocument
         }
         foreach (['gaps', 'outlook'] as $key) {
             if ($c[$key] !== '') {
-                $parts[] = '<section><h2>' . IntelReport::TEXTS[$key] . '</h2>' . self::paragraphs($c[$key]) . '</section>';
+                $parts[] = '<section><h2>' . ReportVocabulary::TEXTS[$key] . '</h2>' . self::paragraphs($c[$key]) . '</section>';
             }
         }
 
@@ -226,12 +226,12 @@ final class ReportDocument
         }
         if ($kinds) {
             $rows = [];
-            foreach (IntelReport::ratingDefaults() as $kind => [$name, $default]) {
+            foreach (ReportVocabulary::ratingDefaults() as $kind => [$name, $default]) {
                 if (isset($kinds[$kind])) {
                     $code = $c['ratings'][$kind] ?? $default;
                     // "Altre fonti" da solo non dice a chi si sta dando il voto.
                     $name .= $kind === 'custom' && $others ? ': ' . implode(', ', array_unique($others)) : '';
-                    $rows[] = [$name, $code, ucfirst(IntelReport::RELIABILITY[$code[0]]) . '; informazione ' . IntelReport::CREDIBILITY[$code[1]] . '.'];
+                    $rows[] = [$name, $code, ucfirst(ReportVocabulary::RELIABILITY[$code[0]]) . '; informazione ' . ReportVocabulary::CREDIBILITY[$code[1]] . '.'];
                 }
             }
             $parts[] = self::section('Affidabilità delle fonti', self::table(['Fonte', 'Codice', 'Significato'], $rows));
@@ -252,7 +252,7 @@ final class ReportDocument
         $color = ['TLP:CLEAR' => '#000', 'TLP:GREEN' => '#0a6b00', 'TLP:AMBER' => '#8a5a00', 'TLP:AMBER+STRICT' => '#8a5a00', 'TLP:RED' => '#b00020'][$tlp] ?? '#000';
         return '<!DOCTYPE html>' . "\n" . '<html lang="it"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><meta name="robots" content="noindex">'
             . '<title>' . $e($report['title']) . '</title><style>' . self::CSS . '</style></head><body' . ($number ? '' : ' class="draft"') . '>'
-            . '<div class="tlp" style="color:' . $color . '">' . $e($tlp) . ' <span>— ' . $e(IntelReport::TLP[$tlp]) . '</span></div>'
+            . '<div class="tlp" style="color:' . $color . '">' . $e($tlp) . ' <span>— ' . $e(ReportVocabulary::TLP[$tlp]) . '</span></div>'
             . '<header><h1>' . $e($report['title']) . '</h1><dl>' . $meta . '</dl></header><main>' . implode("\n", array_filter($parts)) . '</main>'
             . '<footer>' . ($credits ? '<p>' . $e(implode(' · ', $credits)) . '</p>' : '') . '<p>Preparato con OrbitalEye. ' . $e($tlp) . '</p></footer></body></html>';
     }

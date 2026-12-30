@@ -55,9 +55,6 @@ final class ScheduledDownload
         return (int) $stmt->fetchColumn();
     }
 
-    /** Errori di fila dopo i quali si genera un alert. */
-    public const ALERT_AFTER_FAILURES = 3;
-
     /**
      * Pianificazioni da eseguire adesso: mai eseguite, con l'intervallo
      * trascorso, o con un nuovo tentativo in programma (retry_at) dopo un
@@ -196,10 +193,10 @@ final class ScheduledDownload
         ]);
 
         // Un controllo che fallisce in silenzio sembra "niente di nuovo".
-        if ($failures === self::ALERT_AFTER_FAILURES) {
+        if ($failures === Alert::AFTER_FAILURES) {
             Alert::create((int) $before['study_id'], null, $id, 'Controllo automatico ' . self::sourceName($before['source'])
                 . " non riuscito per $failures volte di fila: $error. Finché non torna a funzionare quest'area non è sorvegliata.");
-        } elseif ($result !== 'error' && (int) $before['fail_count'] >= self::ALERT_AFTER_FAILURES) {
+        } elseif ($result !== 'error' && (int) $before['fail_count'] >= Alert::AFTER_FAILURES) {
             Alert::create((int) $before['study_id'], null, $id, 'Controllo automatico ' . self::sourceName($before['source'])
                 . ' di nuovo riuscito, dopo ' . (int) $before['fail_count'] . ' tentativi falliti.');
         }

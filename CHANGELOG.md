@@ -4,6 +4,62 @@ Registro delle modifiche sincronizzate dal deployment live a questo repo.
 Ogni voce elenca i file toccati e cosa/perché è cambiato — stesso dettaglio
 riportato nel messaggio del commit corrispondente.
 
+## 2026-12-30 — Struttura del codice: risposte del servizio, pagine divise, nessun ciclo
+
+Seconda e ultima parte della riorganizzazione. Le pagine e i risultati restano quelli di prima;
+le poche differenze volute sono in fondo. Dopo l'aggiornamento il servizio di analisi va riavviato.
+
+**Contratto fra webapp e servizio di analisi.** La volta scorsa copriva le richieste, ora anche
+le risposte.
+
+- **python-service/app/answers.py** (nuovo), **app/contract.py**, **contract.json**,
+  **routers/*.py**: ogni operazione dichiara che cosa risponde. Le prove del servizio ci
+  confrontano le risposte vere, quelle del webapp le risposte finte che usano: un campo
+  rinominato da una parte sola fa fallire le une o le altre. In esercizio non si controlla niente.
+- **app/core/enhance.py**: un filtro che non esiste è un errore 400. Prima si saltava, e
+  l'immagine usciva come elaborata senza esserlo.
+- **webapp/src/PythonServiceClient.php**, **tests/EngineContract.php**, **tests/run.php**: il
+  controllo delle risposte dal lato del webapp.
+
+**Dipendenze fra le classi** (webapp). Restavano sei gruppi di classi che dipendevano l'una
+dall'altra: ora nessuno, e **tests/StructureTest.php** fallisce se ne nasce uno. Classi nuove, con
+codice che c'era già:
+
+- **CaptureStore.php**: creare ed eliminare una ripresa. `Capture` la legge soltanto.
+- **ArchivedImagery.php**: quale versione del mosaico Esri interrogare per una ripresa in archivio.
+- **Credentials.php**: l'impronta delle credenziali, usata da sessione, browser noti e app.
+- **DetectionView.php**: un rilevamento come lo riceve la pagina.
+- **ReportVocabulary.php**: le espressioni di probabilità, fiducia e diffusione dei rapporti.
+- **SourceRunner.php**: il giro delle fonti sorvegliate.
+
+**JavaScript** (webapp/public/assets/js). `study.js` passa da 2.200 a 269 righe, `analyze.js` da
+3.281 a 1.154. Il resto sta in 26 file nuovi, uno per parte della pagina; i calcoli sono separati
+da ciò che si vede, e provati.
+
+- Pagina di analisi: **annotation-layer.js**, **annotation-shapes.js**, **overlay-geometry.js**,
+  **detection-panel.js**, **detection-reviews.js**, **aircraft-id.js**, **shadow-panel.js**,
+  **crop-panel.js**, **working-copy.js**, **image-overlay.js**, **floating-preview.js**.
+- Pagina dello studio: **imagery-fetch.js**, **tile-estimate.js**, **sentinel-passes.js**,
+  **wayback-versions.js**, **schedule-panel.js**, **capture-import.js**, **running-jobs.js**,
+  **area-history.js**, **compare-form.js**, **comparison-stage.js**, **comparison-summary.js**,
+  **comparison-annotations.js**, **comparison-objects.js**.
+- Per tutte e due: **share-block.js**, **text.js**.
+- **src/bootstrap.php**: `page_scripts()` scrive i collegamenti agli script di ogni pagina.
+
+**Che cosa cambia per chi la usa.**
+
+- Se manca la rete il messaggio è in italiano in ogni pannello, e se un'operazione non riesce ne
+  dice il motivo. Sospendere o eliminare una pianificazione senza riuscirci non passa più in
+  silenzio.
+- Nella pagina di analisi l'alone di un'annotazione senza testo non finisce più sui riquadri degli
+  oggetti rilevati.
+- Nella cronologia dell'area una risoluzione ignota è scritta "risoluzione non nota", non "null
+  m/pixel".
+
+**Prove**: 2 in più per il webapp (296), 55 per il JavaScript (135), 8 per il servizio (281). Le pagine
+di analisi e dello studio, vecchie e nuove, hanno ripetuto gli stessi passi nel browser, circa 90 per
+lo studio, con lo stesso risultato.
+
 ## 2026-12-30 — Struttura del codice: contratto, metadati, moduli
 
 La terza parte della revisione riguarda chi mette mano al codice: le pagine e i risultati

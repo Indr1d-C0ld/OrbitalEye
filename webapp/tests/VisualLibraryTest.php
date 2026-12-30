@@ -58,7 +58,7 @@ test('libreria: valutazione solo con riferimenti di altre riprese', function () 
 });
 
 test('libreria: una verifica con il tipo diventa un riferimento, con i vettori del rilevamento', function () {
-    $cap = Capture::create(test_study(), 'Libreria', 'esri', '2025-01-01', 'raw/inesistente.jpg', 1000, 1000, ['bbox' => [10.0, 45.0, 10.005, 45.004]]);
+    $cap = CaptureStore::create(test_study(), 'Libreria', 'esri', '2025-01-01', 'raw/inesistente.jpg', 1000, 1000, ['bbox' => [10.0, 45.0, 10.005, 45.004]]);
     $poly = [[0.4, 0.4], [0.45, 0.4], [0.45, 0.45], [0.4, 0.45]];
     $obj = ['n' => 1, 'class' => 'plane', 'label' => 'aereo', 'confidence' => 0.9, 'center' => [0.425, 0.425], 'polygon' => $poly];
     Detection::save($cap, test_study(), 'yolo11s-obb', 0.25, false, 0.4, ['objects' => [$obj]], ['plane' => 1], [1 => [vl_vec(5), vl_vec(6)]]);
@@ -68,7 +68,7 @@ test('libreria: una verifica con il tipo diventa un riferimento, con i vettori d
     assert_same(2, count($refs[0]['vectors']));
     // Il rilevamento mandato alla pagina: niente vettori, e l'oggetto non
     // suggerisce se stesso.
-    $client = Detection::forClient(Detection::forCapture($cap));
+    $client = DetectionView::forClient(Detection::forCapture($cap));
     assert_true(!isset($client['embeddings']), 'i vettori non devono arrivare alla pagina');
     $own = array_filter($client['result']['objects'][0]['visual'] ?? [], fn($v) => $v['capture_id'] === $cap && $v['type'] === 'A400M Atlas' && $v['similarity'] > 0.999);
     assert_same([], array_values($own));
@@ -78,7 +78,7 @@ test('libreria: una verifica con il tipo diventa un riferimento, con i vettori d
 });
 
 test('libreria: un rilevamento rieseguito senza vettori non cancella il riferimento', function () {
-    $cap = Capture::create(test_study(), 'Libreria 2', 'esri', '2025-01-01', 'raw/inesistente.jpg', 1000, 1000, ['bbox' => [10.0, 45.0, 10.005, 45.004]]);
+    $cap = CaptureStore::create(test_study(), 'Libreria 2', 'esri', '2025-01-01', 'raw/inesistente.jpg', 1000, 1000, ['bbox' => [10.0, 45.0, 10.005, 45.004]]);
     $poly = [[0.2, 0.2], [0.25, 0.2], [0.25, 0.25], [0.2, 0.25]];
     $obj = ['n' => 1, 'class' => 'plane', 'label' => 'aereo', 'confidence' => 0.9, 'center' => [0.225, 0.225], 'polygon' => $poly];
     Detection::save($cap, test_study(), 'yolo11s-obb', 0.25, false, 0.4, ['objects' => [$obj]], ['plane' => 1], [1 => [vl_vec(7)]]);
@@ -91,7 +91,7 @@ test('libreria: un rilevamento rieseguito senza vettori non cancella il riferime
 
 test('libreria: suggerimenti in cache finché la libreria non cambia, "chiaro" solo con distacco', function () {
     $mk = function (string $label, string $vec, string $type) {
-        $cap = Capture::create(test_study(), $label, 'esri', '2025-01-01', 'raw/inesistente.jpg', 1000, 1000, ['bbox' => [10.0, 45.0, 10.005, 45.004]]);
+        $cap = CaptureStore::create(test_study(), $label, 'esri', '2025-01-01', 'raw/inesistente.jpg', 1000, 1000, ['bbox' => [10.0, 45.0, 10.005, 45.004]]);
         $poly = [[0.6, 0.6], [0.65, 0.6], [0.65, 0.65], [0.6, 0.65]];
         Detection::save($cap, test_study(), 'yolo11s-obb', 0.25, false, 0.4,
             ['objects' => [['n' => 1, 'class' => 'plane', 'label' => 'aereo', 'confidence' => 0.9, 'center' => [0.625, 0.625], 'polygon' => $poly]]],
@@ -106,7 +106,7 @@ test('libreria: suggerimenti in cache finché la libreria non cambia, "chiaro" s
     // Le cache statiche durano una richiesta: qui, fra un passo e l'altro, vanno rinfrescate.
     VisualLibrary::references(true);
     VisualLibrary::version(true);
-    $first = Detection::forClient(Detection::forCapture($query))['result']['objects'][0]['visual'];
+    $first = DetectionView::forClient(Detection::forCapture($query))['result']['objects'][0]['visual'];
     assert_same('Airbus A330-200', $first[0]['type']);
     $row = Detection::forCapture($query);
     assert_true(is_array($row['visual_cache']), 'suggerimenti non salvati in cache');
@@ -115,7 +115,7 @@ test('libreria: suggerimenti in cache finché la libreria non cambia, "chiaro" s
     $mk('Rif B', vl_vec(50), 'B-52 Stratofortress');
     VisualLibrary::references(true);
     VisualLibrary::version(true);
-    $second = Detection::forClient(Detection::forCapture($query))['result']['objects'][0]['visual'];
+    $second = DetectionView::forClient(Detection::forCapture($query))['result']['objects'][0]['visual'];
     assert_same('Airbus A330-200', $second[0]['type']);
     assert_true(in_array('B-52 Stratofortress', array_column($second, 'type'), true), 'cache non ricalcolata');
     assert_true($row['visual_cache']['key'] !== Detection::forCapture($query)['visual_cache']['key']);
@@ -140,7 +140,7 @@ test('libreria: suggerimenti solo da riferimenti dello stesso ambito', function 
 });
 
 test('libreria: una verifica con un tipo fuori dall\'ambito della classe non è un riferimento', function () {
-    $cap = Capture::create(test_study(), 'Libreria ambito', 'esri', '2025-01-01', 'raw/inesistente.jpg', 1000, 1000, ['bbox' => [10.0, 45.0, 10.005, 45.004]]);
+    $cap = CaptureStore::create(test_study(), 'Libreria ambito', 'esri', '2025-01-01', 'raw/inesistente.jpg', 1000, 1000, ['bbox' => [10.0, 45.0, 10.005, 45.004]]);
     $poly = [[0.3, 0.3], [0.35, 0.3], [0.35, 0.35], [0.3, 0.35]];
     Detection::save($cap, test_study(), 'yolo11s-obb', 0.25, false, 0.4,
         ['objects' => [['n' => 1, 'class' => 'plane', 'label' => 'aereo', 'confidence' => 0.9, 'center' => [0.325, 0.325], 'polygon' => $poly]]],

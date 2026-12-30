@@ -244,7 +244,7 @@ orbitaleye/
 │                           /analysis/detect, /monitor/*, /sources/*
 │   ├── models/            modelli di rilevamento, libreria visiva e classificatore (non versionati, vedi Installazione)
 │   ├── tools/             script di installazione dei modelli e di addestramento del classificatore
-│   └── contract.json      campi e valori che il servizio accetta, generato dal codice
+│   └── contract.json      campi e valori che il servizio accetta e risponde, generato dal codice
 ├── webapp/                 Frontend PHP (autenticazione, libreria, annotazioni, DB SQLite)
 │   ├── public/               document root del webserver
 │   ├── src/                   classi applicative
@@ -727,9 +727,10 @@ Vedi [Architettura](#architettura) sopra per l'albero delle cartelle principali.
 - `webapp/migrations/` — migrazioni del database (`NNN_descrizione.sql`), applicate una volta sola, in ordine, al primo accesso dopo un aggiornamento e registrate in `schema_migrations`. `schema.sql` resta lo schema di base, idempotente; le migrazioni servono a ciò che lo schema da solo non può fare (aggiungere colonne, trasformare dati)
 - `webapp/cli/run_job.php` — esecutore dei lavori in background, avviato dal webserver uno per lavoro, che aspetta il suo turno se ce ne sono già troppi (nessun demone da installare; se `exec` è disabilitato il lavoro gira dentro la richiesta). Gli errori d'avvio finiscono in `webapp/data/jobs.log`, che il webserver deve poter scrivere (ci pensa `fix_permissions.sh`)
 - `python-service/requirements.txt` elenca le librerie usate, `requirements.lock` le versioni esatte di tutte, anche indirette, con le impronte SHA-256; in testa c'è il comando per rigenerarlo
-- `python-service/contract.json` — le richieste che il servizio di analisi accetta. Un campo che non conosce lo rifiuta; le prove del webapp confrontano con questo file ogni richiesta che costruiscono. Dopo aver cambiato un modello in `app/routers/` o un filtro si rigenera, da `python-service/`, con `venv/bin/python -m app.contract`
+- `python-service/contract.json` — le richieste che il servizio di analisi accetta e le risposte che dà. Un campo che non conosce lo rifiuta; le prove del webapp confrontano con questo file ogni richiesta che costruiscono e ogni risposta finta che usano, quelle del servizio le risposte vere. Dopo aver cambiato un modello in `app/routers/` o in `app/answers.py`, o un filtro, si rigenera, da `python-service/`, con `venv/bin/python -m app.contract`
 - `webapp/src/CaptureMeta.php` — l'unica classe che conosce la forma dei metadati di una ripresa (`captures.meta_json`): un campo nuovo si aggiunge lì
-- `webapp/public/assets/js/` — uno script per pagina (`study.js`, `analyze.js`, …) e i moduli che condividono: `zoom-pan.js`, `gestures.js`, `measure.js`, `image-adjust.js`, `enhance-steps.js`, `undo.js`, `request.js`. Nessuna compilazione: i file sono quelli serviti
+- `webapp/src/` — le classi dipendono l'una dall'altra in una direzione sola: `webapp/tests/StructureTest.php` fallisce se nasce un ciclo
+- `webapp/public/assets/js/` — uno script per pagina (`study.js`, `analyze.js`, …) che mette insieme le sue parti, un file per parte (`compare-form.js`, `comparison-stage.js`, `detection-panel.js`, …); i calcoli stanno in moduli senza pagina, provati da soli (`measure.js`, `overlay-geometry.js`, `comparison-summary.js`, …). Quali file carica una pagina lo dice la sua chiamata a `page_scripts()`. Nessuna compilazione: i file sono quelli serviti
 - `app-android/` — l'app, con il suo README e le sue prove
 - `webapp/tests/`, `python-service/tests/` — test automatici, su database e storage temporanei, senza contattare servizi esterni:
 

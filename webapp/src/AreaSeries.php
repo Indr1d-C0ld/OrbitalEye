@@ -214,7 +214,7 @@ final class AreaSeries
     private static function succeeded(array $series): void
     {
         Database::get()->prepare('UPDATE area_series SET fail_count = 0, last_error = NULL WHERE id = :id')->execute([':id' => $series['id']]);
-        if ($series['watch'] && $series['fail_count'] >= ScheduledDownload::ALERT_AFTER_FAILURES) {
+        if ($series['watch'] && $series['fail_count'] >= Alert::AFTER_FAILURES) {
             Alert::create($series['study_id'], null, null, "Serie \"{$series['name']}\": aggiornamento di nuovo riuscito, dopo {$series['fail_count']} tentativi falliti.");
         }
     }
@@ -388,7 +388,7 @@ final class AreaSeries
                 Database::get()->prepare('UPDATE area_series SET fail_count = :f, last_error = :e, next_run_at = :n WHERE id = :id')
                     ->execute([':f' => $failures, ':e' => $error, ':n' => self::nextRun(ScheduledDownload::retryHours($failures, self::WATCH_DAYS)), ':id' => $series['id']]);
                 $log("Serie #{$series['id']} ({$series['name']}): ERRORE: $error");
-                if ($failures === ScheduledDownload::ALERT_AFTER_FAILURES) {
+                if ($failures === Alert::AFTER_FAILURES) {
                     Alert::create($series['study_id'], null, null, "Serie \"{$series['name']}\": aggiornamento non riuscito per $failures volte di fila: $error. Finché non torna a funzionare quest'area non è sorvegliata.");
                 }
             }

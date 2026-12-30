@@ -150,7 +150,7 @@ function rl_sentinel(array $passes, array &$fetched, ?Closure $onCompare = null)
 {
     PythonServiceClient::$stub = function (string $path, array $p, ?int $timeout) use ($passes, &$fetched, $onCompare): array {
         if (isset($p['date_from']) && !isset($p['pass_datetime'])) {
-            return ['passes' => array_map(fn($d) => ['datetime' => $d, 'date' => substr($d, 0, 10), 'aoi_cloud' => 0.0, 'aoi_coverage' => 1.0, 'valid' => 1.0], $passes)];
+            return ['passes' => array_map(fn($d) => ['datetime' => $d, 'date' => substr($d, 0, 10), 'aoi_cloud' => 0.0, 'aoi_coverage' => 1.0], $passes)];
         }
         if ($path === '/fetch/sentinelhub') {
             $fetched[] = $p['pass_datetime'];
@@ -187,7 +187,7 @@ test('pianificazioni: eliminando la ripresa non si riscarica lo stesso passaggio
         rl_sentinel([rl_day(6)], $fetched);
         st_run();
         assert_same([rl_day(6)], $fetched);
-        Capture::delete((int) ScheduledDownload::find($id)['last_capture_id']);
+        CaptureStore::delete((int) ScheduledDownload::find($id)['last_capture_id']);
         assert_same(null, ScheduledDownload::find($id)['last_capture_id']);
         st_later($id, 24 * 7);
         st_run();
@@ -208,7 +208,7 @@ test('Esri: eliminando la ripresa, le stesse immagini non si riscaricano', funct
     $id = (int) st_esri('2024-01-27')['id'];
     $db = Database::get();
     ScheduledDownload::recordRun($id, 'new', (int) ScheduledDownload::find($id)['last_capture_id']);
-    Capture::delete((int) ScheduledDownload::find($id)['last_capture_id']);
+    CaptureStore::delete((int) ScheduledDownload::find($id)['last_capture_id']);
     st_later($id, 24 * 8);
     st_service('2024-01-27');
     st_engine();
@@ -275,13 +275,13 @@ test('aggiornamento: le pianificazioni già attive ricordano l\'ultimo passaggio
     $sql = (string) file_get_contents(__DIR__ . '/../migrations/013_reliability.sql');
     preg_match('/UPDATE scheduled_downloads SET last_seen_json = \(.*?\n\);/s', $sql, $m);
     $id = rl_schedule();
-    $capture = Capture::create(test_study(), 'Vecchia', 'sentinelhub', '2026-12-20', 'raw/x.png', 100, 80, ['bbox' => [16, 41, 17, 42], 's2_pass' => ['datetime' => '2026-12-20T10:00:00Z']]);
+    $capture = CaptureStore::create(test_study(), 'Vecchia', 'sentinelhub', '2026-12-20', 'raw/x.png', 100, 80, ['bbox' => [16, 41, 17, 42], 's2_pass' => ['datetime' => '2026-12-20T10:00:00Z']]);
     $db = Database::get();
     $db->exec("UPDATE scheduled_downloads SET last_capture_id = $capture, last_seen_json = NULL WHERE id = $id");
     $db->exec($m[0]);
     $seen = json_decode(ScheduledDownload::find($id)['last_seen_json'], true);
     assert_same(['2026-12-20T10:00:00Z', [16, 41, 17, 42]], [$seen['s2_pass']['datetime'], $seen['bbox']]);
-    Capture::delete($capture);
+    CaptureStore::delete($capture);
 });
 
 test('avvisi: uno ancora da completare aspetta, ma non per sempre', function () {
@@ -323,8 +323,8 @@ test('alert: "tutti letti" non tocca quelli arrivati dopo la lista', function ()
 test('eliminazione: se il database rifiuta, ripresa e confronto tengono i loro file', function () {
     $db = Database::get();
     $root = Config::storageRoot();
-    $a = Capture::create(test_study(), 'A', 'upload', null, 'raw/del-a.jpg', 10, 10, []);
-    $b = Capture::create(test_study(), 'B', 'upload', null, 'raw/del-b.jpg', 10, 10, []);
+    $a = CaptureStore::create(test_study(), 'A', 'upload', null, 'raw/del-a.jpg', 10, 10, []);
+    $b = CaptureStore::create(test_study(), 'B', 'upload', null, 'raw/del-b.jpg', 10, 10, []);
     @mkdir("$root/results/delprova", 0777, true);
     file_put_contents("$root/raw/del-a.jpg", 'x');
     file_put_contents("$root/results/delprova/overlay.jpg", 'x');
@@ -332,15 +332,15 @@ test('eliminazione: se il database rifiuta, ripresa e confronto tengono i loro f
     $cmp = (int) $db->lastInsertId();
     $db->exec("CREATE TRIGGER no_del BEFORE DELETE ON comparisons BEGIN SELECT RAISE(ABORT, 'disco pieno'); END");
     try {
-        assert_throws(PDOException::class, fn() => Capture::delete($a), 'disco pieno');
+        assert_throws(PDOException::class, fn() => CaptureStore::delete($a), 'disco pieno');
         assert_throws(PDOException::class, fn() => Comparison::delete($cmp), 'disco pieno');
     } finally {
         $db->exec('DROP TRIGGER no_del');
     }
     assert_same([true, true], [is_file("$root/results/delprova/overlay.jpg"), Capture::find($a) !== null]);
-    Capture::delete($a);
+    CaptureStore::delete($a);
     assert_same([false, false], [is_file("$root/results/delprova/overlay.jpg"), is_file("$root/raw/del-a.jpg")]);
-    Capture::delete($b);
+    CaptureStore::delete($b);
 });
 
 test('scaricamento: studio eliminato nel frattempo, i file non restano orfani', function () {
@@ -373,12 +373,12 @@ test('manutenzione: elenca solo i file di raw/ che nessuna tabella nomina, senza
         file_put_contents("$root/raw/$name", 'x');
         touch("$root/raw/$name", $name === 'recente.png' ? time() : $old);
     }
-    $id = Capture::create(test_study(), 'Con bande', 'sentinelhub', null, 'raw/usato.jpg', 10, 10, ['nir_relative_path' => 'raw/banda.png', 'original' => ['relative_path' => 'raw/originale.tif']]);
+    $id = CaptureStore::create(test_study(), 'Con bande', 'sentinelhub', null, 'raw/usato.jpg', 10, 10, ['nir_relative_path' => 'raw/banda.png', 'original' => ['relative_path' => 'raw/originale.tif']]);
     $loose = array_keys(StorageMaintenance::unreferencedRaw());
     assert_true(in_array('raw/perso.png', $loose, true), 'non trovato');
     assert_same([], array_values(array_intersect($loose, ['raw/usato.jpg', 'raw/banda.png', 'raw/originale.tif', 'raw/recente.png'])));
     assert_true(is_file("$root/raw/perso.png"));
-    Capture::delete($id);
+    CaptureStore::delete($id);
     @unlink("$root/raw/perso.png");
     @unlink("$root/raw/recente.png");
 });
@@ -395,7 +395,7 @@ test('import di tasselli: se il servizio è spento il file caricato resta', func
         PythonServiceClient::$stub = fn() => ['relative_path' => 'raw/t.jpg', 'width' => 10, 'height' => 10, 'bbox' => [16, 41, 17, 42], 'format' => 'zip', 'zoom' => 12, 'zooms' => [12], 'tiles' => 4, 'missing' => 0];
         $done = TileImporter::run($params);
         assert_same(false, is_file($path));
-        Capture::delete($done['capture_id']);
+        CaptureStore::delete($done['capture_id']);
     } finally {
         PythonServiceClient::$stub = null;
         @unlink($path);

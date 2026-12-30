@@ -125,7 +125,7 @@ final class Study
             Comparison::deleteResultFiles($paths);
         }
         foreach ($rows as $row) {
-            Capture::deleteOwnedFiles($row, $allIds);
+            CaptureStore::deleteOwnedFiles($row, $allIds);
         }
     }
 

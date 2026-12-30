@@ -62,7 +62,7 @@ final class GeoTiff
             }
             $created[] = $original;
 
-            $captureId = Capture::create((int) $study['id'], $label, 'upload', $captureDate, $result['relative_path'],
+            $captureId = CaptureStore::create((int) $study['id'], $label, 'upload', $captureDate, $result['relative_path'],
                 (int) $result['width'], (int) $result['height'], array_filter([
                     'bbox' => $result['bbox'],
                     'attribution' => $attribution !== '' ? $attribution : null,

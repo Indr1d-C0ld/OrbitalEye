@@ -9,8 +9,9 @@ import cv2
 from fastapi import APIRouter, Depends, HTTPException
 from pydantic import Field, field_validator
 
+from .. import answers
 from ..config import settings
-from ..contract import EngineRequest, one_of
+from ..contract import EngineRequest, one_of, replies_with
 from ..core import aircraft, animation, archive, hotspots, open_sources, orbits, radar_damage, ships
 from ..core.sentinelhub_client import SentinelHubError
 from ..core.utils import load_image_with_mask, new_id, safe_storage_path, save_image
@@ -65,12 +66,14 @@ class PassesRequest(EngineRequest):
 
 
 @router.post("/passes")
+@replies_with(answers.SatellitePasses)
 def passes(req: PassesRequest):
     start = datetime.now(timezone.utc).replace(microsecond=0) + timedelta(days=req.start_day)
     return orbits.passes(req.lon, req.lat, start, req.days, req.groups)
 
 
 @router.post("/aircraft")
+@replies_with(answers.AircraftNow)
 def aircraft_now(req: Area):
     try:
         return aircraft.nearby(req.bbox)
@@ -87,6 +90,7 @@ class HotspotsRequest(Area):
 
 
 @router.post("/hotspots")
+@replies_with(answers.Hotspots)
 def hotspots_in(req: HotspotsRequest):
     try:
         if req.date_from and req.date_to:
@@ -117,12 +121,14 @@ def _ship_plan(req: ShipsRequest) -> dict:
 
 
 @router.post("/ships/plan")
+@replies_with(answers.ShipPlan)
 def ships_plan(req: ShipsRequest):
     """Passaggio e costo previsto: nessuna immagine scaricata."""
     return _ship_plan(req)
 
 
 @router.post("/ships")
+@replies_with(answers.Ships)
 def ships_find(req: ShipsRequest):
     deadline = time.monotonic() + req.time_budget_s
     with _Busy():
@@ -165,6 +171,7 @@ class ArchiveRequest(Area):
 
 
 @router.post("/archive")
+@replies_with(answers.ArchiveFrames)
 def archive_frames(req: ArchiveRequest):
     """Un'immagine per anno o per mese, salvata fra i file di lavoro."""
     with _Busy():
@@ -209,6 +216,7 @@ def _stored(path: str):
 
 
 @router.post("/animation")
+@replies_with(answers.Animation)
 def make_animation(req: AnimationRequest):
     # Lati pari: li vuole il formato del video.
     w, h = req.width // 2 * 2, req.height // 2 * 2

@@ -28,7 +28,7 @@ final class ApiToken
         $db->prepare('INSERT INTO api_tokens (user_id, device, token_hash, credentials, created_at, last_used_at, last_network)
             VALUES (:u, :d, :h, :c, :t, :t, :n)')->execute([
             ':u' => (int) $user['id'], ':d' => self::deviceName($device), ':h' => hash('sha256', $token),
-            ':c' => Auth::fingerprint($user), ':t' => $now, ':n' => $network,
+            ':c' => Credentials::fingerprint($user), ':t' => $now, ':n' => $network,
         ]);
         $db->prepare('DELETE FROM api_tokens WHERE user_id = :u AND id NOT IN
             (SELECT id FROM api_tokens WHERE user_id = :u ORDER BY last_used_at DESC, id DESC LIMIT ' . self::MAX_DEVICES . ')')
@@ -61,7 +61,7 @@ final class ApiToken
             return null;
         }
         $user = ['id' => $row['user_id'], 'password_hash' => $row['password_hash']];
-        if (!hash_equals(Auth::fingerprint($user), $row['credentials']) || (int) $row['last_used_at'] < $now - self::IDLE_DAYS * 86400) {
+        if (!hash_equals(Credentials::fingerprint($user), $row['credentials']) || (int) $row['last_used_at'] < $now - self::IDLE_DAYS * 86400) {
             self::revoke((int) $row['id']);
             return null;
         }

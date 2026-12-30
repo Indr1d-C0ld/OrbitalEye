@@ -33,7 +33,7 @@ function fake_esri(array $byService, array &$calls): Closure
 
 function dc_source(array $meta = [], ?string $date = '2024-02-07', string $source = 'esri'): array
 {
-    $id = Capture::create(Study::create('Derivate', null, null, null), 'Sorgente', $source, $date, 'raw/nessuna.jpg', 1000, 1000,
+    $id = CaptureStore::create(Study::create('Derivate', null, null, null), 'Sorgente', $source, $date, 'raw/nessuna.jpg', 1000, 1000,
         $meta + ['bbox' => [14.0, 37.0, 14.01, 37.01]]);
     return Capture::find($id);
 }
@@ -76,8 +76,8 @@ test('ritaglio di una versione storica: data di quella versione, non del mosaico
         // Una data scritta a mano non si sovrascrive.
         assert_same('2023-01-01', DerivedCapture::describe($src, $crop, 200, 200, '2023-01-01')[1]);
         // Ritaglio di un ritaglio salvato: si risale comunque alla versione.
-        $child = Capture::find(Capture::create((int) $src['study_id'], 'r', 'upload', $date, 'raw/r.png', 200, 200, $meta));
-        assert_same('2024-02-07', EsriImageryMetadata::forCapture($child)['dominant_date'], 'anche per refresh_esri_metadata.php');
+        $child = Capture::find(CaptureStore::create((int) $src['study_id'], 'r', 'upload', $date, 'raw/r.png', 200, 200, $meta));
+        assert_same('2024-02-07', ArchivedImagery::forCapture($child)['dominant_date'], 'anche per refresh_esri_metadata.php');
     } finally {
         EsriImageryMetadata::$http = null;
     }
@@ -114,11 +114,11 @@ test('metadati Esri: un livello in errore non si sostituisce con uno più grosso
 test('eliminata la sorgente, la copia conserva provenienza, data, risoluzione e scala', function () {
     $src = dc_source(['esri_imagery' => dc_mosaic(), 'fetched_at' => '2026-10-14T10:00:00+02:00', 'nir_relative_path' => 'raw/n.png']);
     [$meta, $date] = DerivedCapture::describe($src, null, 1000, 1000, null);
-    $copy = Capture::create((int) $src['study_id'], 'copia', 'upload', $date, 'raw/copia.png', 1000, 1000, $meta);
+    $copy = CaptureStore::create((int) $src['study_id'], 'copia', 'upload', $date, 'raw/copia.png', 1000, 1000, $meta);
     // Una copia vecchia, senza area propria, che la prende dalla sorgente.
-    $old = Capture::create((int) $src['study_id'], 'vecchia copia', 'processed', null, 'processed/v.png', 1000, 1000, ['source_capture_id' => (int) $src['id'], 'steps' => [['type' => 'clahe']]]);
+    $old = CaptureStore::create((int) $src['study_id'], 'vecchia copia', 'processed', null, 'processed/v.png', 1000, 1000, ['source_capture_id' => (int) $src['id'], 'steps' => [['type' => 'clahe']]]);
     $before = ImageryAttribution::forCapture(Capture::find($copy));
-    Capture::delete((int) $src['id']);
+    CaptureStore::delete((int) $src['id']);
     foreach ([$copy, $old] as $id) {
         $c = Capture::find($id);
         assert_same($before['strip'], ImageryAttribution::forCapture($c)['strip'], 'attribuzione persa con la sorgente');
@@ -128,24 +128,24 @@ test('eliminata la sorgente, la copia conserva provenienza, data, risoluzione e 
         assert_same(null, Capture::cloudPath($c), 'il file delle nuvole è stato eliminato');
     }
     // Anche a due passaggi di distanza.
-    $grand = Capture::create((int) $src['study_id'], 'copia della copia', 'upload', null, 'raw/cc.png', 1000, 1000, ['source_capture_id' => $copy]);
-    Capture::delete($copy);
+    $grand = CaptureStore::create((int) $src['study_id'], 'copia della copia', 'upload', null, 'raw/cc.png', 1000, 1000, ['source_capture_id' => $copy]);
+    CaptureStore::delete($copy);
     assert_same($before['strip'], ImageryAttribution::forCapture(Capture::find($grand))['strip']);
 });
 
 test('immagine caricata a mano: nessuna scala inventata dall\'area dello studio', function () {
     $study = Study::create('Scala', null, [14.0, 37.0, 14.1, 37.1], null);
-    $up = Capture::find(Capture::create($study, 'foto', 'upload', null, 'raw/f.jpg', 1000, 1000, []));
+    $up = Capture::find(CaptureStore::create($study, 'foto', 'upload', null, 'raw/f.jpg', 1000, 1000, []));
     assert_same(null, Detection::resolveMpp($up));
     assert_same(null, Detection::resolution($up));
     // Una ripresa scaricata prima che l'area fosse nei metadati la usa ancora.
-    $old = Capture::find(Capture::create($study, 'vecchia', 'esri', null, 'raw/o.jpg', 1000, 1000, []));
+    $old = Capture::find(CaptureStore::create($study, 'vecchia', 'esri', null, 'raw/o.jpg', 1000, 1000, []));
     assert_true(Detection::resolveMpp($old) !== null);
 });
 
 test('metadati Esri: si scrive solo il campo suo, senza cancellare le modifiche fatte nel frattempo', function () {
     $study = test_study();
-    $id = Capture::create($study, 'Esri World Imagery — scaricata il 01/02/2026', 'esri', '2026-02-01', 'raw/esri-campo.png', 100, 100,
+    $id = CaptureStore::create($study, 'Esri World Imagery — scaricata il 01/02/2026', 'esri', '2026-02-01', 'raw/esri-campo.png', 100, 100,
         ['mpp_x' => 0.123456789012345, 'esri_imagery_error' => 'servizio fermo']);
     $read = Capture::find($id);
     // Mentre il servizio risponde, un altro processo aggiunge un campo e l'analista cambia l'etichetta.
@@ -158,19 +158,19 @@ test('metadati Esri: si scrive solo il campo suo, senza cancellare le modifiche 
     // Senza modifiche nel frattempo l'etichetta segue la data.
     Capture::saveEsriImagery($now, ['dominant_date' => '2025-06-03'], 'nuova');
     assert_same('nuova', Capture::find($id)['label']);
-    Capture::delete($id);
+    CaptureStore::delete($id);
     assert_true(!Capture::saveEsriImagery($now, ['dominant_date' => '2025-06-03'], 'nuova'), 'ripresa eliminata nel frattempo');
 });
 
 test('eliminare l\'originale non tocca gli altri metadati delle copie, né quelle di altre riprese', function () {
     $study = test_study();
-    $make = fn(string $name, ?array $meta) => Capture::create($study, $name, 'processed', '2026-02-01', "processed/$name.png", 10, 10, $meta);
+    $make = fn(string $name, ?array $meta) => CaptureStore::create($study, $name, 'processed', '2026-02-01', "processed/$name.png", 10, 10, $meta);
     $source = $make('originale', ['mpp_x' => 0.5, 'original' => 'raw/x.tif']);
     $copy = $make('copia', ['source_capture_id' => $source, 'steps' => ['clahe']]);
     $text = $make('copia-testo', ['source_capture_id' => (string) $source, 'deleted_source' => ['label' => 'la prima']]);
     $other = $make('altra', ['source_capture_id' => $source + 100000]);
     $none = $make('senza', null);
-    Capture::delete($source);
+    CaptureStore::delete($source);
     $meta = fn(int $id) => json_decode((string) Capture::find($id)['meta_json'], true);
     assert_same(['clahe'], $meta($copy)['steps']);
     assert_same(['label' => 'originale', 'source' => 'processed', 'capture_date' => '2026-02-01', 'width' => 10, 'height' => 10, 'meta' => ['mpp_x' => 0.5]], $meta($copy)['deleted_source']);
@@ -178,6 +178,6 @@ test('eliminare l\'originale non tocca gli altri metadati delle copie, né quell
     assert_same(['source_capture_id' => $source + 100000], $meta($other));
     assert_same(null, $meta($none));
     foreach ([$copy, $text, $other, $none] as $id) {
-        Capture::delete($id);
+        CaptureStore::delete($id);
     }
 });

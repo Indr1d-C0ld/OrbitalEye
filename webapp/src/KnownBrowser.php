@@ -28,7 +28,7 @@ final class KnownBrowser
             $db->prepare('DELETE FROM known_browsers WHERE id = :id')->execute([':id' => $current]);
         }
         $db->prepare('INSERT INTO known_browsers (user_id, token_hash, credentials, created_at, last_used_at) VALUES (:u, :h, :c, :t, :t)')
-            ->execute([':u' => (int) $user['id'], ':h' => hash('sha256', $value), ':c' => Auth::fingerprint($user), ':t' => $now]);
+            ->execute([':u' => (int) $user['id'], ':h' => hash('sha256', $value), ':c' => Credentials::fingerprint($user), ':t' => $now]);
         $db->prepare('DELETE FROM known_browsers WHERE last_used_at < :old OR id NOT IN (SELECT id FROM known_browsers ORDER BY last_used_at DESC, id DESC LIMIT ' . self::MAX . ')')
             ->execute([':old' => $now - self::DAYS * 86400]);
         if (PHP_SAPI !== 'cli') {
@@ -54,7 +54,7 @@ final class KnownBrowser
         $stmt->execute([':h' => hash('sha256', $value)]);
         $row = $stmt->fetch();
         if (!$row || (int) $row['last_used_at'] < ($now ?? time()) - self::DAYS * 86400
-            || !hash_equals(Auth::fingerprint(['id' => $row['user_id'], 'password_hash' => $row['password_hash']]), $row['credentials'])) {
+            || !hash_equals(Credentials::fingerprint(['id' => $row['user_id'], 'password_hash' => $row['password_hash']]), $row['credentials'])) {
             return null;
         }
         return (int) $row['id'];

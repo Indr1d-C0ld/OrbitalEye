@@ -14,6 +14,8 @@ final class PythonServiceClient
     public static ?Closure $stub = null;
     /** Nei test vede ogni richiesta prima che parta: fn(string $path, array $payload): void. */
     public static ?Closure $onRequest = null;
+    /** Nei test vede ogni risposta di $stub: fn(string $path, array $answer): void. */
+    public static ?Closure $onAnswer = null;
 
     private string $baseUrl;
     private string $apiKey;
@@ -35,7 +37,11 @@ final class PythonServiceClient
             (self::$onRequest)($path, $payload);
         }
         if (self::$stub) {
-            return (self::$stub)($path, $payload, $timeout);
+            $answer = (self::$stub)($path, $payload, $timeout);
+            if (self::$onAnswer) {
+                (self::$onAnswer)($path, $answer);
+            }
+            return $answer;
         }
         $ch = curl_init($this->baseUrl . $path);
         curl_setopt_array($ch, [

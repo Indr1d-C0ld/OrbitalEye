@@ -2,8 +2,9 @@
 from fastapi import APIRouter, Depends, HTTPException
 from pydantic import Field
 
+from .. import answers
 from ..config import settings
-from ..contract import EngineRequest
+from ..contract import EngineRequest, replies_with
 from ..core.geotiff import GeoTiffError, read_geotiff, write_geotiff
 from ..core.utils import new_id, safe_storage_path
 from ..deps import require_service_key
@@ -20,6 +21,7 @@ class GeoTiffImportRequest(EngineRequest):
 
 
 @router.post("/import")
+@replies_with(answers.GeoTiffImported)
 def import_geotiff(req: GeoTiffImportRequest):
     if not req.relative_path.startswith("imports/"):
         raise HTTPException(status_code=400, detail="Percorso non consentito")
@@ -48,6 +50,7 @@ class GeoTiffExportRequest(EngineRequest):
 
 
 @router.post("/export")
+@replies_with(answers.GeoTiffExported)
 def export_geotiff(req: GeoTiffExportRequest):
     """Il file va in processed/ e lo elimina chi lo ha chiesto dopo averlo
     inviato; se non succede lo raccoglie la pulizia dei file orfani."""

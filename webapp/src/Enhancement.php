@@ -27,7 +27,7 @@ final class Enhancement
         $width = $size[0] ?? $source['width'];
         $height = $size[1] ?? $source['height'];
         [$meta] = DerivedCapture::describe($source, null, $width, $height, null);
-        return Capture::create((int) $source['study_id'], $label !== '' ? $label : 'Enhanced: ' . ($source['label'] ?? $source['id']),
+        return CaptureStore::create((int) $source['study_id'], $label !== '' ? $label : 'Enhanced: ' . ($source['label'] ?? $source['id']),
             'processed', $source['capture_date'], $relativePath, $width, $height, $meta + ['steps' => $steps]);
     }
 }

@@ -95,9 +95,7 @@ require __DIR__ . '/partials/nav.php';
      irraggiungibile. I file sono identici a quelli ufficiali: hash
      SHA-256 verificati contro gli attributi integrity usati prima. -->
 <link rel="stylesheet" href="assets/leaflet/leaflet.css">
-<script nonce="<?= Security::nonce() ?>" src="assets/leaflet/leaflet.js"></script>
-<script nonce="<?= Security::nonce() ?>" src="assets/js/coords.js?v=<?= @filemtime(__DIR__ . '/assets/js/coords.js') ?: time() ?>"></script>
-<script nonce="<?= Security::nonce() ?>" src="assets/js/map-picker.js?v=<?= @filemtime(__DIR__ . '/assets/js/map-picker.js') ?: time() ?>"></script>
+<?= page_scripts('leaflet/leaflet.js', 'js/coords.js', 'js/map-picker.js') ?>
 <script nonce="<?= Security::nonce() ?>">
 initMapPicker(
   'ns-map-picker',

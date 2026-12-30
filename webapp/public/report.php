@@ -52,8 +52,8 @@ require __DIR__ . '/partials/nav.php';
     $comparisons = Comparison::forStudy($studyId);
     $issues = ReportIssues::forReport($report['id']);
     $codes = [];
-    foreach (array_keys(IntelReport::RELIABILITY) as $a) {
-        foreach (array_keys(IntelReport::CREDIBILITY) as $b) {
+    foreach (array_keys(ReportVocabulary::RELIABILITY) as $a) {
+        foreach (array_keys(ReportVocabulary::CREDIBILITY) as $b) {
             $codes[$a . $b] = $a . $b;
         }
     }
@@ -73,7 +73,7 @@ require __DIR__ . '/partials/nav.php';
   <div class="field"><label for="rf-title">Titolo</label><input type="text" id="rf-title" name="title" maxlength="160" required value="<?= e($report['title']) ?>"></div>
   <div class="sentinel-form">
     <div class="field"><label for="rf-tlp">Diffusione <span class="info-tip" tabindex="0" data-tip="Traffic Light Protocol 2.0: dice a chi si può far leggere il documento. Compare in cima e in fondo.">?</span></label>
-      <select id="rf-tlp" name="tlp"><?= $options(IntelReport::TLP, $c['tlp'], fn($k, $v) => "$k — $v") ?></select></div>
+      <select id="rf-tlp" name="tlp"><?= $options(ReportVocabulary::TLP, $c['tlp'], fn($k, $v) => "$k — $v") ?></select></div>
     <div class="field"><label for="rf-area">Area, come va scritta</label><input type="text" id="rf-area" name="area" maxlength="160" value="<?= e($c['area']) ?>"></div>
     <div class="field"><label for="rf-from">Periodo, dal – al</label><div class="date-pair"><input type="date" id="rf-from" name="from" value="<?= e($c['from']) ?>"><input type="date" name="to" aria-label="Al" value="<?= e($c['to']) ?>"></div></div>
     <div class="field"><label for="rf-author">Autore</label><input type="text" id="rf-author" name="author" maxlength="80" value="<?= e($c['author']) ?>"></div>
@@ -93,8 +93,8 @@ require __DIR__ . '/partials/nav.php';
     <div class="judgment">
       <div class="field"><label>Giudizio <span class="judgment-n"></span></label><textarea data-k="text" rows="2" maxlength="2000"></textarea></div>
       <div class="sentinel-form">
-        <div class="field"><label>Probabilità</label><select data-k="probability"><?= $options(IntelReport::PROBABILITY, 'likely', fn($k, $v) => $v[0] . ($v[1] !== '—' ? " ($v[1])" : '')) ?></select></div>
-        <div class="field"><label>Fiducia</label><select data-k="confidence"><?= $options(IntelReport::CONFIDENCE, 'moderate', fn($k, $v) => "$v[0]: $v[1]") ?></select></div>
+        <div class="field"><label>Probabilità</label><select data-k="probability"><?= $options(ReportVocabulary::PROBABILITY, 'likely', fn($k, $v) => $v[0] . ($v[1] !== '—' ? " ($v[1])" : '')) ?></select></div>
+        <div class="field"><label>Fiducia</label><select data-k="confidence"><?= $options(ReportVocabulary::CONFIDENCE, 'moderate', fn($k, $v) => "$v[0]: $v[1]") ?></select></div>
       </div>
       <div class="field"><label>Si basa su</label><textarea data-k="basis" rows="2" maxlength="2000" placeholder="Quali immagini o fonti lo sostengono, e che cosa lo contraddirebbe"></textarea></div>
       <button type="button" class="btn btn-sm btn-danger" data-drop>Togli</button>
@@ -114,10 +114,10 @@ require __DIR__ . '/partials/nav.php';
     <div class="field"><label>Riprese da mostrare</label>
       <div class="scroll-box" style="max-height:220px;"><?php foreach ($captures as $x): ?><label class="checkbox-row"><input type="checkbox" name="captures" value="<?= (int) $x['id'] ?>"<?= in_array((int) $x['id'], $c['captures'], true) ? ' checked' : '' ?>> <?= e($x['label'] ?: 'Ripresa #' . $x['id']) ?><?= $x['capture_date'] ? ' <span class="hint" style="margin:0;">' . format_date_it($x['capture_date']) . '</span>' : '' ?></label><?php endforeach; ?></div></div>
     <div class="field"><label>Capitoli automatici</label>
-      <?php foreach (IntelReport::SECTIONS as $k => $name): ?><label class="checkbox-row"><input type="checkbox" name="sections" value="<?= $k ?>"<?= in_array($k, $c['sections'], true) ? ' checked' : '' ?>> <?= e($name) ?></label><?php endforeach; ?></div>
+      <?php foreach (ReportVocabulary::SECTIONS as $k => $name): ?><label class="checkbox-row"><input type="checkbox" name="sections" value="<?= $k ?>"<?= in_array($k, $c['sections'], true) ? ' checked' : '' ?>> <?= e($name) ?></label><?php endforeach; ?></div>
     <div>
       <div class="field"><label>Affidabilità delle fonti <span class="info-tip" tabindex="0" data-tip="Codice Admiralty: la lettera giudica la fonte (A completamente affidabile … E inaffidabile, F non giudicabile), la cifra l'informazione (1 confermata da altre fonti … 5 improbabile, 6 non giudicabile). Nel rapporto compaiono solo le fonti usate.">?</span></label>
-        <?php foreach (IntelReport::ratingDefaults() as $k => [$name, $default]): ?><div class="rating-row"><span><?= e($name) ?></span><select data-rating="<?= $k ?>" aria-label="<?= e($name) ?>"><?= $options($codes, $c['ratings'][$k] ?? $default, fn($k, $v) => $v) ?></select></div><?php endforeach; ?></div>
+        <?php foreach (ReportVocabulary::ratingDefaults() as $k => [$name, $default]): ?><div class="rating-row"><span><?= e($name) ?></span><select data-rating="<?= $k ?>" aria-label="<?= e($name) ?>"><?= $options($codes, $c['ratings'][$k] ?? $default, fn($k, $v) => $v) ?></select></div><?php endforeach; ?></div>
       <div class="field"><label>Coordinate</label><label class="checkbox-row"><input type="checkbox" name="coordinates"<?= $c['coordinates'] ? ' checked' : '' ?>> Scrivi le coordinate nel rapporto</label>
         <div class="hint">Di norma no: chi lo riceve non deve per forza sapere dov'è il posto. Restano fuori anche gli orari, le marche degli aerei e la potenza esatta dei punti di calore, con cui si ritroverebbe negli archivi pubblici, e le posizioni nei nomi delle riprese. Ciò che scrivi tu, invece, compare com'è.</div></div>
     </div>
@@ -139,8 +139,6 @@ require __DIR__ . '/partials/nav.php';
 <?php endif; ?>
 
 <script nonce="<?= Security::nonce() ?>">window.REPORT = <?= js_json(['studyId' => $studyId, 'id' => $report['id'] ?? null, 'judgments' => $report['content']['judgments'] ?? [], 'max' => IntelReport::MAX_JUDGMENTS]) ?>;</script>
-<?php foreach (['assets/js/page.js', 'assets/js/report.js'] as $src): ?>
-<script nonce="<?= Security::nonce() ?>" src="<?= $src ?>?v=<?= @filemtime(__DIR__ . '/' . $src) ?: time() ?>"></script>
-<?php endforeach; ?>
+<?= page_scripts('js/page.js', 'js/report.js') ?>
 
 <?php require __DIR__ . '/partials/footer.php'; ?>

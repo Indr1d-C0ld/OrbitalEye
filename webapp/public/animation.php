@@ -100,8 +100,6 @@ require __DIR__ . '/partials/nav.php';
 </div>
 
 <script nonce="<?= Security::nonce() ?>">window.ANIMATION = <?= js_json(['studyId' => $studyId]) ?>;</script>
-<?php foreach (['assets/js/page.js', 'assets/js/animation.js'] as $src): ?>
-<script nonce="<?= Security::nonce() ?>" src="<?= $src ?>?v=<?= @filemtime(__DIR__ . '/' . $src) ?: time() ?>"></script>
-<?php endforeach; ?>
+<?= page_scripts('js/page.js', 'js/animation.js') ?>
 
 <?php require __DIR__ . '/partials/footer.php'; ?>

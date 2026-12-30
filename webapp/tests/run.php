@@ -35,6 +35,7 @@ require __DIR__ . '/OpenReads.php';
 Database::get()->setAttribute(PDO::ATTR_STATEMENT_CLASS, [OpenReads::class, [Database::get()]]);
 require __DIR__ . '/EngineContract.php';
 PythonServiceClient::$onRequest = EngineContract::check(...);
+PythonServiceClient::$onAnswer = EngineContract::checkAnswer(...);
 
 // Gli avvisi del codice stesso (trigger_error) sono errori: in esercizio finiscono solo nel registro.
 set_error_handler(fn(int $no, string $message) => throw new ErrorException($message, 0, $no), E_USER_WARNING);

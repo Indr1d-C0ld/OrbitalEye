@@ -98,21 +98,8 @@ final class Auth
         unset($_SESSION['oe_csrf']);
         $_SESSION['user_id'] = $user['id'];
         $_SESSION['username'] = $user['username'];
-        $_SESSION['oe_auth'] = self::fingerprint($user);
+        $_SESSION['oe_auth'] = Credentials::fingerprint($user);
         Security::csrfToken();
-    }
-
-    /**
-     * Impronta delle credenziali con cui la sessione è stata aperta. Fa due cose:
-     *  - cambiando la password cambia, quindi le altre sessioni si chiudono;
-     *  - distingue le sessioni di OrbitalEye. Le applicazioni PHP dello stesso
-     *    server tengono le sessioni nella stessa cartella: bastava presentare
-     *    qui l'id di una sessione di un'altra, con un suo "user_id", per
-     *    entrare senza password.
-     */
-    public static function fingerprint(array $user): string
-    {
-        return hash_hmac('sha256', $user['id'] . '|' . $user['password_hash'], 'orbitaleye-session');
     }
 
     public static function check(): bool
@@ -132,7 +119,7 @@ final class Auth
         $stmt = Database::get()->prepare('SELECT * FROM users WHERE id = :id');
         $stmt->execute([':id' => $_SESSION['user_id']]);
         $user = $stmt->fetch();
-        return $user && hash_equals(self::fingerprint($user), $_SESSION['oe_auth']);
+        return $user && hash_equals(Credentials::fingerprint($user), $_SESSION['oe_auth']);
     }
 
     /** Apre la sessione PHP con il cookie limitato alla cartella di OrbitalEye. */

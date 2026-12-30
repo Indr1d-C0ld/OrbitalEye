@@ -32,7 +32,7 @@ final class Job
         return [
             'fetch' => fn(array $p, callable $progress) => CaptureFetcher::fetchAndSave($p, null, $progress),
             'compare' => fn(array $p, callable $progress) => ComparisonRunner::run($p, $progress),
-            'detect' => fn(array $p, callable $progress) => ['detection' => Detection::forClient(DetectionRunner::run($p, $progress))],
+            'detect' => fn(array $p, callable $progress) => ['detection' => DetectionView::forClient(DetectionRunner::run($p, $progress))],
             'detail' => fn(array $p, callable $progress) => DetailFetcher::run($p, $progress),
             'import_tiles' => fn(array $p, callable $progress) => TileImporter::run($p, $progress),
             'import_geotiff' => fn(array $p, callable $progress) => GeoTiff::run($p, $progress),

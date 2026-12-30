@@ -10,12 +10,12 @@
  * @param {object} deps.state stato della pagina (study.js): legge selectedA e
  *   selectedB, scrive alignMode e manualControlPoints
  * @param {function} deps.applyAspect fn(img, id ripresa): proporzioni reali
+ * @return {{pairChanged: function}} da chiamare quando cambia la coppia scelta
  */
 function setupControlPointsEditor({ state, applyAspect }) {
   const $ = (sel) => document.querySelector(sel);
   const $$ = (sel) => Array.from(document.querySelectorAll(sel));
   const panel = $('#control-points-panel');
-  if (!panel) return;
 
   const POINT_COLORS = ['#00fff2', '#ff5f5f', '#ffd23f', '#7cff5f', '#c77dff', '#5fb8ff', '#ff8fd8', '#ffab5f'];
 
@@ -26,13 +26,6 @@ function setupControlPointsEditor({ state, applyAspect }) {
   // selezione con l'editor aperto, i punti piazzati su una coppia venivano
   // salvati per un'altra (e usati poi per allinearla).
   let editorPair = null;
-  window.closeControlPointsEditorIfStale = function () {
-    if (editorPair && panel.style.display !== 'none'
-        && (editorPair.a !== state.selectedA || editorPair.b !== state.selectedB)) {
-      panel.style.display = 'none';
-      editorPair = null;
-    }
-  };
   let natA = { w: 0, h: 0 };
   let natB = { w: 0, h: 0 };
   let cpMode = 'point'; // 'point' (clic piazza un punto) | 'pan' (trascina per spostare la vista)
@@ -110,17 +103,22 @@ function setupControlPointsEditor({ state, applyAspect }) {
     });
   });
 
-  // Chiamato da refreshSelectionUI() ad ogni cambio di selezione A/B, così
-  // lo stato mostrato resta coerente con la coppia effettivamente scelta
-  // (i punti sono legati alla coppia, non al confronto).
-  window.refreshManualAlignStatus = function () {
+  /**
+   * Riprese scelte cambiate: l'editor aperto per un'altra coppia si chiude, e i
+   * punti salvati sono quelli della coppia nuova (non dipendono dal confronto).
+   */
+  function pairChanged() {
+    if (editorPair && (editorPair.a !== state.selectedA || editorPair.b !== state.selectedB)) {
+      panel.style.display = 'none';
+      editorPair = null;
+    }
     if (!state.selectedA || !state.selectedB) {
       state.manualControlPoints = [];
       updateStatusText();
       return;
     }
     loadPointsForPair();
-  };
+  }
 
   async function loadPointsForPair() {
     if (!state.selectedA || !state.selectedB) return;
@@ -302,15 +300,16 @@ function setupControlPointsEditor({ state, applyAspect }) {
       return;
     }
     $('#cp-status').textContent = 'Calcolo anteprima allineamento...';
+    const pair = editorPair;
     try {
       const res = await fetch('api/register_manual_preview.php', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ capture_a_id: editorPair.a, capture_b_id: editorPair.b, points }),
+        body: JSON.stringify({ capture_a_id: pair.a, capture_b_id: pair.b, points }),
       });
       const data = await res.json();
       if (!res.ok) throw new Error(data.error || 'Errore');
-      ['#cp-preview-aligned', '#cp-preview-blend'].forEach((sel) => applyAspect($(sel), editorPair.a));
+      ['#cp-preview-aligned', '#cp-preview-blend'].forEach((sel) => applyAspect($(sel), pair.a));
       $('#cp-preview-aligned').src = data.urls.aligned_b + '&_=' + Date.now();
       $('#cp-preview-blend').src = data.urls.blend + '&_=' + Date.now();
       $('#cp-preview-row').style.display = '';
@@ -341,4 +340,6 @@ function setupControlPointsEditor({ state, applyAspect }) {
       $('#cp-status').textContent = 'Errore: ' + err.message;
     }
   });
+
+  return { pairChanged };
 }

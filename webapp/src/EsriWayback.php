@@ -19,6 +19,7 @@
  */
 final class EsriWayback
 {
+    private const CATALOG_URL = 'https://s3-us-west-2.amazonaws.com/config.maptiles.arcgis.com/waybackconfig.json';
     private const TILEMAP_URL = 'https://wayback.maptiles.arcgis.com/arcgis/rest/services/World_Imagery/MapServer/tilemap/%d/%d/%d/%d';
     private const CATALOG_CACHE_KEY = '_esri_wayback_catalog';
     private const VERSIONS_CACHE_PREFIX = '_esri_wayback_versions:';
@@ -43,7 +44,7 @@ final class EsriWayback
         if (is_array($cached) && ($cached['fetched_at'] ?? 0) > time() - 86400 && !empty($cached['releases'])) {
             return $cached['releases'];
         }
-        $config = self::getJson(EsriImageryMetadata::WAYBACK_CONFIG);
+        $config = self::getJson(self::CATALOG_URL);
         $releases = [];
         foreach ($config as $num => $r) {
             // Anche le versioni senza servizio di metadati: il tilemap può

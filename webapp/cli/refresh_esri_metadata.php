@@ -45,7 +45,7 @@ foreach ($rows as $c) {
         continue;
     }
     try {
-        $imagery = EsriImageryMetadata::forCapture($c);
+        $imagery = ArchivedImagery::forCapture($c);
     } catch (Throwable $e) {
         echo "#{$c['id']}: ERRORE — {$e->getMessage()}\n";
         continue;

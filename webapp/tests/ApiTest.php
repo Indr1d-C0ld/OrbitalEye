@@ -91,7 +91,7 @@ test('gettone: apre i dati, mai le pagine', function () {
 test('gettone inventato: non si ripiega sulla sessione del browser, che salterebbe il CSRF', function () {
     $user = api_user();
     $before = $_SESSION ?? [];
-    $_SESSION = ['user_id' => $user['id'], 'username' => $user['username'], 'oe_auth' => Auth::fingerprint($user)];
+    $_SESSION = ['user_id' => $user['id'], 'username' => $user['username'], 'oe_auth' => Credentials::fingerprint($user)];
     try {
         assert_true(Auth::check(), 'la sessione di partenza non vale');
         $entered = api_request(['SCRIPT_NAME' => '/api/jobs.php', 'HTTP_X_ORBITALEYE_TOKEN' => 'oe1_inventato'], fn() => Auth::useToken() && Auth::check());

@@ -1,4 +1,375 @@
 {
+ "answers": {
+  "/analysis/compare": {
+   "additionalProperties": false,
+   "properties": {
+    "params": {"additionalProperties": true, "type": "object"},
+    "paths": {"additionalProperties": false, "properties": {"aligned_b": {"type": "string"}, "burn_change": {"type": "string"}, "edges": {"type": "string"}, "enhanced_a": {"type": "string"}, "heatmap": {"type": "string"}, "mask": {"type": "string"}, "overlay": {"type": "string"}, "vegetation_change": {"type": "string"}, "water_change": {"type": "string"}}, "required": ["enhanced_a", "aligned_b", "mask", "overlay", "heatmap", "edges"], "type": "object"},
+    "regions": {"items": {"additionalProperties": false, "properties": {"area": {"type": "integer"}, "area_m2": {"type": "number"}, "cx": {"type": "number"}, "cy": {"type": "number"}, "h": {"type": "integer"}, "w": {"type": "integer"}, "x": {"type": "integer"}, "y": {"type": "integer"}}, "required": ["x", "y", "w", "h", "area", "cx", "cy"], "type": "object"}, "type": "array"},
+    "registration": {"additionalProperties": false, "properties": {"b_to_a": {"anyOf": [{"items": {"items": {"type": "number"}, "type": "array"}, "type": "array"}, {"type": "null"}]}, "confidence": {"anyOf": [{"type": "number"}, {"type": "null"}]}, "doubtful": {"type": "boolean"}, "method": {"type": "string"}}, "required": ["method", "confidence", "doubtful", "b_to_a"], "type": "object"},
+    "result_id": {"type": "string"},
+    "stats": {"additionalProperties": false, "properties": {"changed_area_m2": {"type": "number"}, "changed_pixels": {"type": "integer"}, "changed_ratio": {"type": "number"}, "cloud_excluded_ratio": {"type": "number"}, "cloud_known": {"additionalProperties": false, "properties": {"a": {"type": "boolean"}, "b": {"type": "boolean"}}, "required": ["a", "b"], "type": "object"}, "indices": {"additionalProperties": false, "properties": {"burn": {"additionalProperties": false, "properties": {"burned": {"additionalProperties": false, "properties": {"area_m2": {"type": "number"}, "share": {"type": "number"}}, "required": ["share"], "type": "object"}, "classes": {"items": {"additionalProperties": false, "properties": {"area_m2": {"type": "number"}, "color": {"anyOf": [{"type": "string"}, {"type": "null"}]}, "key": {"type": "string"}, "label": {"type": "string"}, "share": {"type": "number"}}, "required": ["share", "key", "label", "color"], "type": "object"}, "type": "array"}}, "required": ["classes", "burned"], "type": "object"}, "snow": {"additionalProperties": false, "properties": {"share": {"type": "number"}}, "required": ["share"], "type": "object"}, "vegetation": {"additionalProperties": false, "properties": {"grown": {"additionalProperties": false, "properties": {"area_m2": {"type": "number"}, "share": {"type": "number"}}, "required": ["share"], "type": "object"}, "lost": {"additionalProperties": false, "properties": {"area_m2": {"type": "number"}, "share": {"type": "number"}}, "required": ["share"], "type": "object"}, "mean_after": {"type": "number"}, "mean_before": {"type": "number"}, "step": {"type": "number"}}, "required": ["lost", "grown", "step", "mean_before", "mean_after"], "type": "object"}, "water": {"additionalProperties": false, "properties": {"after": {"additionalProperties": false, "properties": {"area_m2": {"type": "number"}, "share": {"type": "number"}}, "required": ["share"], "type": "object"}, "appeared": {"additionalProperties": false, "properties": {"area_m2": {"type": "number"}, "share": {"type": "number"}}, "required": ["share"], "type": "object"}, "before": {"additionalProperties": false, "properties": {"area_m2": {"type": "number"}, "share": {"type": "number"}}, "required": ["share"], "type": "object"}, "receded": {"additionalProperties": false, "properties": {"area_m2": {"type": "number"}, "share": {"type": "number"}}, "required": ["share"], "type": "object"}}, "required": ["before", "after", "appeared", "receded"], "type": "object"}}, "type": "object"}, "largest_region_area": {"type": "number"}, "largest_region_area_m2": {"type": "number"}, "num_regions": {"type": "integer"}, "threshold_used": {"type": "number"}, "total_pixels": {"type": "integer"}}, "required": ["changed_pixels", "total_pixels", "changed_ratio", "num_regions", "largest_region_area", "threshold_used", "cloud_known"], "type": "object"}
+   },
+   "required": ["result_id", "paths", "registration", "params", "stats", "regions"],
+   "type": "object"
+  },
+  "/analysis/detect": {
+   "additionalProperties": false,
+   "properties": {
+    "detections": {"items": {"additionalProperties": false, "properties": {"angle": {"type": "number"}, "class": {"type": "string"}, "confidence": {"type": "number"}, "cx": {"type": "number"}, "cy": {"type": "number"}, "embedding": {"items": {"type": "string"}, "type": "array"}, "h": {"type": "number"}, "hull": {"additionalProperties": false, "properties": {"attached": {"type": "boolean"}, "axis_deg": {"type": "number"}, "beam_m": {"anyOf": [{"type": "number"}, {"type": "null"}]}, "length_m": {"type": "number"}, "outline": {"items": {"maxItems": 2, "minItems": 2, "prefixItems": [{"type": "number"}, {"type": "number"}], "type": "array"}, "type": "array"}, "quality": {"type": "string"}, "reason": {"anyOf": [{"type": "string"}, {"type": "null"}]}}, "required": ["quality", "reason"], "type": "object"}, "label": {"type": "string"}, "polygon": {"items": {"maxItems": 2, "minItems": 2, "prefixItems": [{"type": "number"}, {"type": "number"}], "type": "array"}, "type": "array"}, "silhouette": {"additionalProperties": false, "properties": {"axis_deg": {"type": "number"}, "fill": {"type": "number"}, "length_m": {"type": "number"}, "outline": {"items": {"maxItems": 2, "minItems": 2, "prefixItems": [{"type": "number"}, {"type": "number"}], "type": "array"}, "type": "array"}, "quality": {"type": "string"}, "reason": {"anyOf": [{"type": "string"}, {"type": "null"}]}, "span_m": {"type": "number"}, "symmetry": {"type": "number"}}, "required": ["quality", "reason"], "type": "object"}, "type_guess": {"items": {"additionalProperties": false, "properties": {"p": {"type": "number"}, "type": {"type": "string"}}, "required": ["type", "p"], "type": "object"}, "type": "array"}, "w": {"type": "number"}}, "required": ["class", "label", "confidence", "cx", "cy", "w", "h", "angle", "polygon"], "type": "object"}, "type": "array"},
+    "embedding_model": {"anyOf": [{"type": "string"}, {"type": "null"}]},
+    "height": {"type": "integer"},
+    "large_objects": {"type": "integer"},
+    "model": {"type": "string"},
+    "shadow_m": {"anyOf": [{"maxItems": 2, "minItems": 2, "prefixItems": [{"type": "number"}, {"type": "number"}], "type": "array"}, {"type": "null"}]},
+    "tiles": {"type": "integer"},
+    "type_model": {"anyOf": [{"type": "string"}, {"type": "null"}]},
+    "upscale": {"type": "number"},
+    "width": {"type": "integer"}
+   },
+   "required": ["detections", "upscale", "tiles", "large_objects", "width", "height", "model"],
+   "type": "object"
+  },
+  "/analysis/enhance": {
+   "additionalProperties": false,
+   "properties": {
+    "id": {"type": "string"},
+    "relative_path": {"type": "string"}
+   },
+   "required": ["id", "relative_path"],
+   "type": "object"
+  },
+  "/analysis/register_manual": {
+   "additionalProperties": false,
+   "properties": {
+    "method": {"type": "string"},
+    "paths": {"additionalProperties": false, "properties": {"aligned_b": {"type": "string"}, "blend": {"type": "string"}}, "required": ["aligned_b", "blend"], "type": "object"},
+    "result_id": {"type": "string"}
+   },
+   "required": ["result_id", "method", "paths"],
+   "type": "object"
+  },
+  "/analysis/spectral_view": {
+   "additionalProperties": false,
+   "properties": {
+    "fire": {"additionalProperties": false, "properties": {"area_m2": {"anyOf": [{"type": "number"}, {"type": "null"}]}, "groups": {"items": {"additionalProperties": false, "properties": {"fx": {"type": "number"}, "fy": {"type": "number"}, "pixels": {"type": "integer"}}, "required": ["fx", "fy", "pixels"], "type": "object"}, "type": "array"}, "pixels": {"type": "integer"}, "total_groups": {"type": "integer"}}, "required": ["pixels", "area_m2", "total_groups", "groups"], "type": "object"},
+    "relative_path": {"type": "string"}
+   },
+   "required": ["relative_path"],
+   "type": "object"
+  },
+  "/fetch/catalog/sentinel1": {
+   "additionalProperties": false,
+   "properties": {
+    "passes": {"items": {"additionalProperties": false, "properties": {"date": {"type": "string"}, "datetime": {"type": "string"}, "orbit_state": {"anyOf": [{"type": "string"}, {"type": "null"}]}, "platform": {"type": "string"}, "polarizations": {"anyOf": [{"items": {"type": "string"}, "type": "array"}, {"type": "null"}]}, "relative_orbit": {"anyOf": [{"type": "integer"}, {"type": "null"}]}}, "required": ["datetime", "date", "platform", "orbit_state", "relative_orbit", "polarizations"], "type": "object"}, "type": "array"},
+    "stats_error": {"anyOf": [{"type": "string"}, {"type": "null"}]}
+   },
+   "required": ["passes", "stats_error"],
+   "type": "object"
+  },
+  "/fetch/catalog/sentinel2": {
+   "additionalProperties": false,
+   "properties": {
+    "passes": {"items": {"additionalProperties": false, "properties": {"aoi_cloud": {"anyOf": [{"type": "number"}, {"type": "null"}]}, "aoi_coverage": {"anyOf": [{"type": "number"}, {"type": "null"}]}, "date": {"type": "string"}, "datetime": {"type": "string"}, "platform": {"type": "string"}, "relative_orbit": {"anyOf": [{"type": "integer"}, {"type": "null"}]}, "scene_cloud": {"anyOf": [{"type": "number"}, {"type": "null"}]}}, "required": ["datetime", "date", "platform", "relative_orbit", "scene_cloud", "aoi_cloud", "aoi_coverage"], "type": "object"}, "type": "array"},
+    "stats_error": {"anyOf": [{"type": "string"}, {"type": "null"}]}
+   },
+   "required": ["passes", "stats_error"],
+   "type": "object"
+  },
+  "/fetch/esri": {
+   "additionalProperties": false,
+   "properties": {
+    "bbox": {"maxItems": 4, "minItems": 4, "prefixItems": [{"type": "number"}, {"type": "number"}, {"type": "number"}, {"type": "number"}], "type": "array"},
+    "fetched_at": {"type": "string"},
+    "filename": {"type": "string"},
+    "height": {"type": "integer"},
+    "id": {"type": "string"},
+    "relative_path": {"type": "string"},
+    "source": {"type": "string"},
+    "width": {"type": "integer"}
+   },
+   "required": ["id", "filename", "relative_path", "fetched_at", "bbox", "width", "height", "source"],
+   "type": "object"
+  },
+  "/fetch/ogc/layers": {
+   "additionalProperties": false,
+   "properties": {
+    "constraints": {"type": "string"},
+    "fees": {"type": "string"},
+    "kind": {"type": "string"},
+    "layers": {"items": {"additionalProperties": false, "properties": {"abstract": {"type": "string"}, "attribution": {"type": "string"}, "max_zoom": {"anyOf": [{"type": "integer"}, {"type": "null"}]}, "name": {"type": "string"}, "template": {"type": "string"}, "tile_px": {"type": "integer"}, "time": {"anyOf": [{"additionalProperties": false, "properties": {"default": {"type": "string"}, "values": {"type": "string"}}, "required": ["default", "values"], "type": "object"}, {"type": "null"}]}, "title": {"type": "string"}}, "required": ["name", "title", "template", "attribution", "time", "tile_px", "max_zoom", "abstract"], "type": "object"}, "type": "array"},
+    "skipped": {"type": "integer"},
+    "title": {"type": "string"},
+    "total": {"type": "integer"}
+   },
+   "required": ["kind", "title", "fees", "constraints", "layers", "total", "skipped"],
+   "type": "object"
+  },
+  "/fetch/sentinel1": {
+   "additionalProperties": false,
+   "properties": {
+    "bbox": {"maxItems": 4, "minItems": 4, "prefixItems": [{"type": "number"}, {"type": "number"}, {"type": "number"}, {"type": "number"}], "type": "array"},
+    "fetched_at": {"type": "string"},
+    "filename": {"type": "string"},
+    "height": {"type": "integer"},
+    "id": {"type": "string"},
+    "pass_datetime": {"type": "string"},
+    "relative_path": {"type": "string"},
+    "source": {"type": "string"},
+    "width": {"type": "integer"}
+   },
+   "required": ["id", "filename", "relative_path", "fetched_at", "bbox", "width", "height", "source", "pass_datetime"],
+   "type": "object"
+  },
+  "/fetch/sentinelhub": {
+   "additionalProperties": false,
+   "properties": {
+    "bbox": {"maxItems": 4, "minItems": 4, "prefixItems": [{"type": "number"}, {"type": "number"}, {"type": "number"}, {"type": "number"}], "type": "array"},
+    "date_from": {"anyOf": [{"type": "string"}, {"type": "null"}]},
+    "date_to": {"anyOf": [{"type": "string"}, {"type": "null"}]},
+    "fetched_at": {"type": "string"},
+    "filename": {"type": "string"},
+    "height": {"type": "integer"},
+    "id": {"type": "string"},
+    "nir_gain": {"anyOf": [{"type": "number"}, {"type": "null"}]},
+    "nir_relative_path": {"anyOf": [{"type": "string"}, {"type": "null"}]},
+    "pass_datetime": {"anyOf": [{"type": "string"}, {"type": "null"}]},
+    "relative_path": {"type": "string"},
+    "source": {"type": "string"},
+    "swir_gain": {"anyOf": [{"type": "number"}, {"type": "null"}]},
+    "swir_relative_path": {"anyOf": [{"type": "string"}, {"type": "null"}]},
+    "width": {"type": "integer"}
+   },
+   "required": ["id", "filename", "relative_path", "fetched_at", "bbox", "width", "height", "source", "nir_relative_path", "nir_gain", "swir_relative_path", "swir_gain", "date_from", "date_to", "pass_datetime"],
+   "type": "object"
+  },
+  "/fetch/tiles": {
+   "additionalProperties": false,
+   "properties": {
+    "bbox": {"maxItems": 4, "minItems": 4, "prefixItems": [{"type": "number"}, {"type": "number"}, {"type": "number"}, {"type": "number"}], "type": "array"},
+    "fetched_at": {"type": "string"},
+    "filename": {"type": "string"},
+    "height": {"type": "integer"},
+    "id": {"type": "string"},
+    "missing": {"type": "integer"},
+    "relative_path": {"type": "string"},
+    "requested_zoom": {"anyOf": [{"type": "integer"}, {"type": "null"}]},
+    "tiles": {"type": "integer"},
+    "width": {"type": "integer"},
+    "zoom": {"type": "integer"}
+   },
+   "required": ["id", "filename", "relative_path", "fetched_at", "bbox", "width", "height", "zoom", "requested_zoom", "tiles", "missing"],
+   "type": "object"
+  },
+  "/fetch/tiles/import": {
+   "additionalProperties": false,
+   "properties": {
+    "attribution": {"anyOf": [{"type": "string"}, {"type": "null"}]},
+    "bbox": {"maxItems": 4, "minItems": 4, "prefixItems": [{"type": "number"}, {"type": "number"}, {"type": "number"}, {"type": "number"}], "type": "array"},
+    "fetched_at": {"type": "string"},
+    "filename": {"type": "string"},
+    "format": {"type": "string"},
+    "height": {"type": "integer"},
+    "id": {"type": "string"},
+    "missing": {"type": "integer"},
+    "relative_path": {"type": "string"},
+    "tiles": {"type": "integer"},
+    "width": {"type": "integer"},
+    "zoom": {"type": "integer"},
+    "zooms": {"items": {"type": "integer"}, "type": "array"}
+   },
+   "required": ["id", "filename", "relative_path", "fetched_at", "bbox", "width", "height", "zoom", "zooms", "tiles", "missing", "format", "attribution"],
+   "type": "object"
+  },
+  "/fetch/usage": {
+   "additionalProperties": false,
+   "properties": {
+    "estimated": {"type": "boolean"},
+    "month": {"type": "string"},
+    "months": {"additionalProperties": true, "type": "object"},
+    "requests": {"type": "integer"},
+    "requests_limit": {"type": "number"},
+    "units": {"type": "number"},
+    "units_limit": {"type": "number"}
+   },
+   "required": ["month", "units", "requests", "estimated", "units_limit", "requests_limit", "months"],
+   "type": "object"
+  },
+  "/fetch/wayback": {
+   "additionalProperties": false,
+   "properties": {
+    "bbox": {"maxItems": 4, "minItems": 4, "prefixItems": [{"type": "number"}, {"type": "number"}, {"type": "number"}, {"type": "number"}], "type": "array"},
+    "fetched_at": {"type": "string"},
+    "filename": {"type": "string"},
+    "height": {"type": "integer"},
+    "id": {"type": "string"},
+    "relative_path": {"type": "string"},
+    "release": {"type": "integer"},
+    "source": {"type": "string"},
+    "width": {"type": "integer"},
+    "zoom": {"type": "integer"}
+   },
+   "required": ["id", "filename", "relative_path", "fetched_at", "bbox", "width", "height", "source", "release", "zoom"],
+   "type": "object"
+  },
+  "/geo/export": {
+   "additionalProperties": false,
+   "properties": {
+    "bands": {"type": "integer"},
+    "height": {"type": "integer"},
+    "relative_path": {"type": "string"},
+    "width": {"type": "integer"}
+   },
+   "required": ["relative_path", "width", "height", "bands"],
+   "type": "object"
+  },
+  "/geo/import": {
+   "additionalProperties": false,
+   "properties": {
+    "bbox": {"maxItems": 4, "minItems": 4, "prefixItems": [{"type": "number"}, {"type": "number"}, {"type": "number"}, {"type": "number"}], "type": "array"},
+    "geotiff": {"additionalProperties": false, "properties": {"acquisition_date": {"anyOf": [{"type": "string"}, {"type": "null"}]}, "attribution": {"type": "string"}, "bands": {"type": "integer"}, "cropped": {"type": "boolean"}, "crs": {"type": "string"}, "dtype": {"type": "string"}, "file_date": {"anyOf": [{"type": "string"}, {"type": "null"}]}, "index_note": {"type": "string"}, "nir_band": {"anyOf": [{"type": "integer"}, {"type": "null"}]}, "nir_gain": {"type": "number"}, "offset_removed": {"type": "number"}, "source_height": {"type": "integer"}, "source_mpp": {"type": "number"}, "source_width": {"type": "integer"}, "stretch": {"items": {"type": "number"}, "type": "array"}, "used_bands": {"items": {"type": "integer"}, "type": "array"}}, "required": ["crs", "source_width", "source_height", "bands", "dtype", "used_bands", "nir_band", "source_mpp", "cropped", "acquisition_date", "file_date", "attribution"], "type": "object"},
+    "height": {"type": "integer"},
+    "nir_relative_path": {"anyOf": [{"type": "string"}, {"type": "null"}]},
+    "relative_path": {"type": "string"},
+    "width": {"type": "integer"}
+   },
+   "required": ["relative_path", "nir_relative_path", "bbox", "width", "height", "geotiff"],
+   "type": "object"
+  },
+  "/monitor/damage": {
+   "additionalProperties": false,
+   "properties": {
+    "paths": {"additionalProperties": false, "properties": {"geotiff": {"type": "string"}, "levels": {"type": "string"}}, "required": ["levels", "geotiff"], "type": "object"},
+    "plan": {"additionalProperties": false, "properties": {"event": {"type": "string"}, "height": {"type": "integer"}, "passes": {"type": "integer"}, "post_to": {"type": "string"}, "pre_from": {"type": "string"}, "units": {"type": "number"}, "width": {"type": "integer"}}, "required": ["event", "pre_from", "post_to", "passes", "units", "width", "height"], "type": "object"},
+    "stats": {"additionalProperties": false, "properties": {"area_m2": {"type": "number"}, "built_m2": {"type": "number"}, "failed_passes": {"type": "integer"}, "mask_note": {"anyOf": [{"type": "string"}, {"type": "null"}]}, "masked": {"type": "boolean"}, "orbits": {"items": {"additionalProperties": false, "properties": {"orbit_state": {"anyOf": [{"type": "string"}, {"type": "null"}]}, "post": {"type": "integer"}, "pre": {"type": "integer"}, "relative_orbit": {"type": "integer"}}, "required": ["relative_orbit", "orbit_state", "pre", "post"], "type": "object"}, "type": "array"}, "post_note": {"anyOf": [{"type": "string"}, {"type": "null"}]}, "suggested": {"type": "number"}, "t_max": {"type": "number"}, "t_median": {"type": "number"}, "thresholds": {"items": {"additionalProperties": false, "properties": {"area_m2": {"type": "number"}, "control_share": {"anyOf": [{"type": "number"}, {"type": "null"}]}, "precision": {"type": "number"}, "recall": {"type": "number"}, "share": {"type": "number"}, "spots": {"items": {"additionalProperties": false, "properties": {"area_m2": {"type": "number"}, "center": {"maxItems": 2, "minItems": 2, "prefixItems": [{"type": "number"}, {"type": "number"}], "type": "array"}, "peak": {"maxItems": 2, "minItems": 2, "prefixItems": [{"type": "number"}, {"type": "number"}], "type": "array"}, "polygon": {"items": {"maxItems": 2, "minItems": 2, "prefixItems": [{"type": "number"}, {"type": "number"}], "type": "array"}, "type": "array"}, "t_max": {"type": "number"}}, "required": ["center", "peak", "area_m2", "t_max", "polygon"], "type": "object"}, "type": "array"}, "threshold": {"type": "number"}}, "required": ["threshold", "precision", "recall", "area_m2", "share", "control_share", "spots"], "type": "object"}, "type": "array"}}, "required": ["built_m2", "area_m2", "t_median", "t_max", "masked", "mask_note", "orbits", "post_note", "failed_passes", "thresholds", "suggested"], "type": "object"},
+    "t_per_level": {"type": "number"}
+   },
+   "required": ["paths", "t_per_level", "plan", "stats"],
+   "type": "object"
+  },
+  "/monitor/damage/plan": {
+   "additionalProperties": false,
+   "properties": {
+    "event": {"type": "string"},
+    "height": {"type": "integer"},
+    "min_post": {"type": "integer"},
+    "min_pre": {"type": "integer"},
+    "orbits": {"items": {"additionalProperties": false, "properties": {"control": {"type": "integer"}, "orbit_state": {"anyOf": [{"type": "string"}, {"type": "null"}]}, "post": {"items": {"type": "string"}, "type": "array"}, "pre": {"items": {"type": "string"}, "type": "array"}, "relative_orbit": {"type": "integer"}, "usable": {"type": "boolean"}}, "required": ["relative_orbit", "orbit_state", "pre", "post", "control", "usable"], "type": "object"}, "type": "array"},
+    "passes": {"type": "integer"},
+    "post_note": {"anyOf": [{"type": "string"}, {"type": "null"}]},
+    "post_to": {"type": "string"},
+    "pre_from": {"type": "string"},
+    "units": {"type": "number"},
+    "width": {"type": "integer"}
+   },
+   "required": ["event", "pre_from", "post_to", "orbits", "passes", "units", "post_note", "width", "height", "min_pre", "min_post"],
+   "type": "object"
+  },
+  "/monitor/series": {
+   "additionalProperties": false,
+   "properties": {
+    "points": {"additionalProperties": false, "properties": {"s1": {"items": {"additionalProperties": false, "properties": {"date": {"type": "string"}, "datetime": {"type": "string"}, "orbit": {"type": "integer"}, "orbit_state": {"anyOf": [{"type": "string"}, {"type": "null"}]}, "valid": {"type": "integer"}, "values": {"additionalProperties": {"type": "number"}, "type": "object"}}, "required": ["date", "orbit", "valid", "values", "datetime", "orbit_state"], "type": "object"}, "type": "array"}, "s2": {"items": {"additionalProperties": false, "properties": {"date": {"type": "string"}, "orbit": {"type": "integer"}, "valid": {"type": "integer"}, "values": {"additionalProperties": {"type": "number"}, "type": "object"}}, "required": ["date", "orbit", "valid", "values"], "type": "object"}, "type": "array"}}, "type": "object"}
+   },
+   "required": ["points"],
+   "type": "object"
+  },
+  "/monitor/series/estimate": {
+   "additionalProperties": false,
+   "properties": {
+    "days": {"type": "integer"},
+    "height": {"type": "integer"},
+    "res_m": {"type": "number"},
+    "units": {"type": "number"},
+    "width": {"type": "integer"}
+   },
+   "required": ["units", "days", "res_m", "width", "height"],
+   "type": "object"
+  },
+  "/sources/aircraft": {
+   "additionalProperties": false,
+   "properties": {
+    "age_s": {"type": "integer"},
+    "aircraft": {"items": {"additionalProperties": false, "properties": {"altitude_m": {"anyOf": [{"type": "integer"}, {"type": "null"}]}, "callsign": {"anyOf": [{"type": "string"}, {"type": "null"}]}, "description": {"anyOf": [{"type": "string"}, {"type": "null"}]}, "hex": {"type": "string"}, "lat": {"type": "number"}, "lon": {"type": "number"}, "military": {"type": "boolean"}, "on_ground": {"type": "boolean"}, "operator": {"anyOf": [{"type": "string"}, {"type": "null"}]}, "registration": {"anyOf": [{"type": "string"}, {"type": "null"}]}, "seen_s": {"type": "integer"}, "speed_kmh": {"anyOf": [{"type": "integer"}, {"type": "null"}]}, "squawk": {"anyOf": [{"type": "string"}, {"type": "null"}]}, "track": {"anyOf": [{"type": "integer"}, {"type": "null"}]}, "type": {"anyOf": [{"type": "string"}, {"type": "null"}]}}, "required": ["hex", "callsign", "registration", "type", "description", "operator", "military", "on_ground", "altitude_m", "speed_kmh", "track", "squawk", "lat", "lon", "seen_s"], "type": "object"}, "type": "array"},
+    "credit": {"type": "string"},
+    "in_zone": {"type": "integer"},
+    "zone_km": {"type": "integer"}
+   },
+   "required": ["aircraft", "in_zone", "zone_km", "age_s", "credit"],
+   "type": "object"
+  },
+  "/sources/animation": {
+   "additionalProperties": false,
+   "properties": {
+    "bytes": {"additionalProperties": false, "properties": {"cover": {"type": "integer"}, "gif": {"type": "integer"}, "mp4": {"type": "integer"}}, "required": ["gif", "cover"], "type": "object"},
+    "height": {"type": "integer"},
+    "paths": {"additionalProperties": false, "properties": {"cover": {"type": "string"}, "gif": {"type": "string"}, "mp4": {"type": "string"}}, "required": ["gif", "cover"], "type": "object"},
+    "steadied": {"items": {"type": "boolean"}, "type": "array"},
+    "width": {"type": "integer"}
+   },
+   "required": ["paths", "width", "height", "steadied", "bytes"],
+   "type": "object"
+  },
+  "/sources/archive": {
+   "additionalProperties": false,
+   "properties": {
+    "credit": {"type": "string"},
+    "errors": {"items": {"type": "string"}, "type": "array"},
+    "frames": {"items": {"additionalProperties": false, "properties": {"bad": {"type": "number"}, "date": {"type": "string"}, "label": {"type": "string"}, "merged": {"anyOf": [{"items": {"type": "string"}, "type": "array"}, {"type": "null"}]}, "path": {"type": "string"}, "platform": {"type": "string"}}, "required": ["date", "platform", "label", "bad", "merged", "path"], "type": "object"}, "type": "array"},
+    "missing": {"items": {"type": "string"}, "type": "array"}
+   },
+   "required": ["frames", "missing", "errors", "credit"],
+   "type": "object"
+  },
+  "/sources/hotspots": {
+   "additionalProperties": false,
+   "properties": {
+    "credit": {"type": "string"},
+    "errors": {"items": {"type": "string"}, "type": "array"},
+    "from": {"type": "string"},
+    "hotspots": {"items": {"additionalProperties": false, "properties": {"confidence": {"type": "string"}, "frp_mw": {"type": "number"}, "lat": {"type": "number"}, "lon": {"type": "number"}, "night": {"type": "boolean"}, "pixel_m": {"maxItems": 2, "minItems": 2, "prefixItems": [{"type": "integer"}, {"type": "integer"}], "type": "array"}, "satellite": {"type": "string"}, "time": {"type": "string"}}, "required": ["lat", "lon", "time", "satellite", "frp_mw", "confidence", "night", "pixel_m"], "type": "object"}, "type": "array"},
+    "to": {"type": "string"}
+   },
+   "required": ["hotspots", "errors", "credit", "from", "to"],
+   "type": "object"
+  },
+  "/sources/passes": {
+   "additionalProperties": false,
+   "properties": {
+    "credit": {"type": "string"},
+    "errors": {"items": {"type": "string"}, "type": "array"},
+    "from": {"type": "string"},
+    "passes": {"items": {"additionalProperties": false, "properties": {"ascending": {"type": "boolean"}, "azimuth": {"type": "integer"}, "certainty": {"type": "string"}, "element_age_days": {"type": "number"}, "family": {"type": "string"}, "group": {"type": "string"}, "gsd": {"type": "number"}, "incidence": {"type": "number"}, "name": {"type": "string"}, "norad": {"type": "integer"}, "satellite": {"type": "string"}, "sensor": {"type": "string"}, "side": {"type": "string"}, "sun": {"type": "number"}, "tilt": {"type": "number"}, "time": {"type": "string"}}, "required": ["satellite", "norad", "family", "name", "group", "sensor", "gsd", "time", "tilt", "incidence", "azimuth", "ascending", "side", "sun", "certainty", "element_age_days"], "type": "object"}, "type": "array"},
+    "satellites": {"type": "integer"},
+    "to": {"type": "string"}
+   },
+   "required": ["passes", "satellites", "errors", "credit", "from", "to"],
+   "type": "object"
+  },
+  "/sources/ships": {
+   "additionalProperties": false,
+   "properties": {
+    "paths": {"additionalProperties": false, "properties": {"radar": {"type": "string"}}, "required": ["radar"], "type": "object"},
+    "plan": {"additionalProperties": false, "properties": {"earlier": {"items": {"additionalProperties": false, "properties": {"date": {"type": "string"}, "datetime": {"type": "string"}, "orbit_state": {"anyOf": [{"type": "string"}, {"type": "null"}]}, "platform": {"type": "string"}, "polarizations": {"anyOf": [{"items": {"type": "string"}, "type": "array"}, {"type": "null"}]}, "relative_orbit": {"anyOf": [{"type": "integer"}, {"type": "null"}]}}, "required": ["datetime", "date", "platform", "orbit_state", "relative_orbit", "polarizations"], "type": "object"}, "type": "array"}, "height": {"type": "integer"}, "pass": {"additionalProperties": false, "properties": {"date": {"type": "string"}, "datetime": {"type": "string"}, "orbit_state": {"anyOf": [{"type": "string"}, {"type": "null"}]}, "platform": {"type": "string"}, "polarizations": {"anyOf": [{"items": {"type": "string"}, "type": "array"}, {"type": "null"}]}, "relative_orbit": {"anyOf": [{"type": "integer"}, {"type": "null"}]}}, "required": ["datetime", "date", "platform", "orbit_state", "relative_orbit", "polarizations"], "type": "object"}, "units": {"type": "number"}, "width": {"type": "integer"}}, "required": ["pass", "earlier", "units", "width", "height"], "type": "object"},
+    "ships": {"items": {"additionalProperties": false, "properties": {"axis_deg": {"anyOf": [{"type": "integer"}, {"type": "null"}]}, "contrast_db": {"type": "number"}, "fixed": {"type": "boolean"}, "lat": {"type": "number"}, "length_m": {"type": "integer"}, "lon": {"type": "number"}, "looks": {"type": "integer"}, "near_shore": {"type": "boolean"}, "pixels": {"type": "integer"}, "seen_before": {"type": "integer"}, "vh_db": {"type": "number"}, "vv_db": {"type": "number"}, "width_m": {"type": "integer"}}, "required": ["lon", "lat", "length_m", "width_m", "axis_deg", "contrast_db", "pixels", "vv_db", "vh_db", "looks", "seen_before", "fixed", "near_shore"], "type": "object"}, "type": "array"},
+    "stats": {"additionalProperties": false, "properties": {"compared": {"type": "integer"}, "covered": {"type": "number"}, "fixed": {"type": "integer"}, "moving": {"type": "integer"}, "sea_km2": {"type": "number"}, "unchecked": {"type": "integer"}}, "required": ["moving", "fixed", "compared", "unchecked", "sea_km2", "covered"], "type": "object"}
+   },
+   "required": ["ships", "stats", "plan", "paths"],
+   "type": "object"
+  },
+  "/sources/ships/plan": {
+   "additionalProperties": false,
+   "properties": {
+    "choices": {"items": {"additionalProperties": false, "properties": {"date": {"type": "string"}, "datetime": {"type": "string"}, "orbit_state": {"anyOf": [{"type": "string"}, {"type": "null"}]}, "platform": {"type": "string"}, "polarizations": {"anyOf": [{"items": {"type": "string"}, "type": "array"}, {"type": "null"}]}, "relative_orbit": {"anyOf": [{"type": "integer"}, {"type": "null"}]}}, "required": ["datetime", "date", "platform", "orbit_state", "relative_orbit", "polarizations"], "type": "object"}, "type": "array"},
+    "earlier": {"items": {"additionalProperties": false, "properties": {"date": {"type": "string"}, "datetime": {"type": "string"}, "orbit_state": {"anyOf": [{"type": "string"}, {"type": "null"}]}, "platform": {"type": "string"}, "polarizations": {"anyOf": [{"items": {"type": "string"}, "type": "array"}, {"type": "null"}]}, "relative_orbit": {"anyOf": [{"type": "integer"}, {"type": "null"}]}}, "required": ["datetime", "date", "platform", "orbit_state", "relative_orbit", "polarizations"], "type": "object"}, "type": "array"},
+    "height": {"type": "integer"},
+    "pass": {"additionalProperties": false, "properties": {"date": {"type": "string"}, "datetime": {"type": "string"}, "orbit_state": {"anyOf": [{"type": "string"}, {"type": "null"}]}, "platform": {"type": "string"}, "polarizations": {"anyOf": [{"items": {"type": "string"}, "type": "array"}, {"type": "null"}]}, "relative_orbit": {"anyOf": [{"type": "integer"}, {"type": "null"}]}}, "required": ["datetime", "date", "platform", "orbit_state", "relative_orbit", "polarizations"], "type": "object"},
+    "units": {"type": "number"},
+    "width": {"type": "integer"}
+   },
+   "required": ["pass", "earlier", "choices", "width", "height", "units"],
+   "type": "object"
+  }
+ },
  "filters": {
   "clahe": ["clip_limit", "tile_grid_size"],
   "denoise": ["method", "strength"],

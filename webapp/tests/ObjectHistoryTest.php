@@ -6,7 +6,7 @@ function oh_study(array $dates, array $bboxes = []): int
 {
     $s = Study::create('Oggetti ' . bin2hex(random_bytes(3)), null, null, null);
     foreach ($dates as $date => $objects) {
-        $id = Capture::create($s, "Ripresa $date", 'upload', $date, 'raw/inesistente.jpg', 1000, 1000, ['bbox' => $bboxes[$date] ?? vo_bbox()]);
+        $id = CaptureStore::create($s, "Ripresa $date", 'upload', $date, 'raw/inesistente.jpg', 1000, 1000, ['bbox' => $bboxes[$date] ?? vo_bbox()]);
         if ($objects !== null) {
             vo_save(Capture::find($id), $objects);
         }

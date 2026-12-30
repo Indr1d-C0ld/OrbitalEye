@@ -33,13 +33,13 @@ test('metadati: un campo che CaptureMeta non conosce si segnala, ma la ripresa s
     $heard = null;
     set_error_handler(function (int $no, string $message) use (&$heard) { $heard = $message; return true; }, E_USER_WARNING);
     try {
-        $id = Capture::create(test_study(), 'x', 'upload', null, 'raw/cm.png', 10, 10, ['nir_path' => 'raw/n.png']);
+        $id = CaptureStore::create(test_study(), 'x', 'upload', null, 'raw/cm.png', 10, 10, ['nir_path' => 'raw/n.png']);
     } finally {
         restore_error_handler();
     }
     assert_true(str_contains((string) $heard, 'nir_path'), (string) $heard);
     assert_same('{"nir_path":"raw\/n.png"}', Capture::find($id)['meta_json']);
-    Capture::delete($id);
+    CaptureStore::delete($id);
     assert_same(null, CaptureMeta::encode(null));
     assert_same(null, CaptureMeta::encode([]));
 });

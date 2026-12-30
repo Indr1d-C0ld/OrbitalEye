@@ -439,7 +439,7 @@ require __DIR__ . '/partials/nav.php';
     <div class="hint" style="margin-bottom:10px;">Seleziona due riprese: prima <span class="badge badge-cyan">A · PRIMA</span> poi <span class="badge badge-amber">B · DOPO</span>. <a class="btn btn-sm" id="open-viewer-link" href="#" style="display:none; margin-left:8px;" title="Le due riprese scelte una accanto all'altra o alternate, allineate dalle coordinate: non serve eseguire un confronto">⧉ Apri nel visore A/B</a></div>
     <div class="thumb-grid" id="capture-grid">
       <?php foreach ($captures as $c):
-          $linked = Capture::linkedComparisons((int) $c['id']);
+          $linked = CaptureStore::linkedComparisons((int) $c['id']);
           $confirmMsg = 'Eliminare questa ripresa? L\'operazione non è reversibile.';
           if ($linked) {
               $confirmMsg .= ' Verranno eliminati anche i ' . count($linked) . ' confronto/i che la usano'
@@ -982,7 +982,7 @@ window.ORBITALEYE = {
   latestSavedComparisonId: <?= $latestComparison ? (int) $latestComparison['id'] : 'null' ?>,
   // Provenienza per ripresa e del riepilogo (vedi sopra e ImageryAttribution).
   imagery: <?= js_json((object) $imageryById) ?>,
-  summaryImagery: <?= js_json($summaryImagery ? ['strip' => $summaryImagery['strip'], 'isEsri' => $summaryImagery['is_esri']] : null) ?>,
+  summaryIsEsri: <?= js_json($summaryImagery ? $summaryImagery['is_esri'] : false) ?>,
   mediaBase: 'media.php?path='
 };
 </script>
@@ -994,16 +994,16 @@ window.ORBITALEYE = {
      irraggiungibile. I file sono identici a quelli ufficiali: hash
      SHA-256 verificati contro gli attributi integrity usati prima. -->
 <link rel="stylesheet" href="assets/leaflet/leaflet.css">
-<script nonce="<?= Security::nonce() ?>" src="assets/leaflet/leaflet.js"></script>
-<script nonce="<?= Security::nonce() ?>" src="assets/js/coords.js?v=<?= @filemtime(__DIR__ . '/assets/js/coords.js') ?: time() ?>"></script>
-<script nonce="<?= Security::nonce() ?>" src="assets/js/geo-bar.js?v=<?= @filemtime(__DIR__ . '/assets/js/geo-bar.js') ?: time() ?>"></script>
-<script nonce="<?= Security::nonce() ?>" src="assets/js/ab-viewer.js?v=<?= @filemtime(__DIR__ . '/assets/js/ab-viewer.js') ?: time() ?>"></script>
-<script nonce="<?= Security::nonce() ?>" src="assets/js/map-picker.js?v=<?= @filemtime(__DIR__ . '/assets/js/map-picker.js') ?: time() ?>"></script>
-<script nonce="<?= Security::nonce() ?>" src="assets/js/zoom-pan.js?v=<?= @filemtime(__DIR__ . '/assets/js/zoom-pan.js') ?: time() ?>"></script>
-<script nonce="<?= Security::nonce() ?>" src="assets/js/enhance-steps.js?v=<?= @filemtime(__DIR__ . '/assets/js/enhance-steps.js') ?: time() ?>"></script>
-<script nonce="<?= Security::nonce() ?>" src="assets/js/enhance-panel.js?v=<?= @filemtime(__DIR__ . '/assets/js/enhance-panel.js') ?: time() ?>"></script>
-<script nonce="<?= Security::nonce() ?>" src="assets/js/spectral-panel.js?v=<?= @filemtime(__DIR__ . '/assets/js/spectral-panel.js') ?: time() ?>"></script>
-<script nonce="<?= Security::nonce() ?>" src="assets/js/control-points.js?v=<?= @filemtime(__DIR__ . '/assets/js/control-points.js') ?: time() ?>"></script>
-<script nonce="<?= Security::nonce() ?>" src="assets/js/study.js?v=<?= @filemtime(__DIR__ . '/assets/js/study.js') ?: time() ?>"></script>
+<?= page_scripts(
+    'leaflet/leaflet.js', 'js/text.js', 'js/coords.js', 'js/geo-bar.js', 'js/ab-viewer.js', 'js/map-picker.js', 'js/zoom-pan.js',
+    // come arrivano le riprese
+    'js/capture-import.js', 'js/tile-estimate.js', 'js/sentinel-passes.js', 'js/wayback-versions.js', 'js/schedule-panel.js', 'js/imagery-fetch.js',
+    // pannelli dello studio
+    'js/running-jobs.js', 'js/area-history.js', 'js/enhance-steps.js', 'js/enhance-panel.js', 'js/spectral-panel.js',
+    // confronto
+    'js/control-points.js', 'js/compare-form.js', 'js/comparison-summary.js', 'js/comparison-stage.js', 'js/comparison-annotations.js',
+    'js/comparison-objects.js', 'js/share-block.js',
+    'js/study.js',
+) ?>
 
 <?php require __DIR__ . '/partials/footer.php'; ?>

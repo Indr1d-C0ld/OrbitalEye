@@ -12,7 +12,7 @@ final class Database
             $dbPath = $config['db_path'];
             $isNew = !file_exists($dbPath);
 
-            if (FirstRun::databaseLost($dbPath, Config::storageRoot())) {
+            if (self::isLost($dbPath, Config::storageRoot())) {
                 throw new RuntimeException("Il database $dbPath non esiste o è vuoto, ma lo storage contiene riprese: è un'installazione già in uso. "
                     . 'Non ne creo uno vuoto: controlla il percorso e il disco, o ripristina il database da un backup.');
             }
@@ -36,6 +36,27 @@ final class Database
         }
 
         return self::$pdo;
+    }
+
+    /**
+     * Il database non c'è (o è un file vuoto), ma lo storage contiene riprese: è un'installazione
+     * già in uso che ha perso il database (disco non montato, percorso
+     * sbagliato, file spostato). Crearne uno vuoto nasconderebbe il guasto e
+     * riaprirebbe la registrazione.
+     */
+    public static function isLost(string $dbPath, string $storageRoot): bool
+    {
+        if (@filesize($dbPath) > 0) {
+            return false;
+        }
+        foreach (['raw', 'results'] as $dir) {
+            foreach (@scandir("$storageRoot/$dir") ?: [] as $name) {
+                if ($name[0] !== '.') {
+                    return true;
+                }
+            }
+        }
+        return false;
     }
 
     /**

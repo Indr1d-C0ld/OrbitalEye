@@ -3,7 +3,7 @@
 
 function dq_capture(): int
 {
-    return Capture::create(test_study(), 'Verifica', 'esri', '2025-01-01', 'raw/inesistente.jpg', 1000, 1000,
+    return CaptureStore::create(test_study(), 'Verifica', 'esri', '2025-01-01', 'raw/inesistente.jpg', 1000, 1000,
         ['bbox' => [10.0, 45.0, 10.005, 45.004]]);
 }
 
@@ -120,6 +120,17 @@ test('verifica: un veicolo segnato sotto l\'ala non sostituisce la verifica dell
     // Il rilevamento dell'aereo si abbina alla sua verifica, non a quella del veicolo.
     $m = DetectionReview::match([['polygon' => dq_square(0.501, 0.5, 0.025)]], $rows);
     assert_same('plane', $rows[$m[0]]['class']);
+});
+
+test('verifica: abbinata agli oggetti come nella pagina di analisi', function () {
+    // Gli stessi casi di detection-reviews.test.js: la regola è scritta in due linguaggi.
+    foreach (json_decode(file_get_contents(__DIR__ . '/detection-match.json'), true)['cases'] as $c) {
+        $objects = array_map(fn($o) => ['polygon' => dq_square(...$o)], $c['objects']);
+        $reviews = array_map(fn($r) => ['center_x' => $r[0], 'center_y' => $r[1], 'radius' => $r[2]], $c['reviews']);
+        $matched = DetectionReview::match($objects, $reviews);
+        ksort($matched);
+        assert_same($c['matched'], $matched, $c['name']);
+    }
 });
 
 test('verifica: riquadro oltre il bordo riportato nell\'immagine, input non testuali rifiutati', function () {

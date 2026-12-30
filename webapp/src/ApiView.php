@@ -151,7 +151,7 @@ final class ApiView
     public static function captureDetail(array $c): array
     {
         $id = (int) $c['id'];
-        $det = Detection::forClient(Detection::forCapture($id));
+        $det = DetectionView::forClient(Detection::forCapture($id));
         $resolution = Detection::resolution($c);
         $bands = Capture::bands($c);
         return self::capture($c, $det) + [

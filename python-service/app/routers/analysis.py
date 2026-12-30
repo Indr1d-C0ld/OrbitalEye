@@ -6,8 +6,9 @@ import numpy as np
 from fastapi import APIRouter, Depends, HTTPException
 from pydantic import Field
 
+from .. import answers
 from ..config import settings
-from ..contract import EngineRequest, one_of
+from ..contract import EngineRequest, one_of, replies_with
 from ..core import clouds as cloudsmod
 from ..core import detect as detectmod
 from ..core import diff as diffmod
@@ -44,7 +45,15 @@ class EnhanceRequest(EngineRequest):
     steps: list[EnhanceStep] = Field(default_factory=list)
 
 
+def _enhanced(img, steps: list[EnhanceStep]):
+    try:
+        return enhancemod.apply_pipeline(img, [s.model_dump() for s in steps])
+    except enhancemod.UnknownFilter as e:
+        raise HTTPException(status_code=400, detail=str(e))
+
+
 @router.post("/enhance")
+@replies_with(answers.Enhanced)
 def enhance(req: EnhanceRequest):
     try:
         src = safe_storage_path(req.capture_path)
@@ -53,9 +62,7 @@ def enhance(req: EnhanceRequest):
     if not src.is_file():
         raise HTTPException(status_code=404, detail="Immagine non trovata")
 
-    img = load_image(src)
-    steps = [s.model_dump() for s in req.steps]
-    result_img = enhancemod.apply_pipeline(img, steps)
+    result_img = _enhanced(load_image(src), req.steps)
 
     out_id = new_id()
     out_path = settings.processed_dir / f"{out_id}.png"
@@ -199,6 +206,7 @@ def _index_change(req: CompareRequest, reg_result, valid_mask: np.ndarray, path_
 
 
 @router.post("/compare")
+@replies_with(answers.Compared)
 def compare(req: CompareRequest):
     if not _compare_slots.acquire(timeout=COMPARE_WAIT_S):
         raise HTTPException(status_code=503, detail="Ci sono già altri confronti in corso: riprova fra un minuto.")
@@ -229,9 +237,9 @@ def _compare(req: CompareRequest) -> dict:
     img_b, nodata_b = load_image_with_mask(path_b, bits)
 
     if req.enhance_a:
-        img_a = enhancemod.apply_pipeline(img_a, [s.model_dump() for s in req.enhance_a])
+        img_a = _enhanced(img_a, req.enhance_a)
     if req.enhance_b:
-        img_b = enhancemod.apply_pipeline(img_b, [s.model_dump() for s in req.enhance_b])
+        img_b = _enhanced(img_b, req.enhance_b)
 
     import cv2
 
@@ -415,6 +423,7 @@ class RegisterManualRequest(EngineRequest):
 
 
 @router.post("/register_manual")
+@replies_with(answers.RegisteredManually)
 def register_manual(req: RegisterManualRequest):
     """Anteprima rapida dell'allineamento manuale a punti di controllo, senza
     eseguire un confronto completo: utile per giudicare la qualità dei punti
@@ -479,6 +488,7 @@ class SpectralViewRequest(EngineRequest):
 
 
 @router.post("/spectral_view")
+@replies_with(answers.SpectralView)
 def spectral_view(req: SpectralViewRequest):
     """Indici colorati e falsi colori di una ripresa Sentinel-2, dalle bande
     scaricate insieme al vero colore (vedi fetch_red_nir e fetch_swir in
@@ -588,6 +598,7 @@ def detect_status():
 
 
 @router.post("/detect")
+@replies_with(answers.Detected)
 def detect(req: DetectRequest):
     """Oggetti (aerei, elicotteri, navi, veicoli...) con riquadri orientati,
     in pixel dell'immagine originale. Vedi core/detect.py."""

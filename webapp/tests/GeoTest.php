@@ -99,7 +99,7 @@ test('risoluzione reale: conta il sensore, non i soli metri per pixel', function
     $study = Study::create('Risoluzione', null, null, null);
     $bbox = [10.0, 45.0, 10.002, 45.002];
     $esri15 = ['bbox' => $bbox, 'esri_imagery' => ['acquisitions' => [['resolution_m' => 15.0]]]];
-    $id = Capture::create($study, 'Esri 15 m', 'esri', null, 'raw/x.jpg', 400, 566, $esri15);
+    $id = CaptureStore::create($study, 'Esri 15 m', 'esri', null, 'raw/x.jpg', 400, 566, $esri15);
     $c = Capture::find($id);
     assert_near(0.39, Capture::resolveMpp($c)['mpp_x'], 0.01, 'pixel fitti');
     assert_same(15.0, Capture::effectiveResolution($c));
@@ -107,19 +107,19 @@ test('risoluzione reale: conta il sensore, non i soli metri per pixel', function
     assert_same('ssim', ComparisonRunner::resolveDiffMethod('auto', Capture::resolveMpp($c), 15.0));
     assert_same('robust', ComparisonRunner::resolveDiffMethod('auto', Capture::resolveMpp($c), 0.5));
     // La copia salvata eredita la risoluzione della sorgente.
-    $copy = Capture::find(Capture::create($study, 'Copia', 'upload', null, 'raw/y.png', 400, 566, ['source_capture_id' => $id, 'bbox' => $bbox]));
+    $copy = Capture::find(CaptureStore::create($study, 'Copia', 'upload', null, 'raw/y.png', 400, 566, ['source_capture_id' => $id, 'bbox' => $bbox]));
     assert_same(15.0, Capture::effectiveResolution($copy));
     // Sensore più fine del pixel: conta il pixel.
-    $far = Capture::find(Capture::create($study, 'Larga', 'esri', null, 'raw/z.jpg', 100, 141, ['bbox' => [10.0, 45.0, 10.02, 45.02], 'esri_imagery' => ['acquisitions' => [['resolution_m' => 0.5]]]]));
+    $far = Capture::find(CaptureStore::create($study, 'Larga', 'esri', null, 'raw/z.jpg', 100, 141, ['bbox' => [10.0, 45.0, 10.02, 45.02], 'esri_imagery' => ['acquisitions' => [['resolution_m' => 0.5]]]]));
     assert_near(15.7, Capture::effectiveResolution($far), 0.2);
 });
 
 test('confronto: risoluzioni e nuvole delle due riprese arrivano al servizio di analisi', function () {
     $study = Study::create('Nuvole', null, null, null);
     $meta = ['bbox' => [10.0, 45.0, 10.1, 45.1], 'nir_relative_path' => 'raw/a_nir.png'];
-    $a = Capture::find($aId = Capture::create($study, 'S2', 'sentinelhub', '2026-06-01', 'raw/a.png', 1024, 1448, $meta));
-    $copy = Capture::find(Capture::create($study, 'S2 migliorata', 'processed', null, 'processed/a.png', 1024, 1448, ['source_capture_id' => $aId, 'bbox' => $meta['bbox']]));
-    $crop = Capture::find(Capture::create($study, 'S2 ritaglio', 'upload', null, 'raw/c.png', 300, 300, ['source_capture_id' => $aId, 'crop' => ['x' => 0, 'y' => 0, 'w' => 0.3, 'h' => 0.2]]));
+    $a = Capture::find($aId = CaptureStore::create($study, 'S2', 'sentinelhub', '2026-06-01', 'raw/a.png', 1024, 1448, $meta));
+    $copy = Capture::find(CaptureStore::create($study, 'S2 migliorata', 'processed', null, 'processed/a.png', 1024, 1448, ['source_capture_id' => $aId, 'bbox' => $meta['bbox']]));
+    $crop = Capture::find(CaptureStore::create($study, 'S2 ritaglio', 'upload', null, 'raw/c.png', 300, 300, ['source_capture_id' => $aId, 'crop' => ['x' => 0, 'y' => 0, 'w' => 0.3, 'h' => 0.2]]));
     $ctx = ComparisonRunner::pairContext($a, $copy);
     assert_same(10.0, $ctx['res_a_m']);
     assert_same(['raw/a_nir.png', 'raw/a_nir.png'], [$ctx['cloud_a_path'], $ctx['cloud_b_path']], 'la copia a immagine intera usa le nuvole della sorgente');

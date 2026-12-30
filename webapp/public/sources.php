@@ -186,8 +186,6 @@ window.SOURCES = <?= js_json([
     'scans' => array_map(fn($s) => ['id' => $s['id'], 'pass_at' => $s['pass_at'], 'summary' => ShipScan::summary($s), 'area_name' => $s['area_name']], $scans),
 ]) ?>;
 </script>
-<?php foreach (['assets/leaflet/leaflet.js', 'assets/js/page.js', 'assets/js/series-chart.js', 'assets/js/timeline-chart.js', 'assets/js/sources.js'] as $src): ?>
-<script nonce="<?= Security::nonce() ?>" src="<?= $src ?>?v=<?= @filemtime(__DIR__ . '/' . $src) ?: time() ?>"></script>
-<?php endforeach; ?>
+<?= page_scripts('leaflet/leaflet.js', 'js/page.js', 'js/series-chart.js', 'js/timeline-chart.js', 'js/sources.js') ?>
 
 <?php require __DIR__ . '/partials/footer.php'; ?>

@@ -10,7 +10,7 @@
  */
 require __DIR__ . '/../src/bootstrap.php';
 
-SourceWatch::runDue(function (string $msg): void {
+SourceRunner::runDue(function (string $msg): void {
     fwrite(STDERR, '[' . date('Y-m-d H:i:s') . "] $msg\n");
 });
 SourceWatch::heartbeat();

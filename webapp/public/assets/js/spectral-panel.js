@@ -6,12 +6,12 @@
  * ripresa compaiono solo per le bande presenti.
  *
  * @param {function} deps.applyAspect fn(img, id ripresa): proporzioni reali (study.js)
- * @param {function} deps.esc testo per l'HTML
+ * @return {{open: function}} open(id ripresa, indice, etichetta)
  */
-function setupSpectralPanel({ applyAspect, esc }) {
+function setupSpectralPanel({ applyAspect }) {
   const $ = (sel) => document.querySelector(sel);
+  const { esc } = OrbitalText;
   const panel = $('#spectral-panel');
-  if (!panel) return;
 
   const TITLES = {
     ndvi: 'NDVI (vigore vegetazione)', ndwi: 'NDWI (corpi d\'acqua)', false_color_ir: 'Falso colore infrarosso',
@@ -55,7 +55,7 @@ function setupSpectralPanel({ applyAspect, esc }) {
     }));
   }
 
-  window.openSpectralPanel = async function (captureId, mode, label) {
+  async function open(captureId, mode, label) {
     const capture = window.ORBITALEYE.captures.find((c) => c.id === captureId);
     // Solo il nodo di testo: textContent sull'intestazione cancellava anche
     // l'icona del pannello collassabile aggiunta da common.js.
@@ -99,7 +99,7 @@ function setupSpectralPanel({ applyAspect, esc }) {
     } catch (err) {
       if (panel.dataset.reqToken === reqToken) $('#spectral-status').textContent = 'Errore: ' + err.message;
     }
-  };
+  }
 
   $('#spectral-close-btn').addEventListener('click', () => { panel.style.display = 'none'; });
 
@@ -129,4 +129,6 @@ function setupSpectralPanel({ applyAspect, esc }) {
       e.target.disabled = false;
     }
   });
+
+  return { open };
 }

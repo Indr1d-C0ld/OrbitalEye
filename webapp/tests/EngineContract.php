@@ -33,6 +33,18 @@ final class EngineContract
         }
     }
 
+    /**
+     * Va in PythonServiceClient::$onAnswer. Una risposta finta che il servizio
+     * non darebbe mai prova codice che in esercizio non funziona. Può essere
+     * incompleta: ogni prova scrive solo i campi che le servono.
+     */
+    public static function checkAnswer(string $path, array $answer): void
+    {
+        if ($schema = self::contract()['answers'][$path] ?? null) {
+            array_push(self::$found, ...self::differences(json_decode(json_encode($answer)), $schema, "risposta di $path", true));
+        }
+    }
+
     public static function contract(): array
     {
         return self::$contract ??= json_decode(file_get_contents(__DIR__ . '/../../python-service/contract.json'), true, 512, JSON_THROW_ON_ERROR);
@@ -58,14 +70,18 @@ final class EngineContract
     }
 
     /**
-     * Le parti di JSON Schema che FastAPI usa per queste richieste.
+     * Le parti di JSON Schema che il servizio usa per richieste e risposte.
+     * @param bool $partial i campi che mancano vanno bene
      * @return string[] vuoto se il valore va bene
      */
-    public static function differences(mixed $v, array $s, string $at): array
+    public static function differences(mixed $v, array $s, string $at, bool $partial = false): array
     {
         if (isset($s['anyOf'])) {
-            $tried = array_map(fn($one) => self::differences($v, $one, $at), $s['anyOf']);
+            $tried = array_map(fn($one) => self::differences($v, $one, $at, $partial), $s['anyOf']);
             return in_array([], $tried, true) ? [] : $tried[0];
+        }
+        if ($partial && $v === [] && ($s['type'] ?? '') === 'object') {
+            return [];  // in PHP un oggetto vuoto è una lista vuota
         }
         $type = match (true) {
             $v === null => 'null',
@@ -78,7 +94,7 @@ final class EngineContract
         $wanted = $s['type'] ?? $type;
         // Come il servizio: un intero può arrivare come 3.0, non come 3.5.
         if ($type !== ($wanted === 'integer' ? 'number' : $wanted) || ($wanted === 'integer' && floor($v) != $v)) {
-            return ["$at: atteso $wanted, mandato " . json_encode($v)];
+            return ["$at: atteso $wanted, trovato " . json_encode($v)];
         }
         $out = [];
         if (isset($s['enum']) && !in_array($v, $s['enum'], true)) {
@@ -104,11 +120,11 @@ final class EngineContract
             }
             foreach ($v as $i => $item) {
                 if ($one = $s['prefixItems'][$i] ?? $s['items'] ?? null) {
-                    array_push($out, ...self::differences($item, $one, "{$at}[$i]"));
+                    array_push($out, ...self::differences($item, $one, "{$at}[$i]", $partial));
                 }
             }
         } elseif ($type === 'object') {
-            foreach (array_diff($s['required'] ?? [], array_keys(get_object_vars($v))) as $missing) {
+            foreach ($partial ? [] : array_diff($s['required'] ?? [], array_keys(get_object_vars($v))) as $missing) {
                 $out[] = "$at.$missing: manca";
             }
             foreach ($v as $name => $item) {
@@ -116,7 +132,7 @@ final class EngineContract
                 if ($one === false) {
                     $out[] = "$at.$name: il servizio non ha questo campo";
                 } elseif (is_array($one)) {
-                    array_push($out, ...self::differences($item, $one, "$at.$name"));
+                    array_push($out, ...self::differences($item, $one, "$at.$name", $partial));
                 }
             }
             if (isset($v->filter, $v->params, $s['properties']['filter'])) {

@@ -37,7 +37,7 @@ test('onde corte: conservate con la ripresa, con impronta, ed eliminate con lei'
     assert_same(hash_file('sha256', $file), $roles['swir'] ?? null);
     assert_same(3, count($roles));
     assert_same([$c['relative_path'], $meta['nir_relative_path'], $meta['swir_relative_path']], [Capture::bands($c)['green'], Capture::bands($c)['nir'], Capture::bands($c)['swir']]);
-    Capture::delete($id);
+    CaptureStore::delete($id);
     assert_true(!is_file($file));
 });
 
@@ -56,7 +56,7 @@ test('onde corte: ruotate come le altre bande, con l\'originale conservato', fun
 
 test('onde corte: il confronto fra due Sentinel-2 riceve le bande e l\'ordine del calendario', function () {
     $s = cu_study();
-    $make = fn(string $date, string $n, string $source = 'sentinelhub') => Capture::find(Capture::create($s, $n, $source, $date, "raw/$n.png", 100, 100,
+    $make = fn(string $date, string $n, string $source = 'sentinelhub') => Capture::find(CaptureStore::create($s, $n, $source, $date, "raw/$n.png", 100, 100,
         ['bbox' => [14.0, 37.0, 14.01, 37.01], 'nir_relative_path' => "raw/{$n}_nir.png", 'nir_gain' => 1.2, 'swir_relative_path' => "raw/{$n}_swir.png"]));
     $new = $make('2026-08-01', 'dopo');
     $old = $make('2026-07-01', 'prima');
@@ -65,11 +65,11 @@ test('onde corte: il confronto fra due Sentinel-2 riceve le bande e l\'ordine de
         [$ctx['green_a_path'], $ctx['nir_a_path'], $ctx['nir_a_gain'], $ctx['swir_a_path'], $ctx['swir_b_path'], $ctx['a_is_later']]);
     assert_same(false, ComparisonRunner::pairContext($old, $new)['a_is_later']);
     // Con un'altra fonte le bande non si confrontano.
-    $esri = Capture::find(Capture::create($s, 'esri', 'esri', '2026-08-01', 'raw/e.jpg', 100, 100, ['bbox' => [14.0, 37.0, 14.01, 37.01]]));
+    $esri = Capture::find(CaptureStore::create($s, 'esri', 'esri', '2026-08-01', 'raw/e.jpg', 100, 100, ['bbox' => [14.0, 37.0, 14.01, 37.01]]));
     assert_true(!isset(ComparisonRunner::pairContext($new, $esri)['swir_a_path']));
     // Una copia elaborata usa le bande della sorgente, non i propri colori ritoccati; un ritaglio no.
-    $copy = Capture::find(Capture::create($s, 'copia', 'processed', null, 'processed/c.png', 100, 100, ['source_capture_id' => (int) $new['id']]));
+    $copy = Capture::find(CaptureStore::create($s, 'copia', 'processed', null, 'processed/c.png', 100, 100, ['source_capture_id' => (int) $new['id']]));
     assert_same('raw/dopo.png', Capture::bands($copy)['green']);
-    $crop = Capture::find(Capture::create($s, 'ritaglio', 'upload', null, 'raw/r.png', 40, 40, ['source_capture_id' => (int) $new['id'], 'crop' => ['x' => 0, 'y' => 0, 'w' => 0.4, 'h' => 0.4]]));
+    $crop = Capture::find(CaptureStore::create($s, 'ritaglio', 'upload', null, 'raw/r.png', 40, 40, ['source_capture_id' => (int) $new['id'], 'crop' => ['x' => 0, 'y' => 0, 'w' => 0.4, 'h' => 0.4]]));
     assert_same(null, Capture::bands($crop));
 });

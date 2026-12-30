@@ -39,6 +39,17 @@ function js_json($value): string
     return json_encode($value, JSON_HEX_TAG | JSON_INVALID_UTF8_SUBSTITUTE);
 }
 
+/** Script della pagina, nell'ordine dato, con il numero della versione su disco: dopo un aggiornamento il browser non usa la copia vecchia. */
+function page_scripts(string ...$files): string
+{
+    $out = '';
+    foreach ($files as $file) {
+        $version = @filemtime(__DIR__ . '/../public/assets/' . $file) ?: time();
+        $out .= '<script nonce="' . Security::nonce() . '" src="assets/' . e($file) . '?v=' . $version . '"></script>' . "\n";
+    }
+    return $out;
+}
+
 function e(?string $value): string
 {
     return htmlspecialchars($value ?? '', ENT_QUOTES, 'UTF-8');

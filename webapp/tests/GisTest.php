@@ -79,7 +79,7 @@ test('GeoTIFF: la ripresa ha posizione, data e fonte del file; l\'originale rest
     assert_true(isset($files['image'], $files['nir']));
     assert_same('imported', Custody::entries(['capture_id' => (int) $c['id']])[0]['event']);
     // Tutto sparisce con la ripresa.
-    Capture::delete((int) $c['id']);
+    CaptureStore::delete((int) $c['id']);
     assert_true(!is_file(Config::storageRoot() . '/raw/geo1_fonte.tif') && !is_file(Config::storageRoot() . '/raw/geo1.png'));
 });
 

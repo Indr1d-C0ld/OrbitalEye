@@ -3,11 +3,11 @@
  * con l'anteprima prima/dopo e il salvataggio come nuova ripresa.
  *
  * @param {function} deps.applyAspect fn(img, id ripresa): proporzioni reali (study.js)
+ * @return {{open: function}} open(id ripresa, indirizzo dell'immagine, etichetta)
  */
 function setupEnhancePanel({ applyAspect }) {
   const $ = (sel) => document.querySelector(sel);
   const panel = $('#enhance-panel');
-  if (!panel) return;
 
   let currentCaptureId = null;
   let currentOriginalUrl = null;
@@ -18,7 +18,7 @@ function setupEnhancePanel({ applyAspect }) {
   // corrente — prima "Salva" poteva creare "Enhanced: Y" con i pixel di X.
   let enhanceSeq = 0;
 
-  window.openEnhancePanel = function (captureId, imgUrl, label) {
+  function open(captureId, imgUrl, label) {
     enhanceSeq++;
     currentCaptureId = captureId;
     currentOriginalUrl = imgUrl;
@@ -28,7 +28,7 @@ function setupEnhancePanel({ applyAspect }) {
     $('#enhance-status').textContent = '';
     panel.style.display = '';
     panel.scrollIntoView({ behavior: 'smooth', block: 'start' });
-  };
+  }
 
   $('#enhance-close-btn').addEventListener('click', () => {
     panel.style.display = 'none';
@@ -98,4 +98,6 @@ function setupEnhancePanel({ applyAspect }) {
       e.target.disabled = false;
     }
   });
+
+  return { open };
 }

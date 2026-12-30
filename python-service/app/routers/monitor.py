@@ -6,8 +6,9 @@ from typing import Annotated
 from fastapi import APIRouter, Depends, HTTPException
 from pydantic import Field, field_validator
 
+from .. import answers
 from ..config import settings
-from ..contract import EngineRequest, one_of
+from ..contract import EngineRequest, one_of, replies_with
 from ..core import radar_damage, timeseries
 from ..core.sentinelhub_client import SentinelHubError
 from ..core.utils import new_id
@@ -48,6 +49,7 @@ class SeriesRequest(EngineRequest):
 
 
 @router.post("/series/estimate")
+@replies_with(answers.SeriesEstimate)
 def series_estimate(req: SeriesRequest):
     try:
         return timeseries.estimate(req.ring, req.date_from, req.date_to, req.sensors)
@@ -56,6 +58,7 @@ def series_estimate(req: SeriesRequest):
 
 
 @router.post("/series")
+@replies_with(answers.Series)
 def series(req: SeriesRequest):
     """Punti della serie nel periodo, per uno o entrambi i sensori."""
     out = {}
@@ -100,12 +103,14 @@ def _plan(req: DamageRequest) -> dict:
 
 
 @router.post("/damage/plan")
+@replies_with(answers.DamagePlan)
 def damage_plan(req: DamageRequest):
     """Passaggi disponibili e costo previsto: nessuna immagine scaricata."""
     return _plan(req)
 
 
 @router.post("/damage")
+@replies_with(answers.DamageMap)
 def damage(req: DamageRequest):
     deadline = time.monotonic() + req.time_budget_s
     if not _damage_lock.acquire(blocking=False):

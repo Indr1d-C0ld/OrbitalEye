@@ -12,7 +12,7 @@ function vo_bbox(): array
 
 function vo_capture(string $label = 'Verifiche'): array
 {
-    return Capture::find(Capture::create(test_study(), $label, 'upload', '2025-01-01', 'raw/inesistente.jpg', 1000, 1000, ['bbox' => vo_bbox()]));
+    return Capture::find(CaptureStore::create(test_study(), $label, 'upload', '2025-01-01', 'raw/inesistente.jpg', 1000, 1000, ['bbox' => vo_bbox()]));
 }
 
 /** Oggetto con centro e lati in metri. */
@@ -133,7 +133,7 @@ test('verifiche: classe corretta, aggiunti e scartati nei conteggi; con la verif
 
 test('verifiche: storico, zone, CSV e scheda pubblicata contano gli oggetti verificati', function () {
     $study = Study::create('Verifiche nello storico', 'Area', null, '');
-    $c = Capture::find(Capture::create($study, 'Base', 'upload', '2025-01-01', 'raw/inesistente.jpg', 1000, 1000, ['bbox' => vo_bbox()]));
+    $c = Capture::find(CaptureStore::create($study, 'Base', 'upload', '2025-01-01', 'raw/inesistente.jpg', 1000, 1000, ['bbox' => vo_bbox()]));
     vo_save($c, [vo_obj('plane', 50, 50, 15, 10), vo_obj('plane', 100, 50, 15, 10)]);
     [$w, $s, $e, $n] = vo_bbox();
     $zones = [['id' => 1, 'name' => 'Tutto', 'polygon' => [[$w, $s], [$e, $s], [$e, $n], [$w, $n]]]];

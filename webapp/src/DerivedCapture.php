@@ -57,7 +57,7 @@ final class DerivedCapture
             // quella prevalente dell'intera ripresa (es. un piazzale fotografato
             // in una data diversa dal resto della base).
             try {
-                $meta['esri_imagery'] = EsriImageryMetadata::forCapture([
+                $meta['esri_imagery'] = ArchivedImagery::forCapture([
                     'id' => 0, 'source' => 'upload', 'capture_date' => null,
                     'width' => $width, 'height' => $height, 'meta_json' => CaptureMeta::encode($meta),
                 ]);

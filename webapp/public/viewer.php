@@ -81,8 +81,6 @@ window.ORBITALEYE_VIEWER = <?= js_json([
     ] : null,
 ]) ?>;
 </script>
-<?php foreach (['coords', 'geo-bar', 'ab-viewer', 'viewer'] as $js): ?>
-<script nonce="<?= Security::nonce() ?>" src="assets/js/<?= $js ?>.js?v=<?= @filemtime(__DIR__ . "/assets/js/$js.js") ?: time() ?>"></script>
-<?php endforeach; ?>
+<?= page_scripts('js/coords.js', 'js/geo-bar.js', 'js/ab-viewer.js', 'js/viewer.js') ?>
 
 <?php require __DIR__ . '/partials/footer.php'; ?>

@@ -19,7 +19,7 @@ function cu_capture(int $study, array $meta = [], string $source = 'esri', int $
 {
     $path = 'raw/' . bin2hex(random_bytes(6)) . '.png';
     file_put_contents(Config::storageRoot() . '/' . $path, cu_png(40, 30, $seed));
-    return Capture::create($study, 'Ripresa di prova', $source, '2026-03-01', $path, 40, 30, $meta + ['bbox' => [14.0, 37.0, 14.004, 37.003]]);
+    return CaptureStore::create($study, 'Ripresa di prova', $source, '2026-03-01', $path, 40, 30, $meta + ['bbox' => [14.0, 37.0, 14.004, 37.003]]);
 }
 
 function cu_study(): int
@@ -91,7 +91,7 @@ test('custodia: riprese già in archivio registrate dopo, e dichiarate tali', fu
     assert_same('later', Custody::files($id)[0]['basis']);
     assert_same('recorded', Custody::entries(['capture_id' => $id])[0]['event']);
     // Un file che non c'è non riceve un'impronta inventata.
-    $ghost = Capture::create(cu_study(), 'x', 'esri', null, 'raw/non-esiste.png', 1, 1, []);
+    $ghost = CaptureStore::create(cu_study(), 'x', 'esri', null, 'raw/non-esiste.png', 1, 1, []);
     Custody::backfill(0, 0);
     assert_same([], Custody::files($ghost));
 });
@@ -166,7 +166,7 @@ test('custodia: il registro resta dopo l\'eliminazione di ripresa e studio', fun
     $b = cu_capture($s, [], 'esri', 2);
     $sha = Custody::files($a)[0]['sha256'];
     $shaB = Custody::files($b)[0]['sha256'];
-    Capture::delete($a);
+    CaptureStore::delete($a);
     $log = Custody::entries(['capture_id' => $a]);
     assert_same(['deleted', 'downloaded'], array_column($log, 'event'));
     assert_same($sha, $log[0]['sha256']);
@@ -238,7 +238,7 @@ test('custodia: di un\'area ruotata resta il file della fonte, e sparisce con la
     // Le dimensioni della ripresa sono quelle del ritaglio, non della fonte.
     $size = getimagesize("$root/{$c['relative_path']}");
     assert_same([$size[0], $size[1]], [(int) $c['width'], (int) $c['height']]);
-    Capture::delete((int) $c['id']);
+    CaptureStore::delete((int) $c['id']);
     assert_true(!is_file("$root/raw/fonte.png") && !is_file("$root/{$c['relative_path']}"), 'file rimossi');
 });
 

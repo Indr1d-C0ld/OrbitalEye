@@ -64,12 +64,12 @@ final class CaptureFetcher
      * nessuna riga li nominava, e restavano nell'archivio per sempre.
      *
      * @param array $result file prodotti dal servizio di analisi
-     * @param mixed ...$fields argomenti di Capture::create
+     * @param mixed ...$fields argomenti di CaptureStore::create
      */
     public static function register(array $result, int $studyId, mixed ...$fields): int
     {
         try {
-            return Capture::create($studyId, ...$fields);
+            return CaptureStore::create($studyId, ...$fields);
         } catch (Throwable $e) {
             foreach ([$result, $result['original'] ?? []] as $files) {
                 self::discardFiles([$files['relative_path'] ?? null, $files['nir_relative_path'] ?? null, $files['swir_relative_path'] ?? null]);

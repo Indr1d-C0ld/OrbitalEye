@@ -19,7 +19,7 @@ switch ($type) {
         Study::delete($id);
         break;
     case 'capture':
-        Capture::delete($id);
+        CaptureStore::delete($id);
         break;
     case 'comparison':
         Comparison::delete($id);

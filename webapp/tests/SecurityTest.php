@@ -135,15 +135,14 @@ test('primo account: uno solo, e il codice di installazione si usa una volta', f
 
 test('sessione: vale solo quella aperta da OrbitalEye e con la password attuale', function () {
     $user = Database::get()->query('SELECT * FROM users')->fetch();
-    $print = new ReflectionMethod(Auth::class, 'fingerprint');
     // Sessione di un'altra applicazione PHP dello stesso server.
     $_SESSION = ['user_id' => $user['id'], 'username' => 'ospite'];
     assert_true(!Auth::check(), 'accettata la sessione di un\'altra applicazione');
-    $_SESSION = ['user_id' => $user['id'], 'username' => 'primo', 'oe_auth' => $print->invoke(null, $user)];
+    $_SESSION = ['user_id' => $user['id'], 'username' => 'primo', 'oe_auth' => Credentials::fingerprint($user)];
     assert_true(Auth::check());
     $_SESSION['oe_auth'] = ['non', 'una', 'stringa'];
     assert_true(!Auth::check());
-    $_SESSION['oe_auth'] = $print->invoke(null, $user);
+    $_SESSION['oe_auth'] = Credentials::fingerprint($user);
     Auth::changePassword((int) $user['id'], 'password-nuova');
     assert_true(!Auth::check(), 'la sessione vecchia vale ancora dopo il cambio password');
     $_SESSION = [];
@@ -153,13 +152,13 @@ test('database perso: un\'installazione con riprese non riparte vuota', function
     $root = Config::storageRoot() . '/../perso';
     @mkdir("$root/raw", 0777, true);
     file_put_contents("$root/raw/.gitkeep", '');
-    assert_true(!FirstRun::databaseLost("$root/manca.sqlite", $root), 'installazione nuova scambiata per vecchia');
+    assert_true(!Database::isLost("$root/manca.sqlite", $root), 'installazione nuova scambiata per vecchia');
     file_put_contents("$root/raw/ripresa.jpg", 'x');
-    assert_true(FirstRun::databaseLost("$root/manca.sqlite", $root));
+    assert_true(Database::isLost("$root/manca.sqlite", $root));
     file_put_contents("$root/vuoto.sqlite", '');
-    assert_true(FirstRun::databaseLost("$root/vuoto.sqlite", $root), 'file vuoto preso per buono');
+    assert_true(Database::isLost("$root/vuoto.sqlite", $root), 'file vuoto preso per buono');
     file_put_contents("$root/c-e.sqlite", 'SQLite format 3');
-    assert_true(!FirstRun::databaseLost("$root/c-e.sqlite", $root));
+    assert_true(!Database::isLost("$root/c-e.sqlite", $root));
 });
 
 test('database perso: anche un file vuoto ferma l\'avvio, senza crearne uno nuovo', function () {

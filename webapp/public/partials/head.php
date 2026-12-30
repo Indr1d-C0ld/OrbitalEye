@@ -10,9 +10,7 @@ $appName = Config::get()['app_name'] ?? 'ORBITALEYE';
 <title><?= e($pageTitle ?? 'Dashboard') ?> · <?= e($appName) ?></title>
 <meta name="csrf-token" content="<?= e(Security::csrfToken()) ?>">
 <link rel="stylesheet" href="assets/css/style.css?v=<?= @filemtime(__DIR__ . '/../assets/css/style.css') ?: time() ?>">
-<?php foreach (['security', 'request', 'gestures'] as $js): ?>
-<script nonce="<?= Security::nonce() ?>" src="assets/js/<?= $js ?>.js?v=<?= @filemtime(__DIR__ . "/../assets/js/$js.js") ?: time() ?>"></script>
-<?php endforeach; ?>
+<?= page_scripts('js/security.js', 'js/request.js', 'js/gestures.js') ?>
 </head>
 <body>
 <div class="scanline-overlay"></div>

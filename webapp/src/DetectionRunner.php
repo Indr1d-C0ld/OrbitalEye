@@ -219,7 +219,7 @@ final class DetectionRunner
         // I tipi già confermati su questa ripresa restano riferimenti della
         // libreria visiva, con i vettori del nuovo rilevamento.
         DetectionReview::refreshEmbeddings($captureId);
-        // Grezzo: chi lo manda alla pagina passa da Detection::forClient
+        // Grezzo: chi lo manda alla pagina passa da DetectionView::forClient
         // (niente vettori, suggerimenti della libreria visiva).
         return Detection::forCapture($captureId);
     }

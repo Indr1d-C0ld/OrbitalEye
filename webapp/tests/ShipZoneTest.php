@@ -4,7 +4,7 @@
 
 function sz_capture(array $bbox = [10.0, 45.0, 10.01, 45.008]): int
 {
-    return Capture::create(test_study(), 'Zone', 'esri', '2025-01-01', 'raw/inesistente.jpg', 1000, 800, ['bbox' => $bbox]);
+    return CaptureStore::create(test_study(), 'Zone', 'esri', '2025-01-01', 'raw/inesistente.jpg', 1000, 800, ['bbox' => $bbox]);
 }
 
 test('navi: classi compatibili con lo scafo, la portaerei con il ponte di volo', function () {
@@ -82,7 +82,7 @@ test('zone: dall\'annotazione alle coordinate, conteggi e copertura', function (
     // Una linea non è una zona; una ripresa senza coordinate nemmeno.
     $line = Annotation::create(test_study(), $cap, null, 'capture', 'polyline', ['points' => [[0.1, 0.1], [0.2, 0.2]]], '#00fff2', 'Linea', null);
     assert_throws(InvalidArgumentException::class, fn() => StudyZone::fromAnnotation($line));
-    $nogeo = Capture::create(test_study(), 'Senza coordinate', 'upload', '2025-01-01', 'raw/inesistente.jpg', 1000, 800, []);
+    $nogeo = CaptureStore::create(test_study(), 'Senza coordinate', 'upload', '2025-01-01', 'raw/inesistente.jpg', 1000, 800, []);
     $ann2 = Annotation::create(test_study(), $nogeo, null, 'capture', 'rect', ['x' => 0.1, 'y' => 0.1, 'w' => 0.2, 'h' => 0.2], '#00fff2', 'X', null);
     assert_throws(InvalidArgumentException::class, fn() => StudyZone::fromAnnotation($ann2));
     StudyZone::delete($zid);

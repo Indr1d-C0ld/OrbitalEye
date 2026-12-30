@@ -22,7 +22,7 @@ final class AircraftLog
         return (new PythonServiceClient())->post('/sources/aircraft', ['bbox' => $bbox], 45);
     }
 
-    /** Una lettura per il registro (vedi SourceWatch::runDue). @return string riga per il log, '' se non c'è niente da dire */
+    /** Una lettura per il registro (vedi SourceRunner::runDue). @return string riga per il log, '' se non c'è niente da dire */
     public static function sample(array $watch): string
     {
         $found = self::now($watch['bbox'])['aircraft'];

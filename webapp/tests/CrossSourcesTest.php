@@ -63,7 +63,7 @@ test('calore: avvisa solo per le sorgenti nuove, e mai alla prima lettura', func
     $alerts = fn() => array_column(Database::get()->query("SELECT message FROM alerts WHERE study_id = $s ORDER BY id")->fetchAll(), 'message');
     $run = function (array $points) use ($s): void {
         Database::get()->exec("UPDATE source_watches SET next_run_at = '2020-01-01' WHERE study_id = $s");
-        cs_stub(fn() => ['hotspots' => $points, 'errors' => []], fn() => SourceWatch::runDue(fn() => null));
+        cs_stub(fn() => ['hotspots' => $points, 'errors' => []], fn() => SourceRunner::runDue(fn() => null));
     };
     $run([cs_fire($now)]);
     assert_same([], $alerts(), 'la raffineria che c\'è sempre');
@@ -82,12 +82,12 @@ test('calore: avvisa solo per le sorgenti nuove, e mai alla prima lettura', func
     Database::get()->exec("UPDATE source_watches SET next_run_at = '2020-01-01', last_ok_at = datetime('now', '-4 days') WHERE study_id = $s");
     $sent = $lines = [];
     cs_stub(function (string $path, array $p) use (&$sent, $now) { $sent = $p; return ['hotspots' => [cs_fire($now)], 'errors' => ['Suomi NPP: non raggiungibile.']]; },
-        function () use (&$lines) { SourceWatch::runDue(function (string $l) use (&$lines) { $lines[] = $l; }); });
+        function () use (&$lines) { SourceRunner::runDue(function (string $l) use (&$lines) { $lines[] = $l; }); });
     assert_same([5, $before], [$sent['days'], count(Hotspots::stored($s))], 'dopo quattro giorni di fermo se ne leggono cinque');
     assert_true(str_contains($lines[0], 'lettura parziale') && SourceWatch::find($s, 'hotspots')['last_error'] === 'Lettura parziale: Suomi NPP: non raggiungibile.', implode(' ', $lines));
     // Spenta durante la lettura: né punti né alert.
     Database::get()->exec("UPDATE source_watches SET next_run_at = '2020-01-01' WHERE study_id = $s");
-    cs_stub(function () use ($s, $now) { SourceWatch::stop($s, 'hotspots'); return ['hotspots' => [cs_fire($now, 37.02, 13.95, 300.0)], 'errors' => []]; }, fn() => SourceWatch::runDue(fn() => null));
+    cs_stub(function () use ($s, $now) { SourceWatch::stop($s, 'hotspots'); return ['hotspots' => [cs_fire($now, 37.02, 13.95, 300.0)], 'errors' => []]; }, fn() => SourceRunner::runDue(fn() => null));
     assert_same([1, $before], [count($alerts()), count(Hotspots::stored($s))]);
 });
 
@@ -156,16 +156,16 @@ test('sorveglianze: massimo di studi, errori sempre più radi, avviso dopo alcun
     $s = (int) $studies[0]['id'];
     $fail = fn() => throw new PythonServiceException('servizio giù');
     $waits = [];
-    for ($i = 0; $i < ScheduledDownload::ALERT_AFTER_FAILURES + 1; $i++) {
+    for ($i = 0; $i < Alert::AFTER_FAILURES + 1; $i++) {
         Database::get()->exec("UPDATE source_watches SET next_run_at = '2020-01-01'");
-        cs_stub($fail, fn() => SourceWatch::runDue(fn() => null));
+        cs_stub($fail, fn() => SourceRunner::runDue(fn() => null));
         $waits[] = strtotime(SourceWatch::find($s, 'aircraft')['next_run_at'] . ' UTC') - time();
     }
     assert_true($waits[0] > 900 && $waits[1] > $waits[0] * 1.5 && max($waits) <= 86400, implode(',', $waits));
     $n = fn() => (int) Database::get()->query("SELECT COUNT(*) FROM alerts WHERE study_id = $s")->fetchColumn();
     assert_same(1, $n(), 'un avviso solo');
     Database::get()->exec("UPDATE source_watches SET next_run_at = '2020-01-01'");
-    cs_stub(fn() => ['aircraft' => [cs_plane()]], fn() => SourceWatch::runDue(fn() => null));
+    cs_stub(fn() => ['aircraft' => [cs_plane()]], fn() => SourceRunner::runDue(fn() => null));
     assert_same([2, 0, null], [$n(), SourceWatch::find($s, 'aircraft')['fail_count'], SourceWatch::find($s, 'aircraft')['last_error']]);
     assert_same(1, count(AircraftLog::rows($s)));
     assert_same([], SourceWatch::due(), 'la prossima è fra un quarto d\'ora');

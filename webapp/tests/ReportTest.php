@@ -38,7 +38,7 @@ test('rapporto: si salva solo ciò che è valido e dello studio', function () {
 test('rapporto: documento a sé, senza coordinate né codice estraneo', function () {
     $study = rp_study();
     $id = IntelReport::create($study);
-    $base = ['title' => 'Porto <script>alert(1)</script>', 'captures' => IntelReport::find($id)['content']['captures'], 'sections' => array_keys(IntelReport::SECTIONS), 'tlp' => 'TLP:RED',
+    $base = ['title' => 'Porto <script>alert(1)</script>', 'captures' => IntelReport::find($id)['content']['captures'], 'sections' => array_keys(ReportVocabulary::SECTIONS), 'tlp' => 'TLP:RED',
         'judgments' => [['text' => 'È "attivo" & cresce', 'probability' => 'very_likely', 'confidence' => 'low', 'basis' => '']]];
     IntelReport::save($id, $base);
     $html = ReportDocument::render(IntelReport::find($id));
@@ -160,7 +160,7 @@ test('rapporto: le colonne non spezzano le parole, e una fonte ha il suo nome', 
     $id = IntelReport::create($study);
     $cap = cu_capture((int) $study['id'], ['attribution' => 'USDA NAIP'], 'upload', 3);
     Database::get()->prepare('UPDATE captures SET label = :l WHERE id = :id')->execute([':l' => $long, ':id' => $cap]);
-    IntelReport::save($id, ['title' => 'x', 'captures' => [$cap], 'sections' => array_keys(IntelReport::SECTIONS), 'coordinates' => true]);
+    IntelReport::save($id, ['title' => 'x', 'captures' => [$cap], 'sections' => array_keys(ReportVocabulary::SECTIONS), 'coordinates' => true]);
     $html = ReportDocument::render(IntelReport::find($id));
     assert_true(str_contains($html, "<td class=\"long\">$long</td>"), 'solo ciò che non entra va a capo ovunque');
     assert_true(str_contains($html, '<td>Altre fonti con attribuzione: USDA NAIP</td>'));

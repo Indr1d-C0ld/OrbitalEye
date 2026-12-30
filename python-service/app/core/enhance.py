@@ -127,8 +127,15 @@ FILTER_REGISTRY = {
 }
 
 
+class UnknownFilter(ValueError):
+    pass
+
+
 def apply_pipeline(img: np.ndarray, steps: list) -> np.ndarray:
     """steps: lista di {"filter": nome, "params": {...}} applicati in ordine.
+
+    Un filtro che non esiste è un errore (UnknownFilter): saltandolo, il
+    risultato sembrerebbe elaborato senza esserlo.
 
     I parametri arrivano dal client (vedi api/enhance_capture.php, che
     inoltra la pipeline così come la costruisce il browser). Vengono quindi
@@ -136,13 +143,13 @@ def apply_pipeline(img: np.ndarray, steps: list) -> np.ndarray:
     sconosciuto farebbe fallire la chiamata con un TypeError, che per il
     chiamante diventa un 500 opaco invece di un semplice filtro ignorato.
     """
+    unknown = [str(step.get("filter")) for step in steps if step.get("filter") not in FILTER_REGISTRY]
+    if unknown:
+        raise UnknownFilter(f"Filtro sconosciuto: {', '.join(unknown)[:200]}")
     out = img
     for step in steps:
-        name = step.get("filter")
         params = step.get("params", {}) or {}
-        fn = FILTER_REGISTRY.get(name)
-        if fn is None:
-            continue
+        fn = FILTER_REGISTRY[step["filter"]]
         if not isinstance(params, dict):
             params = {}
         accepted = set(inspect.signature(fn).parameters) - {"img"}
